@@ -1,0 +1,166 @@
+name: ios-channel
+
+# One channel of the iOS app: built on macOS, unsigned, then published as its SideStore source.
+# ios.yml calls it once per channel, so each channel publishes as soon as it is built.
+
+on:
+  workflow_call:
+    inputs:
+      channel:
+        type: string
+        required: true
+      configuration:
+        type: string
+        required: true
+      name:
+        type: string
+        required: true
+      notes:
+        type: string
+        required: true
+
+env:
+  VERSION: 0.1.${{ github.run_number }}
+
+jobs:
+  build:
+    # Xcode 27 and the iOS 27 SDK: without it, what the app asks of iOS 27 compiles away.
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Generate the native project
+        working-directory: apps/mobile
+        run: bunx expo prebuild --platform ios --no-install
+
+      - uses: actions/cache@v4
+        with:
+          path: apps/mobile/ios/Pods
+          key: pods-${{ hashFiles('bun.lock', 'apps/mobile/app.json', 'apps/mobile/modules/**/*.podspec') }}
+
+      - name: Install pods
+        working-directory: apps/mobile/ios
+        run: pod install
+
+      - name: Stamp the version
+        working-directory: apps/mobile/ios
+        run: |
+          set -euo pipefail
+          PLIST=$(ls */Info.plist | grep -v '^Pods/' | head -1)
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" "$PLIST"
+
+      - name: Build an unsigned archive
+        working-directory: apps/mobile/ios
+        run: |
+          set -euo pipefail
+          WORKSPACE=$(ls -d *.xcworkspace | head -1)
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$(basename "$WORKSPACE" .xcworkspace)" \
+            -configuration ${{ inputs.configuration }} \
+            -sdk iphoneos \
+            -archivePath "$RUNNER_TEMP/imagery.xcarchive" \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            DEBUG_INFORMATION_FORMAT=dwarf \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            > "$RUNNER_TEMP/xcodebuild.log" 2>&1 \
+            || { grep -E "error:|\*\* ARCHIVE FAILED" "$RUNNER_TEMP/xcodebuild.log" | head -50; exit 1; }
+          tail -3 "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Package the IPA
+        run: |
+          set -euo pipefail
+          APP=$(ls -d "$RUNNER_TEMP/imagery.xcarchive/Products/Applications/"*.app | head -1)
+          mkdir -p "$RUNNER_TEMP/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/Payload/"
+          (cd "$RUNNER_TEMP" && zip -qry "${{ inputs.channel }}.ipa" Payload)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.channel }}
+          path: ${{ runner.temp }}/${{ inputs.channel }}.ipa
+
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.channel }}-xcodebuild-log
+          path: ${{ runner.temp }}/xcodebuild.log
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.channel }}
+          path: ${{ runner.temp }}/ipa
+
+      - name: Publish the IPA and its SideStore source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+          NAME: ${{ inputs.name }}
+          NOTES: ${{ inputs.notes }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+        run: |
+          set -euo pipefail
+          IPA="$RUNNER_TEMP/ipa/$CHANNEL.ipa"
+          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/$CHANNEL"
+          cp apps/mobile/assets/icon.png "$RUNNER_TEMP/icon.png"
+          jq -n \
+            --arg name "$NAME" \
+            --arg channel "$CHANNEL" \
+            --arg version "$VERSION" \
+            --arg date "$(date -u +%Y-%m-%d)" \
+            --arg notes "$NOTES ($(git rev-parse --short HEAD))" \
+            --arg url "$BASE/$CHANNEL.ipa" \
+            --arg icon "$BASE/icon.png" \
+            --argjson size "$(stat -c%s "$IPA")" \
+            '{
+              name: $name,
+              identifier: ("com.porksphere.imagery.source." + $channel),
+              apps: [{
+                name: $name,
+                bundleIdentifier: "com.porksphere.imagery",
+                developerName: "porksphere",
+                localizedDescription: "A self-hosted photo library. Unsigned; SideStore or AltStore re-signs it on the phone.",
+                iconURL: $icon,
+                tintColor: "FF6F7D",
+                versions: [{ version: $version, date: $date, localizedDescription: $notes, downloadURL: $url, size: $size }],
+                version: $version,
+                versionDate: $date,
+                versionDescription: $notes,
+                downloadURL: $url,
+                size: $size
+              }]
+            }' > "$RUNNER_TEMP/apps.json"
+          gh release delete "$CHANNEL" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          # The tag only holds the release's place, so it sits on the default branch: a tag on a commit
+          # whose workflow files the default branch doesn't have yet is a ref the Actions token may
+          # not create (it can never hold the workflows permission), and the release fails with 403.
+          # The notes name the commit that was built.
+          gh release create "$CHANNEL" "$IPA" "$RUNNER_TEMP/apps.json" "$RUNNER_TEMP/icon.png" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$DEFAULT_BRANCH" \
+            --prerelease \
+            --title "$NAME $VERSION" \
+            --notes "$NOTES Add this source in SideStore or AltStore: $BASE/apps.json"
