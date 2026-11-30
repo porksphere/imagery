@@ -10,9 +10,13 @@ import type { GridAsset } from '@/lib/library'
 
 interface Props {
   asset: GridAsset
-  size: number
+  column: number
+  columns: number
+  gap: number
   scopeKey: string
   albums: AlbumInfo[]
+  /** The whole picture in its square, not cropped to fill it. */
+  aspectRatio: boolean
   selecting: boolean
   selected: boolean
   onToggle: (id: string) => void
@@ -26,11 +30,35 @@ function previewSize(asset: GridAsset, screen: { width: number; height: number }
   return ratio > maxW / maxH ? { width: maxW, height: maxW / ratio } : { width: maxH * ratio, height: maxH }
 }
 
-export const GridCell = memo(function GridCell({ asset, size, scopeKey, albums, selecting, selected, onToggle }: Props) {
+export const GridCell = memo(function GridCell({
+  asset,
+  column,
+  columns,
+  gap,
+  scopeKey,
+  albums,
+  aspectRatio,
+  selecting,
+  selected,
+  onToggle,
+}: Props) {
   const screen = useWindowDimensions()
+  // Each cell fills its column's slot and gives up its share of the gaps on either side, so every
+  // picture is the same width and every gap the same, between columns and between rows.
+  const slot = {
+    paddingLeft: (column * gap) / columns,
+    paddingRight: ((columns - 1 - column) * gap) / columns,
+    paddingBottom: gap,
+  }
   const picture = (
-    <View style={{ width: size, height: size }}>
-      <Image source={{ uri: asset.id }} style={styles.fill} contentFit="cover" recyclingKey={asset.id} transition={0} />
+    <View style={styles.square}>
+      <Image
+        source={{ uri: asset.id }}
+        style={styles.fill}
+        contentFit={aspectRatio ? 'contain' : 'cover'}
+        recyclingKey={asset.id}
+        transition={0}
+      />
       {asset.favorite && (
         <SymbolView name="heart.fill" tintColor="white" size={16} style={styles.heart} />
       )}
@@ -48,7 +76,12 @@ export const GridCell = memo(function GridCell({ asset, size, scopeKey, albums, 
 
   if (selecting) {
     return (
-      <Pressable onPress={() => onToggle(asset.id)} accessibilityState={{ selected }} accessibilityRole="button">
+      <Pressable
+        style={slot}
+        onPress={() => onToggle(asset.id)}
+        accessibilityState={{ selected }}
+        accessibilityRole="button"
+      >
         {picture}
       </Pressable>
     )
@@ -58,7 +91,7 @@ export const GridCell = memo(function GridCell({ asset, size, scopeKey, albums, 
   return (
     <Link href={{ pathname: '/photo/[id]', params: { id: asset.id, scope: scopeKey } }} push asChild>
       <Link.Trigger withAppleZoom>
-        <Pressable accessibilityRole="imagebutton" accessibilityLabel={asset.video ? 'Video' : 'Photo'}>
+        <Pressable style={slot} accessibilityRole="imagebutton" accessibilityLabel={asset.video ? 'Video' : 'Photo'}>
           {picture}
         </Pressable>
       </Link.Trigger>
@@ -94,6 +127,7 @@ export const GridCell = memo(function GridCell({ asset, size, scopeKey, albums, 
 })
 
 const styles = StyleSheet.create({
+  square: { aspectRatio: 1 },
   fill: { flex: 1 },
   heart: {
     position: 'absolute',

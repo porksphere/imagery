@@ -1,14 +1,18 @@
 import { LegendList } from '@legendapp/list/react-native'
 import { Stack } from 'expo-router'
 import { useCallback, useMemo, useState } from 'react'
-import { PlatformColor, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { PixelRatio, PlatformColor, StyleSheet, Text, View } from 'react-native'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { deleteAssets, setFavorite, shareAsset } from '@/lib/actions'
 import { useAlbums } from '@/lib/albums'
-import { type GridAsset, type Scope, scopeKey, useAssets } from '@/lib/library'
+import { useAspectRatioGrid } from '@/lib/grid-options'
+import { FILTERS, type Filter, type GridAsset, listKey, type Scope, useAssets } from '@/lib/library'
+import { NavBarTitle } from '../../modules/nav-bar-title'
 import { GridCell } from './GridCell'
 import { LimitedAccessNote } from './AccessGate'
 
-export const GAP = 2
+/** Five device pixels, between columns and between rows alike, as Photos spaces its grid. */
+const GAP = PixelRatio.roundToNearestPixel(5 / PixelRatio.get())
 
 function columnsFor(width: number): number {
   if (width >= 1000) return 7
@@ -16,19 +20,28 @@ function columnsFor(width: number): number {
   return 3
 }
 
+function itemCount(n: number): string {
+  return `${n.toLocaleString()} ${n === 1 ? 'Item' : 'Items'}`
+}
+
 /**
- * Square cells edge to edge with a hairline gap, oldest at the top and opening at the newest, as
- * Photos' Library does.
+ * Photos' grid: square cells edge to edge, oldest at the top and opening at the newest, running up
+ * under a title drawn white over a dark shade. It stays inside the safe area at the sides, so where
+ * the tab bar is a column beside it, the column has the edge to itself.
  */
-export function PhotoGrid({ scope }: { scope: Scope }) {
-  const { assets, done } = useAssets(scope)
+export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
+  const [filter, setFilter] = useState<Filter>('all')
+  const { assets, done } = useAssets(scope, filter)
   const albums = useAlbums()
-  const { width } = useWindowDimensions()
+  const [aspectRatio, setAspectRatio] = useAspectRatioGrid()
+  const insets = useSafeAreaInsets()
+  const [width, setWidth] = useState(0)
   const columns = columnsFor(width)
   const size = (width - GAP * (columns - 1)) / columns
-  const key = scopeKey(scope)
+  const key = listKey(scope, filter)
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  const overPhotos = assets.length > 0
 
   const toggle = useCallback((id: string) => {
     setSelected((current) => {
@@ -50,24 +63,63 @@ export function PhotoGrid({ scope }: { scope: Scope }) {
   }, [assets])
 
   const renderItem = useCallback(
-    ({ item }: { item: GridAsset }) => (
+    ({ item, index }: { item: GridAsset; index: number }) => (
       <GridCell
         asset={item}
-        size={size}
+        column={index % columns}
+        columns={columns}
+        gap={GAP}
         scopeKey={key}
         albums={albums}
+        aspectRatio={aspectRatio}
         selecting={selecting}
         selected={selected.has(item.id)}
         onToggle={toggle}
       />
     ),
-    [size, key, albums, selecting, selected, toggle],
+    [columns, key, albums, aspectRatio, selecting, selected, toggle],
   )
 
   const chosen = [...selected]
   return (
     <>
+      <Stack.Screen
+        options={{
+          title,
+          scrollEdgeEffects: overPhotos ? { top: 'hidden' } : undefined,
+          headerLargeTitleStyle: overPhotos ? { color: 'white' } : undefined,
+          headerTitleStyle: overPhotos ? { color: 'white' } : undefined,
+        }}
+      />
+      {NavBarTitle && (
+        <NavBarTitle
+          subtitle={done || assets.length > 0 ? itemCount(assets.length) : undefined}
+          dark={overPhotos}
+          style={styles.marker}
+        />
+      )}
       <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Menu
+          icon={filter === 'all' ? 'line.3.horizontal.decrease' : 'line.3.horizontal.decrease.circle.fill'}
+          accessibilityLabel="Filter and view options"
+        >
+          <Stack.Toolbar.Menu inline title="Filter">
+            {FILTERS.map((f) => (
+              <Stack.Toolbar.MenuAction key={f.value} isOn={filter === f.value} onPress={() => setFilter(f.value)}>
+                {f.title}
+              </Stack.Toolbar.MenuAction>
+            ))}
+          </Stack.Toolbar.Menu>
+          <Stack.Toolbar.Menu inline>
+            <Stack.Toolbar.MenuAction
+              icon="aspectratio"
+              isOn={aspectRatio}
+              onPress={() => setAspectRatio(!aspectRatio)}
+            >
+              Aspect Ratio Grid
+            </Stack.Toolbar.MenuAction>
+          </Stack.Toolbar.Menu>
+        </Stack.Toolbar.Menu>
         <Stack.Toolbar.Button onPress={() => (selecting ? endSelecting() : setSelecting(true))}>
           {selecting ? 'Done' : 'Select'}
         </Stack.Toolbar.Button>
@@ -101,39 +153,57 @@ export function PhotoGrid({ scope }: { scope: Scope }) {
           />
         </Stack.Toolbar>
       )}
-      <LegendList
-        data={assets}
-        numColumns={columns}
-        keyExtractor={(a) => a.id}
-        renderItem={renderItem}
-        extraData={`${size}:${selecting}:${selected.size}:${albums.length}`}
-        estimatedItemSize={size + GAP}
-        columnWrapperStyle={{ gap: GAP }}
-        recycleItems
-        initialScrollAtEnd
-        drawDistance={size * 6}
-        contentInsetAdjustmentBehavior="automatic"
-        style={styles.list}
-        ListFooterComponent={
-          <View style={styles.footer}>
-            <LimitedAccessNote />
-            {done && (
-              <Text style={styles.count}>
-                {[counts.photos && `${counts.photos.toLocaleString()} ${counts.photos === 1 ? 'Photo' : 'Photos'}`,
-                  counts.videos && `${counts.videos.toLocaleString()} ${counts.videos === 1 ? 'Video' : 'Videos'}`]
-                  .filter(Boolean)
-                  .join(', ') || 'No photos yet'}
-              </Text>
-            )}
-          </View>
-        }
-      />
+      <SafeAreaView edges={['left', 'right']} style={styles.root}>
+        <View style={styles.root} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+          {width > 0 && (
+            <LegendList
+              key={columns}
+              data={assets}
+              numColumns={columns}
+              keyExtractor={(a) => a.id}
+              renderItem={renderItem}
+              extraData={`${size}:${aspectRatio}:${selecting}:${selected.size}:${albums.length}`}
+              getFixedItemSize={() => size + GAP}
+              estimatedItemSize={size + GAP}
+              recycleItems
+              initialScrollAtEnd
+              drawDistance={size * 6}
+              contentInsetAdjustmentBehavior="automatic"
+              style={styles.root}
+              ListFooterComponent={
+                <View style={styles.footer}>
+                  <LimitedAccessNote />
+                  {done && (
+                    <Text style={styles.count}>
+                      {[
+                        counts.photos && `${counts.photos.toLocaleString()} ${counts.photos === 1 ? 'Photo' : 'Photos'}`,
+                        counts.videos && `${counts.videos.toLocaleString()} ${counts.videos === 1 ? 'Video' : 'Videos'}`,
+                      ]
+                        .filter(Boolean)
+                        .join(', ') || (filter === 'all' ? 'No photos yet' : 'Nothing matches this filter')}
+                    </Text>
+                  )}
+                </View>
+              }
+            />
+          )}
+          {overPhotos && <View pointerEvents="none" style={[styles.shade, { height: insets.top + 110 }]} />}
+        </View>
+      </SafeAreaView>
     </>
   )
 }
 
 const styles = StyleSheet.create({
-  list: { flex: 1, backgroundColor: PlatformColor('systemBackground') },
+  root: { flex: 1, backgroundColor: PlatformColor('systemBackground') },
+  marker: { position: 'absolute', width: 0, height: 0 },
+  shade: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    backgroundImage: 'linear-gradient(to bottom, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.25) 55%, rgba(0, 0, 0, 0))',
+  },
   footer: { paddingTop: 12, paddingBottom: 24, alignItems: 'center' },
   count: { color: PlatformColor('label'), fontSize: 15, fontWeight: '600' },
 })

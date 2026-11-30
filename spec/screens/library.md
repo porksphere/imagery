@@ -5,12 +5,19 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
 
 ## iOS
 
-- **Bar:** the system's, transparent over the grid with its soft scroll edge, so photos scroll under
-  it. A large title "Library" with a subtitle counting the items ("324 Items"), and a "Select"
-  capsule at the trailing edge. On a regular phone the tabs are the bottom bar; where UIKit puts
-  them in a side column (a folded Duo, a phone on its side) the bar's buttons go with them.
-- **Grid:** square crops, edge to edge, a 2pt gap, no rounding on cells. Three columns at rest on a
-  phone; pinching moves between densities (later, with the native grid).
+- **Bar:** the system's, transparent, with photos running up under it. No soft scroll edge: a dark
+  shade over the top of the grid instead, and the bar drawn dark over it (a white title, dark
+  glass buttons) whatever the phone's appearance. The large title "Library" sits on the bar's own
+  row at the leading edge, never collapsing, with a subtitle counting the items ("324 Items"). At
+  the trailing edge, a filter menu (≡) and a "Select" capsule. On a regular phone the tabs are the
+  bottom bar; where UIKit puts them in a side column (a folded Duo, a phone on its side) the bar's
+  buttons go with them, and the grid stays beside the column, never under it.
+- **Filter menu:** All Items, Favorites, Photos, Videos, Screenshots (one checked), then Aspect
+  Ratio Grid, which shows each picture whole in its square. A filter fills the icon in, narrows
+  the count, and holds for the viewer the grid opens.
+- **Grid:** square crops, edge to edge, five device pixels between columns and between rows alike
+  (1.67pt on a 3x screen), no rounding on cells. Three columns at rest on a phone; pinching moves
+  between densities (later, with the native grid).
 - **Cell badges:** a white filled heart at the bottom-left of a favorite; a video's duration at the
   bottom-right.
 - **Tap:** the cell zooms into the viewer and the viewer collapses back into it (UIKit's zoom

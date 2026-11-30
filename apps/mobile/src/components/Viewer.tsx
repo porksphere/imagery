@@ -7,7 +7,8 @@ import { useEffect, useState } from 'react'
 import { Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { deleteAssets, setFavorite, shareAsset } from '@/lib/actions'
 import { dayTitle, duration, timeTitle } from '@/lib/format'
-import { findAsset, type GridAsset, scopeFromKey, useAssets } from '@/lib/library'
+import { findAsset, type GridAsset, listFromKey, useAssets } from '@/lib/library'
+import { NavBarTitle } from '../../modules/nav-bar-title'
 
 /** Photos' title capsule: the day over the time, on glass. */
 function TitleCapsule({ asset }: { asset: GridAsset }) {
@@ -60,7 +61,8 @@ function VideoPage({ asset, width, height, active }: { asset: GridAsset; width: 
 }
 
 export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
-  const { assets } = useAssets(scopeFromKey(scopeKey))
+  const list = listFromKey(scopeKey)
+  const { assets } = useAssets(list.scope, list.filter)
   const { width, height } = useWindowDimensions()
   // The grid opened this page, so the list is already loaded; where it starts is fixed at open.
   const [start] = useState(() => Math.max(0, assets.findIndex((a) => a.id === id)))
@@ -109,6 +111,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
           <Stack.Toolbar.Button icon="trash" accessibilityLabel="Delete" onPress={remove} />
         </Stack.Toolbar>
       )}
+      {NavBarTitle && <NavBarTitle dark inline={false} style={styles.marker} />}
       <Link.AppleZoomTarget>
         <FlatList
           data={assets}
@@ -138,6 +141,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: 'black' },
+  marker: { position: 'absolute', width: 0, height: 0 },
   capsule: { paddingHorizontal: 18, paddingVertical: 6, borderRadius: 999, alignItems: 'center' },
   day: { color: 'white', fontSize: 15, fontWeight: '600' },
   time: { color: 'white', fontSize: 12 },

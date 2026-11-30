@@ -1,0 +1,22 @@
+import { requireNativeView, requireOptionalNativeModule } from 'expo'
+import type { ComponentType } from 'react'
+import type { ViewProps } from 'react-native'
+
+export type NavBarTitleProps = ViewProps & {
+  /** Under the title, as Photos counts a grid's items. */
+  subtitle?: string
+  /** The bar drawn dark while this screen is on top, for a page of photos under a dark shade. */
+  dark?: boolean
+  /** The large title on the bar's own row; on unless a screen titles itself some other way. */
+  inline?: boolean
+}
+
+/**
+ * A zero-size view in a page that titles its screen as Photos titles a grid: the large title on the
+ * bar's own row (UIKit's `inline` mode, which react-native-screens never sets), a subtitle under
+ * it, and the bar dark over the photos. Null where the module isn't in the build; the screen then
+ * keeps the library's large title.
+ */
+export const NavBarTitle: ComponentType<NavBarTitleProps> | null = requireOptionalNativeModule('NavBarTitle')
+  ? requireNativeView<NavBarTitleProps>('NavBarTitle')
+  : null

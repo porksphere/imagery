@@ -1,5 +1,5 @@
 import { addListener, Album, AssetField, MediaSubtype, MediaType, Query } from 'expo-media-library'
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
 
 export interface GridAsset {
   /** `ph://<localIdentifier>`, which expo-image loads straight from the photo library. */
@@ -31,6 +31,42 @@ export function scopeFromKey(key: string): Scope {
   if (key.startsWith('album:')) return { kind: 'album', id: key.slice(6) }
   if (key === 'favorites' || key === 'videos' || key === 'screenshots') return { kind: key }
   return { kind: 'library' }
+}
+
+/** What a grid's filter menu narrows it to, over whatever scope it shows. */
+export type Filter = 'all' | 'favorites' | 'photos' | 'videos' | 'screenshots'
+
+export const FILTERS: readonly { value: Filter; title: string }[] = [
+  { value: 'all', title: 'All Items' },
+  { value: 'favorites', title: 'Favorites' },
+  { value: 'photos', title: 'Photos' },
+  { value: 'videos', title: 'Videos' },
+  { value: 'screenshots', title: 'Screenshots' },
+]
+
+function matches(asset: GridAsset, filter: Filter): boolean {
+  switch (filter) {
+    case 'favorites':
+      return asset.favorite
+    case 'photos':
+      return !asset.video
+    case 'videos':
+      return asset.video
+    case 'screenshots':
+      return asset.screenshot
+    default:
+      return true
+  }
+}
+
+/** A grid's list, scope and filter, as the viewer it opens is told it. */
+export function listKey(scope: Scope, filter: Filter): string {
+  return filter === 'all' ? scopeKey(scope) : `${scopeKey(scope)}~${filter}`
+}
+
+export function listFromKey(key: string): { scope: Scope; filter: Filter } {
+  const [scope = '', filter] = key.split('~')
+  return { scope: scopeFromKey(scope), filter: FILTERS.some((f) => f.value === filter) ? (filter as Filter) : 'all' }
 }
 
 const PAGE = 1000
@@ -150,13 +186,17 @@ function listen() {
   addListener(() => assetStore.invalidate())
 }
 
-export function useAssets(scope: Scope): Entry {
+export function useAssets(scope: Scope, filter: Filter = 'all'): Entry {
   const key = scopeKey(scope)
   useEffect(() => {
     listen()
     assetStore.load(key)
   }, [key])
-  return useSyncExternalStore(assetStore.subscribe, () => assetStore.get(key))
+  const entry = useSyncExternalStore(assetStore.subscribe, () => assetStore.get(key))
+  return useMemo(
+    () => (filter === 'all' ? entry : { ...entry, assets: entry.assets.filter((a) => matches(a, filter)) }),
+    [entry, filter],
+  )
 }
 
 export function findAsset(id: string): GridAsset | undefined {
