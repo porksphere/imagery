@@ -1,5 +1,5 @@
 import type { AssetKind, AssetV1, DatePrecision, FeedEvent, TimelineBucket, TimelineBuckets } from '@imagery/contracts'
-import type { Db } from './db.ts'
+import { type Db, getState, setState } from './db.ts'
 
 interface AssetJoinRow {
   id: string
@@ -72,6 +72,10 @@ const FEED_PAGE = 500
  * now, so a page that changed one asset ten times sends it once.
  */
 export async function* feed(db: Db, libraries: string[], after: number): AsyncGenerator<FeedEvent> {
+  if (after > 0 && after < feedFloor(db)) {
+    yield { type: 'ResetRequiredV1' }
+    return
+  }
   let cursor = after
   if (libraries.length === 0) {
     yield { type: 'CursorV1', cursor: String(cursor), done: true }
@@ -100,6 +104,36 @@ export async function* feed(db: Db, libraries: string[], after: number): AsyncGe
     await new Promise((resolve) => setImmediate(resolve))
   }
   yield { type: 'CursorV1', cursor: String(cursor), done: true }
+}
+
+const FLOOR = 'feed_floor'
+export const DELETE_RETENTION_MS = 90 * 24 * 60 * 60_000
+
+function feedFloor(db: Db): number {
+  return Number(getState(db, FLOOR) ?? 0)
+}
+
+/**
+ * Keeps the change log from growing with every edit. Only the newest change per entity matters,
+ * since the feed sends entities as they are now. A delete older than the retention can go too, but
+ * a device whose cursor predates it would then never hear of it, so the floor rises past it and
+ * such a cursor is told to sync from the start.
+ */
+export function compactFeed(db: Db, deleteRetentionMs = DELETE_RETENTION_MS): { removed: number; floor: number } {
+  return db.transaction(() => {
+    let removed = db
+      .prepare('DELETE FROM change_log WHERE seq NOT IN (SELECT max(seq) FROM change_log GROUP BY library_id, entity, entity_id)')
+      .run().changes
+    const cutoff = Date.now() - deleteRetentionMs
+    const top = (db.prepare("SELECT max(seq) AS seq FROM change_log WHERE op = 'delete' AND at <= ?").get(cutoff) as { seq: number | null }).seq
+    let floor = feedFloor(db)
+    if (top !== null) {
+      removed += db.prepare("DELETE FROM change_log WHERE op = 'delete' AND at <= ?").run(cutoff).changes
+      floor = Math.max(floor, top + 1)
+      setState(db, FLOOR, String(floor))
+    }
+    return { removed, floor }
+  })()
 }
 
 const LISTED = 'deleted_at IS NULL AND ready = 1 AND archived = 0'

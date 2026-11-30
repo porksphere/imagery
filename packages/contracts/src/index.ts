@@ -40,6 +40,8 @@ export const FeedEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('AssetV1'), data: AssetV1 }),
   z.object({ type: z.literal('AssetDeleteV1'), data: z.object({ id: z.string() }) }),
   z.object({ type: z.literal('CursorV1'), cursor: z.string(), done: z.boolean() }),
+  /** The cursor is older than what the server still keeps: drop the server's copy and sync from 0. */
+  z.object({ type: z.literal('ResetRequiredV1') }),
 ])
 export type FeedEvent = z.infer<typeof FeedEvent>
 

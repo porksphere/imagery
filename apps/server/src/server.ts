@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Config } from './config.ts'
+import { compactFeed } from './assets.ts'
 import { type Db, openDb } from './db.ts'
 import { createApp } from './http.ts'
 import { type JobKind, Jobs } from './jobs.ts'
@@ -30,6 +31,7 @@ export function createServer(config: Config): Server {
   const processing = new Processing(db, config, enqueue)
   jobs = new Jobs(db, { metadata: processing.metadata, derivatives: processing.derivatives, sidecar: processing.sidecar }, config.workers)
   const uploads = new Uploads(db, config, library, processing.exiftool)
+  let compaction: NodeJS.Timeout | null = null
 
   const server: Server = {
     config,
@@ -41,6 +43,9 @@ export function createServer(config: Config): Server {
     app: undefined as never,
     async start(options = {}) {
       library.open()
+      compactFeed(db)
+      compaction = setInterval(() => compactFeed(db), 24 * 60 * 60_000)
+      compaction.unref()
       if (options.workers !== false) jobs.start()
       const scan = library.scanAll()
       if (options.watch !== false) {
@@ -50,6 +55,7 @@ export function createServer(config: Config): Server {
       await scan
     },
     async stop() {
+      if (compaction) clearInterval(compaction)
       await library.close()
       await jobs.stop()
       await processing.close()
