@@ -14,8 +14,6 @@ const RADIUS = PixelRatio.roundToNearestPixel(7 / PixelRatio.get())
 
 interface Props {
   asset: GridAsset
-  /** The cell's share of the row, gaps and all. */
-  slotWidth: number
   column: number
   columns: number
   gap: number
@@ -38,7 +36,6 @@ function previewSize(asset: GridAsset, screen: { width: number; height: number }
 
 export const GridCell = memo(function GridCell({
   asset,
-  slotWidth,
   column,
   columns,
   gap,
@@ -57,7 +54,6 @@ export const GridCell = memo(function GridCell({
   // Each cell fills its column's slot and gives up its share of the gaps on either side, so every
   // picture is the same width and every gap the same, between columns and between rows.
   const slot = {
-    width: slotWidth,
     paddingLeft: (column * gap) / columns,
     paddingRight: ((columns - 1 - column) * gap) / columns,
     paddingBottom: gap,
@@ -93,7 +89,7 @@ export const GridCell = memo(function GridCell({
       <View style={slot}>
         <Pressable
           ref={square}
-          style={[styles.square, hidden && styles.hidden]}
+          style={hidden ? styles.squareHidden : styles.square}
           onPress={() => onToggle(asset.id)}
           accessibilityState={{ selected }}
           accessibilityRole="button"
@@ -111,7 +107,7 @@ export const GridCell = memo(function GridCell({
         <Link.Trigger>
           <Pressable
             ref={square}
-            style={[styles.square, hidden && styles.hidden]}
+            style={hidden ? styles.squareHidden : styles.square}
             onPressIn={() => noteOrigin(asset.id)}
             accessibilityRole="imagebutton"
             accessibilityLabel={asset.video ? 'Video' : 'Photo'}
@@ -152,8 +148,10 @@ export const GridCell = memo(function GridCell({
 })
 
 const styles = StyleSheet.create({
+  // One style object each, never an array: the Link's Slot spreads its child's style as an object,
+  // and spread from an array the square lost its shape and drew 0 tall.
   square: { aspectRatio: 1, borderRadius: RADIUS, borderCurve: 'continuous', overflow: 'hidden' },
-  hidden: { opacity: 0 },
+  squareHidden: { aspectRatio: 1, borderRadius: RADIUS, borderCurve: 'continuous', overflow: 'hidden', opacity: 0 },
   fill: { flex: 1 },
   heart: {
     position: 'absolute',

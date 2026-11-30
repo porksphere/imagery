@@ -2,10 +2,6 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router'
 import { NativeTabs } from 'expo-router/native-tabs'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { useColorScheme } from 'react-native'
-import { DiagnosticsPanel } from '@/components/DiagnosticsPanel'
-import { installDiagnostics } from '@/lib/diagnostics'
-
-installDiagnostics()
 
 /** The system's tab bar, as Photos has it: Library and Collections, and search set apart. */
 export default function RootLayout() {
@@ -26,7 +22,6 @@ export default function RootLayout() {
             <NativeTabs.Trigger.Label>Search</NativeTabs.Trigger.Label>
           </NativeTabs.Trigger>
         </NativeTabs>
-        <DiagnosticsPanel />
       </ThemeProvider>
     </GestureHandlerRootView>
   )
