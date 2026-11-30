@@ -38,15 +38,18 @@ IMAGERY_LIBRARY=/path/to/photos IMAGERY_WEB_DIST=apps/web/dist bun run start
 
 ## The iOS app
 
-CI builds it on macOS and publishes two SideStore/AltStore sources (add one under **Sources → +**):
+CI builds it on macOS and publishes SideStore/AltStore sources (add one under **Sources → +**):
 
-- **The app:** `https://github.com/porksphere/imagery/releases/download/ios-app/apps.json`
+- **Nightly:** `https://github.com/porksphere/imagery/releases/download/ios-nightly/apps.json`.
+  Built from `main` every night that something the app is built from changed. The one to live on.
+- **Latest:** `https://github.com/porksphere/imagery/releases/download/ios-app/apps.json`, built
+  from every push that touches the app, on any branch.
 - **The dev client:** `https://github.com/porksphere/imagery/releases/download/ios-devclient/apps.json`.
   Install it once, run `bun run dev:mobile` on your computer, and open the server it prints from
   the dev client on a phone on the same Wi-Fi. TypeScript changes then reload on the phone; only
   native changes need a new build.
 
-Both use the same bundle id, so installing one replaces the other.
+All of them use the same bundle id, so installing one replaces the others.
 
 ## Docker
 

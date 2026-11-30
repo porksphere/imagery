@@ -3,11 +3,13 @@ name: ios
 # Builds the iOS app on macOS, unsigned, and publishes each build as a SideStore/AltStore source that
 # re-signs it on the phone with a free Apple ID (docs/ARCHITECTURE.md → Distribution).
 #
-#   ios-app        Release, with its JavaScript inside: the app as it is.
-#   ios-devclient  Debug with expo-dev-client: loads JavaScript from `bun run dev:mobile` on your
-#                  computer, so only native changes need a new build.
+#   ios-nightly    Release, built from main every night that something the app is built from
+#                  changed (.github/scripts/nightly-gate.sh). The channel to live on.
+#   ios-app        Release, built from every push that touches the app: the newest, from any branch.
+#   ios-devclient  Debug with expo-dev-client, from the same pushes: loads its JavaScript from
+#                  `bun run dev:mobile` on your computer, so only native changes need a new build.
 #
-# Both carry the same bundle id, so installing one replaces the other.
+# All three carry the same bundle id, so installing one replaces the others.
 
 on:
   push:
@@ -16,29 +18,73 @@ on:
       - packages/contracts/**
       - bun.lock
       - .github/workflows/ios.yml
-  workflow_dispatch: {}
+  # GitHub runs schedules only from the default branch, so the nightly builds main.
+  schedule:
+    - cron: '43 10 * * *'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Which build to make
+        type: choice
+        options: [ios-nightly, ios-app, ios-devclient]
+        default: ios-nightly
 
 concurrency:
-  group: ios-${{ github.ref }}
+  group: ios-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: write
+  actions: read
 
 env:
   VERSION: 0.1.${{ github.run_number }}
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      builds: ${{ steps.plan.outputs.builds }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: gate
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/nightly-gate.sh ios.yml apps/mobile packages/contracts bun.lock .github/workflows/ios.yml
+
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          GATE: ${{ steps.gate.outputs.build }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          nightly='{"channel":"ios-nightly","configuration":"Release","name":"Imagery (nightly)","notes":"Built from main every night that the app changed."}'
+          app='{"channel":"ios-app","configuration":"Release","name":"Imagery","notes":"The newest build of the app, from the latest push."}'
+          dev='{"channel":"ios-devclient","configuration":"Debug","name":"Imagery (dev client)","notes":"Loads its JavaScript from bun run dev:mobile on your computer. Rebuild only for native changes."}'
+          case "$EVENT" in
+            schedule) if [ "$GATE" = true ]; then builds="[$nightly]"; else builds="[]"; fi ;;
+            workflow_dispatch)
+              case "$CHANNEL" in
+                ios-app) builds="[$app]" ;;
+                ios-devclient) builds="[$dev]" ;;
+                *) builds="[$nightly]" ;;
+              esac ;;
+            *) builds="[$app,$dev]" ;;
+          esac
+          echo "builds=$builds" >> "$GITHUB_OUTPUT"
+          echo "Building: $builds"
+
   build:
     name: build (${{ matrix.channel }})
+    needs: plan
+    if: needs.plan.outputs.builds != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - channel: ios-app
-            configuration: Release
-          - channel: ios-devclient
-            configuration: Debug
+        include: ${{ fromJSON(needs.plan.outputs.builds) }}
     # Xcode 27 and the iOS 27 SDK: without it, what the app asks of iOS 27 compiles away.
     runs-on: xcode-27
     steps:
@@ -119,17 +165,11 @@ jobs:
           path: ${{ runner.temp }}/xcodebuild.log
 
   publish:
-    needs: build
+    needs: [plan, build]
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        include:
-          - channel: ios-app
-            name: Imagery
-            notes: The app as it is, with its JavaScript inside.
-          - channel: ios-devclient
-            name: Imagery (dev client)
-            notes: Loads its JavaScript from `bun run dev:mobile` on your computer. Rebuild only for native changes.
+        include: ${{ fromJSON(needs.plan.outputs.builds) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -141,18 +181,20 @@ jobs:
       - name: Publish the IPA and its SideStore source
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ matrix.channel }}
+          NAME: ${{ matrix.name }}
+          NOTES: ${{ matrix.notes }}
         run: |
           set -euo pipefail
-          CHANNEL=${{ matrix.channel }}
           IPA="$RUNNER_TEMP/ipa/$CHANNEL.ipa"
           BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/$CHANNEL"
           cp apps/mobile/assets/icon.png "$RUNNER_TEMP/icon.png"
           jq -n \
-            --arg name "${{ matrix.name }}" \
+            --arg name "$NAME" \
             --arg channel "$CHANNEL" \
             --arg version "$VERSION" \
             --arg date "$(date -u +%Y-%m-%d)" \
-            --arg notes "${{ matrix.notes }}" \
+            --arg notes "$NOTES ($(git rev-parse --short HEAD))" \
             --arg url "$BASE/$CHANNEL.ipa" \
             --arg icon "$BASE/icon.png" \
             --argjson size "$(stat -c%s "$IPA")" \
@@ -179,5 +221,5 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --prerelease \
-            --title "${{ matrix.name }} $VERSION" \
-            --notes "${{ matrix.notes }} Add this source in SideStore or AltStore: $BASE/apps.json"
+            --title "$NAME $VERSION" \
+            --notes "$NOTES Add this source in SideStore or AltStore: $BASE/apps.json"
