@@ -1,10 +1,20 @@
 import { GlassView } from 'expo-glass-effect'
 import { Image } from 'expo-image'
 import { Asset } from 'expo-media-library'
-import { Link, router, Stack } from 'expo-router'
+import { Link, type NativeStackNavigationProp, router, Stack, useNavigation } from 'expo-router'
 import { useVideoPlayer, VideoView } from 'expo-video'
-import { useEffect, useState } from 'react'
-import { Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { type ReactElement, useEffect, useRef, useState } from 'react'
+import {
+  Alert,
+  Animated,
+  FlatList,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native'
 import { deleteAssets, setFavorite, shareAsset } from '@/lib/actions'
 import { dayTitle, duration, timeTitle } from '@/lib/format'
 import { findAsset, type GridAsset, listFromKey, useAssets } from '@/lib/library'
@@ -20,7 +30,28 @@ function TitleCapsule({ asset }: { asset: GridAsset }) {
   )
 }
 
-function PhotoPage({ asset, width, height, onTap }: { asset: GridAsset; width: number; height: number; onTap: () => void }) {
+/** The picture's own frame on the page: as large as fits, centred. */
+function fitted(asset: GridAsset, width: number, height: number) {
+  const ratio = asset.width / asset.height
+  return ratio > width / height ? { width, height: width / ratio } : { width: height * ratio, height }
+}
+
+/**
+ * The page the grid opened marks its picture as where UIKit's zoom lands, so the tile grows into
+ * the photo itself (on the photo's centre square, the part the tile showed) and not into the page.
+ */
+function ZoomTarget({ on, children }: { on: boolean; children: ReactElement }) {
+  return on ? <Link.AppleZoomTarget>{children}</Link.AppleZoomTarget> : children
+}
+
+interface PageProps {
+  asset: GridAsset
+  width: number
+  height: number
+  zoomTarget: boolean
+}
+
+function PhotoPage({ asset, width, height, zoomTarget, onTap }: PageProps & { onTap: () => void }) {
   return (
     <ScrollView
       style={{ width, height }}
@@ -32,14 +63,16 @@ function PhotoPage({ asset, width, height, onTap }: { asset: GridAsset; width: n
       showsHorizontalScrollIndicator={false}
       showsVerticalScrollIndicator={false}
     >
-      <Pressable onPress={onTap} style={{ width, height }}>
-        <Image source={{ uri: asset.id }} style={{ width, height }} contentFit="contain" />
+      <Pressable onPress={onTap} style={[styles.page, { width, height }]}>
+        <ZoomTarget on={zoomTarget}>
+          <Image source={{ uri: asset.id }} style={fitted(asset, width, height)} contentFit="contain" />
+        </ZoomTarget>
       </Pressable>
     </ScrollView>
   )
 }
 
-function VideoPage({ asset, width, height, active }: { asset: GridAsset; width: number; height: number; active: boolean }) {
+function VideoPage({ asset, width, height, zoomTarget, active }: PageProps & { active: boolean }) {
   // AVPlayer can't read a ph:// URL; the asset's file is asked for once the page is reached.
   const [uri, setUri] = useState<string | null>(null)
   useEffect(() => {
@@ -56,8 +89,43 @@ function VideoPage({ asset, width, height, active }: { asset: GridAsset; width: 
   useEffect(() => {
     if (!active) player.pause()
   }, [active, player])
-  if (!uri) return <Image source={{ uri: asset.id }} style={{ width, height }} contentFit="contain" />
+  if (!uri) {
+    return (
+      <View style={[styles.page, { width, height }]}>
+        <ZoomTarget on={zoomTarget}>
+          <Image source={{ uri: asset.id }} style={fitted(asset, width, height)} contentFit="contain" />
+        </ZoomTarget>
+      </View>
+    )
+  }
   return <VideoView player={player} style={{ width, height }} contentFit="contain" nativeControls />
+}
+
+/**
+ * The page is clear and this black fades in and out under it, the way Photos' backdrop does: inside
+ * UIKit's zoom an opaque page's black would be uncovered by the growing frame instead.
+ */
+function Backdrop() {
+  const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>()
+  const [opacity] = useState(() => new Animated.Value(0))
+  const shown = useRef(false)
+  useEffect(() => {
+    const fade = (to: number) => {
+      shown.current = to === 1
+      Animated.timing(opacity, { toValue: to, duration: to ? 250 : 200, useNativeDriver: true }).start()
+    }
+    fade(1)
+    const starts = navigation.addListener('transitionStart', (e) => fade(e.data.closing ? 0 : 1))
+    // A swipe away that's let go of comes back without a new start on every path.
+    const ends = navigation.addListener('transitionEnd', (e) => {
+      if (!e.data.closing && !shown.current) fade(1)
+    })
+    return () => {
+      starts()
+      ends()
+    }
+  }, [navigation, opacity])
+  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backdrop, { opacity }]} />
 }
 
 export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
@@ -112,35 +180,45 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
         </Stack.Toolbar>
       )}
       {NavBarTitle && <NavBarTitle dark inline={false} style={styles.marker} />}
-      <Link.AppleZoomTarget>
-        <FlatList
-          data={assets}
-          horizontal
-          pagingEnabled
-          initialScrollIndex={start}
-          getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
-          keyExtractor={(a) => a.id}
-          extraData={`${index}:${width}:${height}`}
-          windowSize={3}
-          initialNumToRender={1}
-          maxToRenderPerBatch={2}
-          showsHorizontalScrollIndicator={false}
-          onMomentumScrollEnd={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
-          renderItem={({ item, index: i }) =>
-            item.video ? (
-              <VideoPage asset={item} width={width} height={height} active={i === index} />
-            ) : (
-              <PhotoPage asset={item} width={width} height={height} onTap={() => setChrome((c) => !c)} />
-            )
-          }
-        />
-      </Link.AppleZoomTarget>
+      <Backdrop />
+      <FlatList
+        data={assets}
+        horizontal
+        pagingEnabled
+        initialScrollIndex={start}
+        getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
+        keyExtractor={(a) => a.id}
+        extraData={`${index}:${width}:${height}`}
+        windowSize={3}
+        initialNumToRender={1}
+        maxToRenderPerBatch={2}
+        showsHorizontalScrollIndicator={false}
+        onMomentumScrollEnd={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
+        renderItem={({ item, index: i }) => {
+          // Only the photo the grid opened, and only while it is on screen: a target swiped away
+          // would send the closing zoom off the side of the screen.
+          const zoomTarget = i === start && index === start
+          return item.video ? (
+            <VideoPage asset={item} width={width} height={height} zoomTarget={zoomTarget} active={i === index} />
+          ) : (
+            <PhotoPage
+              asset={item}
+              width={width}
+              height={height}
+              zoomTarget={zoomTarget}
+              onTap={() => setChrome((c) => !c)}
+            />
+          )
+        }}
+      />
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: 'black' },
+  root: { flex: 1 },
+  backdrop: { backgroundColor: 'black' },
+  page: { alignItems: 'center', justifyContent: 'center' },
   marker: { position: 'absolute', width: 0, height: 0 },
   capsule: { paddingHorizontal: 18, paddingVertical: 6, borderRadius: 999, alignItems: 'center' },
   day: { color: 'white', fontSize: 15, fontWeight: '600' },

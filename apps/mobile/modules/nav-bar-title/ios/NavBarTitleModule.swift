@@ -94,8 +94,10 @@ final class NavBarTitleView: ExpoView {
     let wanted = subtitle?.isEmpty == false ? subtitle : nil
     // Over photos the count is white and set as Photos sets it; elsewhere it is the system's.
     if dark, let wanted {
-      let styled = NSAttributedString(string: wanted, attributes: Self.darkSubtitle)
-      if navigationItem.attributedSubtitle?.isEqual(to: styled) != true {
+      var styled = AttributedString(wanted)
+      styled.uiKit.foregroundColor = .white
+      styled.uiKit.font = UIFont.preferredFont(forTextStyle: .headline)
+      if navigationItem.attributedSubtitle != styled {
         navigationItem.subtitle = nil
         navigationItem.attributedSubtitle = styled
         navigationItem.largeAttributedSubtitle = styled
@@ -115,11 +117,6 @@ final class NavBarTitleView: ExpoView {
     edgeAttempts = 0
     applyTopEdge()
   }
-
-  private static let darkSubtitle: [NSAttributedString.Key: Any] = [
-    .foregroundColor: UIColor.white,
-    .font: UIFont.preferredFont(forTextStyle: .headline),
-  ]
 
   /// The list mounts once the page has measured its width, which can be after the last props
   /// update, so a page without its list yet looks again a few times.

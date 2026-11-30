@@ -21,8 +21,11 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   at rest on a phone; pinching moves between densities (later, with the native grid).
 - **Cell badges:** a white filled heart at the bottom-left of a favorite; a video's duration at the
   bottom-right.
-- **Tap:** the cell zooms into the viewer and the viewer collapses back into it (UIKit's zoom
-  transition), the grid receding over black as it goes.
+- **Tap:** the cell grows into the photo itself and shrinks back into it on the way out (UIKit's
+  zoom transition, aimed at the photo's frame, so the tile lands on the photo's centre square, the
+  part it showed), while the viewer's black fades in and out under it. UIKit's zoom also recedes
+  the grid a little, over black, where Photos' grid holds still: the one difference left without a
+  transition of our own.
 - **Long press:** the photo lifts into a rounded preview at its own shape, uncropped, over a menu:
   1. a row of three: Copy, Duplicate, Hide;
   2. Share, Favorite (Unfavorite when it is one);

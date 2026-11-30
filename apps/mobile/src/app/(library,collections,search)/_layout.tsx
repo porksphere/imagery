@@ -24,7 +24,13 @@ export default function TabStack({ segment }: { segment: string }) {
       <Stack.Screen name="album/[id]" options={{ title: '' }} />
       <Stack.Screen
         name="photo/[id]"
-        options={{ title: '', headerLargeTitle: false, headerBackButtonDisplayMode: 'minimal', contentStyle: { backgroundColor: 'black' } }}
+        options={{
+          title: '',
+          headerLargeTitle: false,
+          headerBackButtonDisplayMode: 'minimal',
+          // The viewer draws its own black, fading it in under the zoom.
+          contentStyle: { backgroundColor: 'transparent' },
+        }}
       />
     </Stack>
   )
