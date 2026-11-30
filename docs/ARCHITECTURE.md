@@ -38,8 +38,9 @@ themselves, and sells a few extras to people who do.
   any program, drop files in, and Imagery follows. It never rewrites a photo, writes what it knows to
   XMP sidecars, and could rebuild itself from the folder alone (see [LIBRARY.md](LIBRARY.md)).
   Thumbnails, previews and transcodes are disposable and live elsewhere.
-- **The server is one image, plus Postgres with pgvector, plus an optional ML service.** There is no
-  Redis: jobs run from a queue in Postgres. Media processing uses libvips, ffmpeg and exiftool.
+- **The server is one image with SQLite inside it, plus an optional ML service.** There is no
+  database container and no Redis: jobs run from a queue in the same database. Media processing uses
+  libvips, ffmpeg and exiftool.
 - **Machine learning runs in both places.** The server indexes everything it holds. The phone
   indexes its own photos with the same model, so search works with no server and the vectors match.
 - **Everything travels over TLS, and the main library is not end-to-end encrypted.** Features at
@@ -48,8 +49,8 @@ themselves, and sells a few extras to people who do.
 - **Sharing is one grant model** for people on the same server, on other servers, and with no
   account at all, including collect links that let guests upload
   (see [SHARING.md](SHARING.md)).
-- **Hosting means one instance per customer**, running the same image as self-hosting, on shared
-  Postgres, object storage and ML pools. A separate control plane handles accounts, billing,
+- **Hosting means one instance per customer**, running the same image as self-hosting. Each instance
+  has its own SQLite file, streamed to object storage, and shares the ML pools with the others. A separate control plane handles accounts, billing,
   provisioning, the relay and push notifications.
 
 ```mermaid
@@ -67,7 +68,7 @@ flowchart LR
     Web["Web app<br/>static files"]
   end
   ML["ML service<br/>stateless, optional"]
-  PG[("Postgres + pgvector")]
+  PG[("SQLite<br/>+ sqlite-vec, FTS5")]
   Store[("Storage<br/>disk or S3")]
   Browser["Browser"]
   Core <-->|"change feed, REST"| API
@@ -163,6 +164,7 @@ asset                         one thing in the timeline
   kind          photo | video | live | burst-stack-cover | …
   checksum      sha-256 of the primary original
   taken_at      instant (UTC)
+  taken_precision  exact | day | month | year (a scan dated only by its folder is "month")
   taken_offset  minutes from UTC, from EXIF OffsetTimeOriginal or the GPS position's time zone
   width, height, orientation, duration
   thumbhash     ~25 bytes, so the grid paints before any thumbnail arrives
@@ -184,12 +186,12 @@ asset_version                 every checksum an asset's original has had
 The timeline groups by the photo's **local** date (`taken_at + taken_offset`), not by UTC. A photo
 taken at 11pm in Tokyo belongs to that day in Tokyo.
 
-### Server tables (Postgres)
+### Server tables (SQLite)
 
 `user`, `library`, `asset`, `asset_file`, `album`, `album_asset` (with `added_by`), `identity`
 (local, remote or guest), `grant` (who may do what to an album or a library, partner sharing
 included; see [SHARING.md](SHARING.md)), `remote_server`, `remote_scope`, `person`, `face` (bounding box, embedding, person),
-`asset_embedding` (model id, vector), `asset_text` (OCR text and `tsvector`), `place` (offline
+`asset_embedding` (model id, vector, in a `sqlite-vec` table), `asset_text` (OCR text, in an FTS5 index), `place` (offline
 reverse geocoding from GeoNames), `device`, `upload`, `upload_part`, `tombstone` (checksums the user
 deleted), `asset_version`, `change_log`, `op_log` (operation ids already applied), and the job queue's tables.
 
@@ -215,19 +217,18 @@ deleted), `asset_version`, `change_log`, `op_log` (operation ids already applied
 Every write to a synced table adds a row to `change_log` in the same transaction:
 
 ```
-change_log(seq bigserial, txid xid8 default pg_current_xact_id(), scope_id, entity, entity_id, op)
+change_log(seq integer primary key, scope_id, entity, entity_id, op)
 ```
 
-The trap: a sequence number or a timestamp taken *inside* a transaction is not commit order. A
-transaction that takes seq 41 can commit after one that took seq 42. A reader that has passed 42
-then never sees 41. Immich's `clock_timestamp()` UUIDv7 ids have the same shape. (Whether that
-bites them in practice is my inference, not something their post discusses.)
-
-The fix needs no lock. Order the feed by `(txid, seq)`, and serve only rows with
-`txid < pg_snapshot_xmin(pg_current_snapshot())`. That is everything written by transactions that
-have finished, with no older transaction still open. Any transaction older than the cursor had
-already finished when the cursor was served, so nothing can appear behind it later. The cost is
-that a long transaction holds the feed back, so writes stay short. Bulk jobs commit in batches.
+The trap this avoids: in a database with concurrent writers, a sequence number or timestamp taken
+*inside* a transaction is not commit order. A transaction that takes seq 41 can commit after one
+that took seq 42, and a reader that has passed 42 then never sees 41. Immich's `clock_timestamp()`
+UUIDv7 ids have that shape (whether it bites them in practice is my inference; their post doesn't
+discuss it). SQLite commits one write transaction at a time, and every server write goes through
+one writer connection, so the seq a transaction takes is its commit order and the feed is gapless
+as written. Moving to a database with concurrent writers would bring the trap back. The fix there
+is to record each row's transaction id and serve only rows from transactions older than every one
+still open (Postgres: `pg_snapshot_xmin(pg_current_snapshot())`).
 
 - `GET /sync/feed?cursor=…` streams `application/jsonl`, one event per line:
   `{"type":"AssetV1","data":{…}}`, `{"type":"AssetDeleteV1","data":{"id":…}}`,
@@ -375,7 +376,7 @@ Every change to it is a CI round trip on iOS, so it is designed to change rarely
 | Change | Loop |
 |---|---|
 | Screens, presenters, sync, styling: anything TypeScript | Hot reload on the phone from Windows (`bun run dev:device`, as in comical) |
-| The server | A watch-mode server locally, with Postgres in Docker. The phone reaches it on the LAN address, the same preset comical makes for `EXPO_PUBLIC_COMICAL_SERVER` |
+| The server | A watch-mode server locally, with its SQLite file in a local folder. The phone reaches it on the LAN address, the same preset comical makes for `EXPO_PUBLIC_COMICAL_SERVER` |
 | The web app | The Vite dev server |
 | Kotlin in the media kit | Android Studio locally |
 | Swift in the media kit | Push. The dev-client workflow builds on a macOS runner (or EAS Build), and SideStore installs it |
@@ -508,11 +509,20 @@ resource. The server pairs and extracts them. Previews are SDR at first; HDR pre
 
 - **TypeScript on Node 24 LTS**, with **Hono** and **zod** (`@hono/zod-openapi`, which turns the
   contract into OpenAPI 3.1). Comical's server already uses Hono and zod.
-- **Postgres 17+ with pgvector**, through **Kysely** for typed SQL and streaming reads. The stock
-  `pgvector/pgvector` image works, so no custom database image. HNSW indexes are plenty at one
-  household's scale (up to a few million vectors).
-- **Jobs in Postgres** (graphile-worker or pg-boss). One less service to run, and jobs commit in the
-  same transaction as the rows that need them.
+- **SQLite in WAL mode** through `better-sqlite3`, with **Kysely** for typed SQL. Why SQLite and not
+  Postgres: [LIBRARY.md → The database on a PC](LIBRARY.md#the-database-on-a-pc).
+  - **One writer connection** takes every write, which is what keeps the feed in commit order. Reads
+    use their own connections, and many can run at once.
+  - **Heavy queries run in worker threads,** because the driver is synchronous and a long query on
+    the main thread would stall every request.
+  - **Bulk work commits in batches,** such as a first import or a re-index, so uploads are never
+    stuck behind the writer for long.
+- **Vectors in `sqlite-vec`,** searched by brute force. That is fast enough for one household: about
+  40 ms over 100k vectors in one third-party benchmark, and about 2 ms with 1-bit vectors re-ranked
+  at full precision. Measure it at 500k before relying on it there.
+- **Full-text search in FTS5,** and map bounds in an R*Tree index, both built into SQLite.
+- **Jobs in a table in the same database.** No queue service, and a job commits in the same
+  transaction as the rows that need it.
 - **One image, several roles:** `IMAGERY_ROLES=api,worker` by default. The hosted service splits
   them.
 
@@ -558,9 +568,9 @@ Two modes behind one storage driver interface:
 
 ### Search
 
-One query planner over three indexes: metadata filters (date, place, camera, type, person), Postgres
-full-text (filenames, descriptions, OCR text, place names), and pgvector similarity over the CLIP
-embedding. Results are ranked together, so "beach Lisbon 2023" works.
+One query planner over three indexes: metadata filters (date, place, camera, type, person),
+full-text in FTS5 (filenames, descriptions, OCR text, place names), and `sqlite-vec` similarity over
+the CLIP embedding. Results are ranked together, so "beach Lisbon 2023" works.
 
 ---
 
@@ -592,16 +602,13 @@ embedding. Results are ranked together, so "beach Lisbon 2023" works.
 services:
   imagery:            # API + workers + web app
     image: ghcr.io/porksphere/imagery:latest
-    volumes: [./library:/library, ./data:/data]
-    environment: [DATABASE_URL=postgres://imagery@postgres/imagery]
-  postgres:
-    image: pgvector/pgvector:pg17
+    volumes: [./library:/library, ./data:/data]   # data/ holds the database and the caches
   imagery-ml:         # optional
     image: ghcr.io/porksphere/imagery-ml:latest
 ```
 
-- That is three containers, one of them optional. Immich's default setup runs four, including
-  Redis/Valkey.
+- That is two containers, one of them optional. Immich's default setup runs four, including
+  Postgres and Redis/Valkey.
 - **On a PC, use the desktop host** ([LIBRARY.md](LIBRARY.md) → Where the server runs): a tray app
   that runs the server natively against a folder. Docker Desktop on Windows and macOS gets no
   file-change events from a mounted host folder, so Docker is for NAS boxes and Linux servers.
@@ -641,16 +648,13 @@ flowchart TB
   Relay["Connect relay<br/>SNI passthrough"]
   Push["Push gateway<br/>APNs / FCM"]
   subgraph Cell["Cell (one per region)"]
-    I1["instance A"]
-    I2["instance B"]
-    PGc[("Postgres cluster<br/>one database per instance")]
+    I1["instance A<br/>own SQLite on a volume"]
+    I2["instance B<br/>own SQLite on a volume"]
     MLp["shared ML + transcode pool"]
   end
-  S3[("Object storage<br/>prefix + key per instance")]
+  S3[("Object storage<br/>photos + Litestream copies<br/>prefix + key per instance")]
   Home["Self-hosted server at home"]
   CP --> Cell
-  I1 --> PGc
-  I2 --> PGc
   I1 --> S3
   I2 --> S3
   I1 --> MLp
@@ -662,24 +666,28 @@ flowchart TB
 ```
 
 - **One instance per customer, running the self-host image.** One code path; per-customer
-  rollouts and rollback; and "take it home" in either direction, since a pg_dump plus a storage
-  copy moves a library between hosted and self-hosted.
+  rollouts and rollback; and "take it home" in either direction, since the database file plus a storage
+  copy moves a library between hosted and self-hosted. The export writes the folder layout, so the
+  database file isn't even needed to go home.
 - **Two customers sharing an album is sharing between servers**, between two instances in the same
   cell, over the same protocol a self-hosted server uses ([SHARING.md](SHARING.md)).
-- **Instances are stateless** (all state is in Postgres and object storage), so they can be
-  scheduled anywhere and stop when idle (Fly Machines autostop, or Kubernetes with KEDA). Phones
-  upload at random times, and a cold start of a second or two is fine for a background upload.
+- **Each instance owns a small volume for its database file,** and Litestream streams every change
+  to object storage. A lost machine is restored from there, and an instance moves to another
+  machine the same way. Instances still stop when idle (Fly Machines autostop keeps the volume).
+  Phones upload at random times, and a cold start of a second or two is fine for a background
+  upload.
 - **Shared pools for expensive things:** ML and transcoding are stateless HTTP services. The
   instance-per-customer model only works because they are.
 - **Encryption at rest per instance** (a separate key for each instance's storage prefix and
   database).
-- **The control plane is its own service and database.** Instances never talk to each other.
+- **The control plane is its own service and database.** Instances talk to each other only through
+  the sharing protocol, exactly as two self-hosted servers would.
 - **Billing on the web** (Stripe). The rules for in-app purchase and for linking out to a web
   checkout differ by store and storefront, and changed through 2025's US court rulings. Build sign-in
   into the apps, sell on the web, and check the current rules before adding any purchase UI to the
   apps.
-- A single pooled multi-tenant database is possible later, for a cheap tier, because the server is
-  multi-user from the start. Don't build it before it's needed.
+- **No database pooling many customers.** SQLite rules it out, and one instance per customer is the
+  model anyway. A cheap tier would run small instances, not share one database.
 
 ---
 
@@ -893,6 +901,9 @@ both apps build in CI, even while one leads.
 - **Minimum versions:** iOS 26 and Android 14 (API 34). That means no fallbacks for Liquid Glass,
   `BGContinuedProcessingTask`, user-initiated data transfer jobs or partial photo access.
 - **The lead app:** iOS.
+- **The database:** SQLite everywhere: on the desktop, in Docker, and one file per hosted instance.
+- **The library folder:** month folders by default, filed by the local date taken; writing changes
+  into photos off by default (see [LIBRARY.md](LIBRARY.md) → Decided).
 - **Sharing:** see [SHARING.md](SHARING.md) → Decided.
 - **Accounts:** a server has many accounts (a family, friends), each with its own library. The app
   signs in to one at a time, with its database kept per server and account so an account switcher
@@ -900,16 +911,14 @@ both apps build in CI, even while one leads.
 
 ### Still open
 
-1. **The library folder** ([LIBRARY.md](LIBRARY.md) → Open decisions): month or day folders,
-   writing metadata into files, and embedded Postgres or PGlite on the desktop host.
-2. **Models:** later, before phase 5. SigLIP 2, or MobileCLIP2 once its licence is checked, and which
+1. **Models:** later, before phase 5. SigLIP 2, or MobileCLIP2 once its licence is checked, and which
    face models. The phone and the server must use the same image model, so this is chosen once.
-3. **What to sell first:** later, before phase 7. Either run people's servers for them (managed
+2. **What to sell first:** later, before phase 7. Either run people's servers for them (managed
    hosting, the way Google Photos sells storage), or sell add-ons to people who run their own:
    Connect, an address that reaches a home server from anywhere with no router setup, and offsite
    backup, an encrypted copy of a home server's photos in case the PC dies. The add-ons need much
    less infrastructure and make the free self-hosted version better, not a competitor.
-4. **A Mac.** It would make the media kit's Swift loop cheap. Nothing else in this design depends
+3. **A Mac.** It would make the media kit's Swift loop cheap. Nothing else in this design depends
    on it.
 
 ### Defaults taken unless you say otherwise

@@ -79,6 +79,18 @@ D:\Pictures\Imagery\                 the root: you choose it
   removed. Paths stay under Windows' length limit. Names are compared case-insensitively and in one
   Unicode form, since macOS and Windows differ on both.
 
+## The timeline doesn't read folders
+
+The app shows photos by each photo's own date and never by the folder it is in. Moving a file from
+`2026-11` to `Holiday/` changes nothing in the timeline. A folder named for the wrong month doesn't
+put its photos there either. Folders appear in the app only in their own section, as a tree to
+browse, the way Google Photos on Android shows device folders.
+
+A folder name is used for one thing: dating a file that carries no date of its own. A scanned print
+in `Scans/1998-07/` has no EXIF, and its file date is the day it was scanned, so the folder's
+`1998-07` is the better guess. Such a date is marked approximate and shown as "July 1998", not as a
+made-up day.
+
 ## Where received files go
 
 - **One template per library,** which each account can override. There are presets, or you can
@@ -137,8 +149,12 @@ D:\Pictures\Imagery\                 the root: you choose it
 - **A sidecar another program wrote keeps everything Imagery doesn't own.** darktable keeps its
   edit history in its sidecar, for example. Imagery edits sidecars with exiftool, which preserves
   the rest.
-- **Reading order:** the sidecar, then the file's embedded metadata, then the filename, then the
-  file's date. Filenames carry dates often enough to be worth reading: `IMG_20261128_…`,
+- **Reading order for the date:**
+  1. the sidecar;
+  2. the file's embedded metadata;
+  3. the filename;
+  4. a date in the folder's name, as an approximate month or year;
+  5. the file's own date. Filenames carry dates often enough to be worth reading: `IMG_20261128_…`,
   `PXL_20261128…`, `Screenshot 2026-11-28 at …`.
 - **Writing changes into the photos themselves** is an opt-in setting per library, off by default
   (see [below](#writing-changes-into-the-photos-off-by-default)).
@@ -265,7 +281,7 @@ to deal with that.
 | Maturity | Postgres itself is mature; the packaging is the young part | Young. Check it before trusting a library to it | The most widely deployed database there is |
 | Docker and hosting | The same everywhere | Desktop only, with Postgres elsewhere: two engines to test | Also removes the Postgres container. Hosted: one file per instance, streamed to object storage by Litestream |
 
-**Recommended: SQLite everywhere.** The two new requirements shifted the balance.
+**Decided: SQLite everywhere.** The two new requirements shifted the balance.
 
 - The desktop host is now a main way to run Imagery. A database that is just a file is the
   difference between an installer and a service manager.
@@ -310,14 +326,10 @@ That gives two storage modes behind the storage driver:
   are the source of truth.
 - **Managed storage**, used by the hosted service. The database is the source of truth.
 
-## Open decisions
-
-1. **The database:** SQLite everywhere (recommended), or Postgres everywhere with an embedded
-   Postgres on the desktop host? If SQLite, ARCHITECTURE.md's server, sync and hosting sections
-   change to match.
-
 ## Decided
 
+- **The database:** SQLite everywhere: on the desktop host, in Docker, and one file per hosted
+  instance.
 - **Received files go by month by default,** with presets and custom templates, using the local
   date the photo was taken.
 - **Writing changes into the photos is off by default.** When on, it covers JPEG, HEIC, PNG and TIFF,
