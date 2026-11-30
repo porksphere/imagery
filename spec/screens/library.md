@@ -16,8 +16,8 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   Ratio Grid, which shows each picture whole in its square. A filter fills the icon in, narrows
   the count, and holds for the viewer the grid opens.
 - **Grid:** square crops, edge to edge, five device pixels between columns and between rows alike
-  (1.67pt on a 3x screen), no rounding on cells. Three columns at rest on a phone; pinching moves
-  between densities (later, with the native grid).
+  (1.67pt on a 3x screen), each cell barely rounded: seven device pixels, continuous. Three columns
+  at rest on a phone; pinching moves between densities (later, with the native grid).
 - **Cell badges:** a white filled heart at the bottom-left of a favorite; a video's duration at the
   bottom-right.
 - **Tap:** the cell zooms into the viewer and the viewer collapses back into it (UIKit's zoom

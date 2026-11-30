@@ -2,11 +2,14 @@ import { Image } from 'expo-image'
 import { Link } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import { memo } from 'react'
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { PixelRatio, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, setFavorite, shareAsset } from '@/lib/actions'
 import type { AlbumInfo } from '@/lib/albums'
 import { duration } from '@/lib/format'
 import type { GridAsset } from '@/lib/library'
+
+/** Seven device pixels: Photos' cells are barely rounded, measured off its grid on a 3x screen. */
+const RADIUS = PixelRatio.roundToNearestPixel(7 / PixelRatio.get())
 
 interface Props {
   asset: GridAsset
@@ -50,8 +53,10 @@ export const GridCell = memo(function GridCell({
     paddingRight: ((columns - 1 - column) * gap) / columns,
     paddingBottom: gap,
   }
+  // The rounded square is what's pressed, so the zoom starts from the picture's own shape and not
+  // from its slot, gaps and all.
   const picture = (
-    <View style={styles.square}>
+    <>
       <Image
         source={{ uri: asset.id }}
         style={styles.fill}
@@ -71,63 +76,67 @@ export const GridCell = memo(function GridCell({
           style={styles.check}
         />
       )}
-    </View>
+    </>
   )
 
   if (selecting) {
     return (
-      <Pressable
-        style={slot}
-        onPress={() => onToggle(asset.id)}
-        accessibilityState={{ selected }}
-        accessibilityRole="button"
-      >
-        {picture}
-      </Pressable>
+      <View style={slot}>
+        <Pressable
+          style={styles.square}
+          onPress={() => onToggle(asset.id)}
+          accessibilityState={{ selected }}
+          accessibilityRole="button"
+        >
+          {picture}
+        </Pressable>
+      </View>
     )
   }
 
   const preview = previewSize(asset, screen)
   return (
-    <Link href={{ pathname: '/photo/[id]', params: { id: asset.id, scope: scopeKey } }} push asChild>
-      <Link.Trigger withAppleZoom>
-        <Pressable style={slot} accessibilityRole="imagebutton" accessibilityLabel={asset.video ? 'Video' : 'Photo'}>
-          {picture}
-        </Pressable>
-      </Link.Trigger>
-      <Link.Preview style={preview}>
-        <Image source={{ uri: asset.id }} style={styles.fill} contentFit="cover" />
-      </Link.Preview>
-      <Link.Menu>
-        <Link.Menu inline elementSize="medium">
-          <Link.MenuAction title="Copy" icon="doc.on.doc" onPress={() => copyAsset(asset.id)} />
-          <Link.MenuAction title="Duplicate" icon="plus.square.on.square" onPress={() => duplicateAsset(asset.id)} />
-        </Link.Menu>
-        <Link.Menu inline>
-          <Link.MenuAction title="Share" icon="square.and.arrow.up" onPress={() => shareAsset(asset.id)} />
-          <Link.MenuAction
-            title={asset.favorite ? 'Unfavorite' : 'Favorite'}
-            icon={asset.favorite ? 'heart.slash' : 'heart'}
-            onPress={() => setFavorite(asset.id, !asset.favorite)}
-          />
-        </Link.Menu>
-        <Link.Menu inline>
-          <Link.Menu title="Add To" icon="rectangle.stack.badge.plus">
-            {albums.map((album) => (
-              <Link.MenuAction key={album.id} title={album.title} onPress={() => addToAlbum(asset.id, album.id)} />
-            ))}
+    <View style={slot}>
+      <Link href={{ pathname: '/photo/[id]', params: { id: asset.id, scope: scopeKey } }} push asChild>
+        <Link.Trigger withAppleZoom>
+          <Pressable style={styles.square} accessibilityRole="imagebutton" accessibilityLabel={asset.video ? 'Video' : 'Photo'}>
+            {picture}
+          </Pressable>
+        </Link.Trigger>
+        <Link.Preview style={preview}>
+          <Image source={{ uri: asset.id }} style={styles.fill} contentFit="cover" />
+        </Link.Preview>
+        <Link.Menu>
+          <Link.Menu inline elementSize="medium">
+            <Link.MenuAction title="Copy" icon="doc.on.doc" onPress={() => copyAsset(asset.id)} />
+            <Link.MenuAction title="Duplicate" icon="plus.square.on.square" onPress={() => duplicateAsset(asset.id)} />
+          </Link.Menu>
+          <Link.Menu inline>
+            <Link.MenuAction title="Share" icon="square.and.arrow.up" onPress={() => shareAsset(asset.id)} />
+            <Link.MenuAction
+              title={asset.favorite ? 'Unfavorite' : 'Favorite'}
+              icon={asset.favorite ? 'heart.slash' : 'heart'}
+              onPress={() => setFavorite(asset.id, !asset.favorite)}
+            />
+          </Link.Menu>
+          <Link.Menu inline>
+            <Link.Menu title="Add To" icon="rectangle.stack.badge.plus">
+              {albums.map((album) => (
+                <Link.MenuAction key={album.id} title={album.title} onPress={() => addToAlbum(asset.id, album.id)} />
+              ))}
+            </Link.Menu>
+          </Link.Menu>
+          <Link.Menu inline>
+            <Link.MenuAction title="Delete" icon="trash" destructive onPress={() => deleteAssets([asset.id])} />
           </Link.Menu>
         </Link.Menu>
-        <Link.Menu inline>
-          <Link.MenuAction title="Delete" icon="trash" destructive onPress={() => deleteAssets([asset.id])} />
-        </Link.Menu>
-      </Link.Menu>
-    </Link>
+      </Link>
+    </View>
   )
 })
 
 const styles = StyleSheet.create({
-  square: { aspectRatio: 1 },
+  square: { aspectRatio: 1, borderRadius: RADIUS, borderCurve: 'continuous', overflow: 'hidden' },
   fill: { flex: 1 },
   heart: {
     position: 'absolute',
