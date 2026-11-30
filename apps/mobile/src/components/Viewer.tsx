@@ -3,7 +3,7 @@ import { Image } from 'expo-image'
 import { Asset } from 'expo-media-library'
 import { router, Stack } from 'expo-router'
 import { useVideoPlayer, VideoView } from 'expo-video'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, FlatList, PlatformColor, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler'
 import Animated, { runOnJS, runOnUI, useAnimatedStyle } from 'react-native-reanimated'
@@ -11,7 +11,7 @@ import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, setFavorite, share
 import { useAlbums } from '@/lib/albums'
 import { dayTitle, duration, timeTitle } from '@/lib/format'
 import { findAsset, type GridAsset, listFromKey, useAssets } from '@/lib/library'
-import { hideTile, measureTile, type Rect, takeOrigin, type TileView } from '@/lib/viewer-transition'
+import { hideTile, measureTile, type Rect, takeOrigin } from '@/lib/viewer-transition'
 import { Backdrop, drag, fitted, flyBack, flyHome, flyIn, Flyer, lift, settle, useFlight } from './PhotoFlight'
 
 // A drag this far down the screen, or this fast, closes the viewer when let go of.
@@ -136,7 +136,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const [settled, setSettled] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [zoomed, setZoomed] = useState(false)
-  const root = useRef<TileView>(null)
+  const root = useRef<ComponentRef<typeof View>>(null)
   const started = useRef(false)
   const flown = useRef(false)
   const pageReady = useRef(false)

@@ -1,0 +1,858 @@
+import ExpoModulesCore
+import Photos
+import UIKit
+
+private final class GridCollectionView: UICollectionView {
+  var insetsChanged: (() -> Void)?
+
+  override func adjustedContentInsetDidChange() {
+    super.adjustedContentInsetDidChange()
+    insetsChanged?()
+  }
+}
+
+/// A density the pinch draws beside the grid: its tiles where the grid would put them at that
+/// density and scroll offset, so that when the pinch settles on it the grid takes its place unseen.
+/// Rows are added as they come into view, so a pinch starts with only what the screen shows.
+private final class GhostLevel: UIView {
+  private let geometry: GridGeometry
+  private let offset: CGFloat
+  private let thumbnails: GridThumbnails
+  private let make: (Int) -> TileContent
+  private let count: Int
+  private var made: ClosedRange<Int>?
+
+  init(
+    frame: CGRect,
+    geometry: GridGeometry,
+    offset: CGFloat,
+    count: Int,
+    thumbnails: GridThumbnails,
+    make: @escaping (Int) -> TileContent
+  ) {
+    self.geometry = geometry
+    self.offset = offset
+    self.count = count
+    self.thumbnails = thumbnails
+    self.make = make
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    isHidden = true
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) is not used")
+  }
+
+  /// Draws the rows that hold content from `top` to `bottom`, in the grid's content coordinates.
+  func cover(from top: CGFloat, to bottom: CGFloat) {
+    guard geometry.pitch > 0, geometry.rows > 0, top.isFinite, bottom.isFinite else {
+      return
+    }
+    let first = max(0, Int(floor(top / geometry.pitch)))
+    let last = min(geometry.rows - 1, Int(floor(bottom / geometry.pitch)))
+    guard first <= last else {
+      return
+    }
+    guard let made else {
+      add(first...last)
+      self.made = first...last
+      return
+    }
+    if first < made.lowerBound {
+      add(first...(made.lowerBound - 1))
+    }
+    if last > made.upperBound {
+      add((made.upperBound + 1)...last)
+    }
+    self.made = min(first, made.lowerBound)...max(last, made.upperBound)
+  }
+
+  private func add(_ rows: ClosedRange<Int>) {
+    let first = rows.lowerBound * geometry.columns
+    let last = min(count - 1, (rows.upperBound + 1) * geometry.columns - 1)
+    guard first <= last else {
+      return
+    }
+    for index in first...last {
+      var frame = geometry.frame(at: index)
+      frame.origin.y -= offset
+      let tile = TileView(frame: frame)
+      tile.show(make(index), thumbnails: thumbnails)
+      addSubview(tile)
+    }
+  }
+
+  func dispose() {
+    for case let tile as TileView in subviews {
+      tile.reset()
+    }
+    removeFromSuperview()
+  }
+}
+
+private struct Zoom {
+  let plan: ZoomMath.Plan
+  let geometries: [GridGeometry]
+  let tiles: [CGFloat]
+  let insetTop: CGFloat
+  let insetBottom: CGFloat
+  /// The apparent tile size the pinch asks for.
+  var size: CGFloat
+  /// Where the point the pinch began on is drawn: there, until it settles onto the chosen
+  /// density's own spot for that photo.
+  var point: CGPoint
+}
+
+private final class PreviewController: UIViewController {
+  private let imageView = UIImageView()
+
+  init(image: UIImage?, size: CGSize) {
+    super.init(nibName: nil, bundle: nil)
+    preferredContentSize = size
+    imageView.image = image
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) is not used")
+  }
+
+  override func loadView() {
+    imageView.contentMode = .scaleAspectFill
+    imageView.clipsToBounds = true
+    imageView.backgroundColor = .secondarySystemBackground
+    view = imageView
+  }
+
+  func show(_ image: UIImage) {
+    imageView.image = image
+  }
+}
+
+/// Photos' grid: square tiles, oldest first and opening at the newest, pinched between densities.
+/// TypeScript sends the assets and the densities and is told what was tapped, toggled, chosen
+/// from a tile's menu, and which density a pinch settled on.
+final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionViewDelegate,
+  UICollectionViewDataSourcePrefetching, UIGestureRecognizerDelegate {
+  let onOpen = EventDispatcher()
+  let onToggle = EventDispatcher()
+  let onMenu = EventDispatcher()
+  let onLevel = EventDispatcher()
+
+  var ids: [String] = [] {
+    didSet { dataChanged = true }
+  }
+  var favorites: [Bool] = [] {
+    didSet { dataChanged = true }
+  }
+  var durations: [String] = [] {
+    didSet { dataChanged = true }
+  }
+  var columns: [Int] = [] {
+    didSet { levelsChanged = true }
+  }
+  var gaps: [Double] = [] {
+    didSet { levelsChanged = true }
+  }
+  var radii: [Double] = [] {
+    didSet { levelsChanged = true }
+  }
+  var requestedLevel = 0 {
+    didSet { levelsChanged = true }
+  }
+  var aspectFit = false {
+    didSet { tilesChanged = true }
+  }
+  var selecting = false {
+    didSet { tilesChanged = true }
+  }
+  var selectedIDs: Set<String> = [] {
+    didSet { tilesChanged = true }
+  }
+  var hiddenID: String? {
+    didSet { tilesChanged = true }
+  }
+  var albumIDs: [String] = []
+  var albumTitles: [String] = []
+  /// A new list (another scope or filter) opens at its newest, as a grid does when first shown.
+  var listKey = "" {
+    didSet {
+      if listKey != oldValue {
+        pinnedToEnd = true
+      }
+    }
+  }
+
+  private static let flick: CGFloat = 0.6
+  private static let settleStiffness: CGFloat = 24
+  private static let settleLongest: CGFloat = 0.6
+
+  private let layout = GridLayout()
+  private let thumbnails = GridThumbnails()
+  private lazy var collectionView: GridCollectionView = {
+    let view = GridCollectionView(frame: .zero, collectionViewLayout: self.layout)
+    view.dataSource = self
+    view.delegate = self
+    view.prefetchDataSource = self
+    view.register(GridCell.self, forCellWithReuseIdentifier: GridCell.reuse)
+    view.backgroundColor = .systemBackground
+    view.alwaysBounceVertical = true
+    view.contentInsetAdjustmentBehavior = .automatic
+    view.insetsChanged = { [weak self] in
+      self?.insetsDidChange()
+    }
+    return view
+  }()
+  private lazy var pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
+
+  private var dataChanged = false
+  private var levelsChanged = false
+  private var tilesChanged = false
+  private var localIDs: [String] = []
+  private var indexOf: [String: Int] = [:]
+  private var levels: [GridLevel] = []
+  private var levelIndex = 0
+  /// Held at the newest until the reader scrolls away, and again once they scroll back down to it.
+  private var pinnedToEnd = true
+  private var zoom: Zoom?
+  private var ghosts: [Int: GhostLevel] = [:]
+  private var settleLink: CADisplayLink?
+  private var settleStart: CFTimeInterval = 0
+  private var settleFrom: (size: CGFloat, point: CGPoint) = (0, .zero)
+  private var settleTarget = 0
+
+  required init(appContext: AppContext? = nil) {
+    super.init(appContext: appContext)
+    clipsToBounds = true
+    backgroundColor = .systemBackground
+    addSubview(collectionView)
+    pinch.delegate = self
+    addGestureRecognizer(pinch)
+  }
+
+  // MARK: - Props
+
+  func apply() {
+    if levelsChanged {
+      levelsChanged = false
+      levels = columns.indices.map { i in
+        GridLevel(
+          columns: columns[i],
+          gap: CGFloat(i < gaps.count ? gaps[i] : 0),
+          radius: CGFloat(i < radii.count ? radii[i] : 0)
+        )
+      }
+    }
+    if dataChanged {
+      dataChanged = false
+      cancelZoom()
+      localIDs = ids.map { $0.hasPrefix("ph://") ? String($0.dropFirst(5)) : $0 }
+      indexOf = Dictionary(ids.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+      thumbnails.index(localIDs)
+      collectionView.reloadData()
+    }
+    if !levels.isEmpty {
+      let wanted = min(max(0, requestedLevel), levels.count - 1)
+      if wanted != levelIndex || layout.level != levels[wanted] {
+        cancelZoom()
+        let anchor = pinnedToEnd ? nil : centerItem()
+        levelIndex = wanted
+        layout.level = levels[wanted]
+        collectionView.layoutIfNeeded()
+        if let anchor {
+          keep(anchor)
+        }
+        tilesChanged = true
+      }
+    }
+    if tilesChanged {
+      tilesChanged = false
+      refreshVisibleTiles()
+    }
+    setNeedsLayout()
+  }
+
+  // MARK: - Layout and scrolling
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    // Mid-pinch the grid is transformed; a new size waits until the pinch settles.
+    guard zoom == nil else {
+      return
+    }
+    if collectionView.bounds.size != bounds.size {
+      let anchor = pinnedToEnd ? nil : centerItem()
+      collectionView.transform = .identity
+      collectionView.bounds = CGRect(origin: collectionView.bounds.origin, size: bounds.size)
+      collectionView.center = CGPoint(x: bounds.midX, y: bounds.midY)
+      collectionView.layoutIfNeeded()
+      if let anchor {
+        keep(anchor)
+      }
+    }
+    if pinnedToEnd {
+      pinToEnd()
+    }
+  }
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    setNeedsLayout()
+  }
+
+  private func insetsDidChange() {
+    if pinnedToEnd {
+      pinToEnd()
+    }
+  }
+
+  private var scale: CGFloat {
+    let scale = traitCollection.displayScale
+    return scale > 0 ? scale : 3
+  }
+
+  private var geometry: GridGeometry {
+    GridGeometry(width: collectionView.bounds.width, level: layout.level, count: ids.count)
+  }
+
+  private var topBound: CGFloat {
+    -collectionView.adjustedContentInset.top
+  }
+
+  private var bottomBound: CGFloat {
+    let inset = collectionView.adjustedContentInset
+    return max(-inset.top, geometry.height + inset.bottom - collectionView.bounds.height)
+  }
+
+  private func setOffset(_ y: CGFloat) {
+    collectionView.contentOffset = CGPoint(x: 0, y: min(bottomBound, max(topBound, y)))
+  }
+
+  private func pinToEnd() {
+    guard zoom == nil, !ids.isEmpty, collectionView.bounds.height > 0, window != nil else {
+      return
+    }
+    collectionView.layoutIfNeeded()
+    let y = bottomBound
+    if abs(collectionView.contentOffset.y - y) > 0.5 {
+      collectionView.contentOffset = CGPoint(x: 0, y: y)
+    }
+  }
+
+  /// The tile in the middle of what shows, and where on the screen it is, to keep it there while
+  /// the grid is laid out again.
+  private func centerItem() -> (index: Int, y: CGFloat)? {
+    let g = geometry
+    guard !ids.isEmpty, g.pitch > 0 else {
+      return nil
+    }
+    let inset = collectionView.adjustedContentInset
+    let middle = (inset.top + collectionView.bounds.height - inset.bottom) / 2
+    let row = min(g.rows - 1, max(0, Int((collectionView.contentOffset.y + middle) / g.pitch)))
+    return (min(ids.count - 1, row * g.columns + g.columns / 2), middle)
+  }
+
+  private func keep(_ anchor: (index: Int, y: CGFloat)) {
+    setOffset(geometry.frame(at: anchor.index).midY - anchor.y)
+    collectionView.layoutIfNeeded()
+  }
+
+  func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    pinnedToEnd = false
+  }
+
+  func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+    if !decelerate {
+      pinnedToEnd = abs(scrollView.contentOffset.y - bottomBound) < 1
+    }
+  }
+
+  func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+    pinnedToEnd = abs(scrollView.contentOffset.y - bottomBound) < 1
+  }
+
+  // MARK: - Tiles
+
+  private func content(at index: Int, pixels: CGFloat, radius: CGFloat) -> TileContent {
+    TileContent(
+      id: ids[index],
+      localID: localIDs[index],
+      favorite: index < favorites.count && favorites[index],
+      duration: index < durations.count ? durations[index] : "",
+      radius: radius,
+      fit: aspectFit,
+      pixels: pixels
+    )
+  }
+
+  private func configure(_ cell: GridCell, at index: Int) {
+    guard index < ids.count else {
+      return
+    }
+    cell.tile.show(content(at: index, pixels: geometry.tile * scale, radius: layout.level.radius), thumbnails: thumbnails)
+    cell.tile.setSelecting(selecting, selected: selectedIDs.contains(ids[index]))
+    cell.alpha = ids[index] == hiddenID ? 0 : 1
+    let video = index < durations.count && !durations[index].isEmpty
+    cell.accessibilityLabel = video ? "Video" : "Photo"
+    cell.accessibilityTraits = selecting && selectedIDs.contains(ids[index]) ? [.image, .selected] : .image
+  }
+
+  private func refreshVisibleTiles() {
+    for case let cell as GridCell in collectionView.visibleCells {
+      if let indexPath = collectionView.indexPath(for: cell) {
+        configure(cell, at: indexPath.item)
+      }
+    }
+  }
+
+  func numberOfSections(in collectionView: UICollectionView) -> Int {
+    1
+  }
+
+  func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+    ids.count
+  }
+
+  func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+    let cell = collectionView.dequeueReusableCell(withReuseIdentifier: GridCell.reuse, for: indexPath)
+    if let cell = cell as? GridCell {
+      configure(cell, at: indexPath.item)
+    }
+    return cell
+  }
+
+  func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
+    let wanted = indexPaths.compactMap { $0.item < localIDs.count ? localIDs[$0.item] : nil }
+    thumbnails.startCaching(wanted, pixels: geometry.tile * scale)
+  }
+
+  func collectionView(_ collectionView: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
+    let unwanted = indexPaths.compactMap { $0.item < localIDs.count ? localIDs[$0.item] : nil }
+    thumbnails.stopCaching(unwanted, pixels: geometry.tile * scale)
+  }
+
+  // MARK: - Tapping
+
+  func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+    collectionView.deselectItem(at: indexPath, animated: false)
+    let index = indexPath.item
+    guard index < ids.count, zoom == nil else {
+      return
+    }
+    if selecting {
+      onToggle(["id": ids[index]])
+    } else {
+      open(index)
+    }
+  }
+
+  private func open(_ index: Int) {
+    guard index < ids.count else {
+      return
+    }
+    var payload: [String: Any] = ["id": ids[index]]
+    if let rect = windowRect(index) {
+      payload["x"] = Double(rect.minX)
+      payload["y"] = Double(rect.minY)
+      payload["width"] = Double(rect.width)
+      payload["height"] = Double(rect.height)
+    }
+    onOpen(payload)
+  }
+
+  private func windowRect(_ index: Int) -> CGRect? {
+    guard let cell = collectionView.cellForItem(at: IndexPath(item: index, section: 0)) else {
+      return nil
+    }
+    return cell.convert(cell.bounds, to: nil)
+  }
+
+  /// Where a photo's tile is in the window, for the viewer to fly it home; a tile out of sight is
+  /// scrolled into the middle first, as Photos keeps the grid on the photo being viewed.
+  func tileRect(_ id: String) -> [String: Double]? {
+    guard let index = indexOf[id], zoom == nil else {
+      return nil
+    }
+    let frame = geometry.frame(at: index)
+    let inset = collectionView.adjustedContentInset
+    let top = collectionView.contentOffset.y + inset.top
+    let bottom = collectionView.contentOffset.y + collectionView.bounds.height - inset.bottom
+    if frame.minY < top || frame.maxY > bottom {
+      setOffset(frame.midY - (inset.top + collectionView.bounds.height - inset.bottom) / 2)
+      collectionView.layoutIfNeeded()
+      pinnedToEnd = abs(collectionView.contentOffset.y - bottomBound) < 1
+    }
+    guard let rect = windowRect(index) else {
+      return nil
+    }
+    return ["x": Double(rect.minX), "y": Double(rect.minY), "width": Double(rect.width), "height": Double(rect.height)]
+  }
+
+  // MARK: - Long press
+
+  func collectionView(
+    _ collectionView: UICollectionView,
+    contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
+    point: CGPoint
+  ) -> UIContextMenuConfiguration? {
+    guard !selecting, zoom == nil, indexPaths.count == 1, let index = indexPaths.first?.item, index < ids.count else {
+      return nil
+    }
+    let id = ids[index]
+    let localID = localIDs[index]
+    let favorite = index < favorites.count && favorites[index]
+    return UIContextMenuConfiguration(
+      identifier: id as NSString,
+      previewProvider: { [weak self] in
+        self?.preview(localID)
+      },
+      actionProvider: { [weak self] _ in
+        self?.menu(id: id, favorite: favorite)
+      }
+    )
+  }
+
+  func collectionView(
+    _ collectionView: UICollectionView,
+    willPerformPreviewActionForMenuWith configuration: UIContextMenuConfiguration,
+    animator: UIContextMenuInteractionCommitAnimating
+  ) {
+    guard let key = configuration.identifier as? NSString, let index = indexOf[key as String] else {
+      return
+    }
+    animator.preferredCommitStyle = .dismiss
+    animator.addCompletion { [weak self] in
+      self?.open(index)
+    }
+  }
+
+  /// The whole photo at its own shape, as large as fits above the menu.
+  private func preview(_ localID: String) -> UIViewController? {
+    guard let asset = thumbnails.asset(localID) else {
+      return nil
+    }
+    let screen = window?.bounds.size ?? bounds.size
+    let maxWidth = screen.width - 32
+    let maxHeight = screen.height * 0.55
+    let ratio = CGFloat(max(1, asset.pixelWidth)) / CGFloat(max(1, asset.pixelHeight))
+    let size = ratio > maxWidth / maxHeight
+      ? CGSize(width: maxWidth, height: maxWidth / ratio)
+      : CGSize(width: maxHeight * ratio, height: maxHeight)
+    let controller = PreviewController(image: thumbnails.cached(localID), size: size)
+    thumbnails.requestLarge(localID, size: CGSize(width: size.width * scale, height: size.height * scale)) { [weak controller] image in
+      controller?.show(image)
+    }
+    return controller
+  }
+
+  private func menu(id: String, favorite: Bool) -> UIMenu {
+    func action(_ title: String, _ symbol: String?, _ name: String, destructive: Bool = false, album: String? = nil) -> UIAction {
+      UIAction(
+        title: title,
+        image: symbol.flatMap { UIImage(systemName: $0) },
+        attributes: destructive ? .destructive : []
+      ) { [weak self] _ in
+        var payload: [String: Any] = ["id": id, "action": name]
+        if let album {
+          payload["album"] = album
+        }
+        self?.onMenu(payload)
+      }
+    }
+    let copies = UIMenu(options: .displayInline, preferredElementSize: .medium, children: [
+      action("Copy", "doc.on.doc", "copy"),
+      action("Duplicate", "plus.square.on.square", "duplicate"),
+    ])
+    let sharing = UIMenu(options: .displayInline, children: [
+      action("Share", "square.and.arrow.up", "share"),
+      favorite ? action("Unfavorite", "heart.slash", "unfavorite") : action("Favorite", "heart", "favorite"),
+    ])
+    let albums = albumIDs.indices.map { i in
+      action(i < albumTitles.count ? albumTitles[i] : "", nil, "album", album: albumIDs[i])
+    }
+    let adding = UIMenu(options: .displayInline, children: [
+      UIMenu(title: "Add To", image: UIImage(systemName: "rectangle.stack.badge.plus"), children: albums),
+    ])
+    let deleting = UIMenu(options: .displayInline, children: [
+      action("Delete", "trash", "delete", destructive: true),
+    ])
+    return UIMenu(children: [copies, sharing, adding, deleting])
+  }
+
+  // MARK: - Pinch
+
+  override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    if gestureRecognizer === pinch {
+      return zoom == nil && settleLink == nil && !selecting && !ids.isEmpty && levels.count > 1
+    }
+    return super.gestureRecognizerShouldBegin(gestureRecognizer)
+  }
+
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool {
+    gestureRecognizer === pinch && otherGestureRecognizer === collectionView.panGestureRecognizer
+  }
+
+  @objc private func pinched(_ recognizer: UIPinchGestureRecognizer) {
+    switch recognizer.state {
+    case .began:
+      beginZoom(at: recognizer.location(in: self), scale: recognizer.scale)
+    case .changed:
+      updateZoom(scale: recognizer.scale)
+    case .ended:
+      endZoom(velocity: recognizer.velocity)
+    case .cancelled, .failed:
+      endZoom(velocity: 0)
+    default:
+      break
+    }
+  }
+
+  private func beginZoom(at focal: CGPoint, scale: CGFloat) {
+    guard zoom == nil, levels.count > 1, !ids.isEmpty, levelIndex < levels.count else {
+      return
+    }
+    // The scroll the pinch began over stops where it stands.
+    collectionView.panGestureRecognizer.isEnabled = false
+    collectionView.panGestureRecognizer.isEnabled = true
+    let offset = collectionView.contentOffset.y
+    collectionView.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+    collectionView.isScrollEnabled = false
+    pinnedToEnd = false
+
+    let width = collectionView.bounds.width
+    let geometries = levels.map { GridGeometry(width: width, level: $0, count: ids.count) }
+    let inset = collectionView.adjustedContentInset
+    let plan = ZoomMath.plan(
+      geometries: geometries,
+      base: levelIndex,
+      count: ids.count,
+      focal: focal,
+      offset: offset,
+      height: collectionView.bounds.height,
+      insetTop: inset.top,
+      insetBottom: inset.bottom
+    )
+    let tiles = geometries.map(\.tile)
+    zoom = Zoom(
+      plan: plan,
+      geometries: geometries,
+      tiles: tiles,
+      insetTop: inset.top,
+      insetBottom: inset.bottom,
+      size: ZoomMath.rubberBanded(tiles[levelIndex] * scale, tiles),
+      point: focal
+    )
+    ensureGhost(levelIndex - 1)
+    ensureGhost(levelIndex + 1)
+    render()
+  }
+
+  /// Scaled about where the pinch began, as Photos does: moving the fingers doesn't move the grid.
+  private func updateZoom(scale: CGFloat) {
+    guard var zoom else {
+      return
+    }
+    zoom.size = ZoomMath.rubberBanded(zoom.tiles[zoom.plan.base] * scale, zoom.tiles)
+    self.zoom = zoom
+    render()
+  }
+
+  private func endZoom(velocity: CGFloat) {
+    guard let zoom, settleLink == nil else {
+      return
+    }
+    let last = zoom.tiles.count - 1
+    let position = ZoomMath.position(zoom.size, zoom.tiles)
+    var target = Int(position.rounded())
+    // Closing the fingers is toward the denser grids, the higher densities.
+    if velocity < -Self.flick {
+      target = Int(ceil(position - 0.001))
+    } else if velocity > Self.flick {
+      target = Int(floor(position + 0.001))
+    }
+    settleTarget = min(last, max(0, target))
+    settleFrom = (zoom.size, zoom.point)
+    settleStart = CACurrentMediaTime()
+    let link = CADisplayLink(target: self, selector: #selector(settleStep))
+    link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+    link.add(to: .main, forMode: .common)
+    settleLink = link
+  }
+
+  /// A critically damped spring from where the pinch let go to the chosen density at rest.
+  @objc private func settleStep() {
+    guard var zoom else {
+      settleLink?.invalidate()
+      settleLink = nil
+      return
+    }
+    let t = CGFloat(CACurrentMediaTime() - settleStart)
+    let omega = Self.settleStiffness
+    let decay = exp(-omega * t)
+    let size = zoom.tiles[settleTarget]
+    let point = zoom.plan.anchors[settleTarget]
+    func spring(_ from: CGFloat, _ to: CGFloat) -> CGFloat {
+      let d = from - to
+      return to + d * (1 + omega * t) * decay
+    }
+    zoom.size = spring(settleFrom.size, size)
+    zoom.point = CGPoint(x: spring(settleFrom.point.x, point.x), y: spring(settleFrom.point.y, point.y))
+    self.zoom = zoom
+    let close = abs(zoom.size - size) < 0.05 && abs(zoom.point.x - point.x) < 0.25 && abs(zoom.point.y - point.y) < 0.25
+    if t >= Self.settleLongest || close {
+      settleLink?.invalidate()
+      settleLink = nil
+      commitZoom(settleTarget)
+    } else {
+      render()
+    }
+  }
+
+  private func layerView(_ level: Int) -> UIView? {
+    guard let zoom else {
+      return nil
+    }
+    return level == zoom.plan.base ? collectionView : ghosts[level]
+  }
+
+  /// Each density the pinch is between is drawn: the sparser one in front, fading out across the
+  /// middle of the way, over the denser one, opaque behind it. Neither ever shows the page through.
+  private func render() {
+    guard let zoom else {
+      return
+    }
+    let count = zoom.tiles.count
+    let position = ZoomMath.position(zoom.size, zoom.tiles)
+    let front = min(Int(floor(position)), count - 1)
+    let fade = min(1, max(0, (position - CGFloat(front) - ZoomMath.crossfadeFrom) / (ZoomMath.crossfadeTo - ZoomMath.crossfadeFrom)))
+    ensureGhost(front)
+    ensureGhost(front + 1)
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    for level in 0..<count {
+      guard let view = layerView(level) else {
+        continue
+      }
+      let alpha: CGFloat = level == front ? 1 - fade : (level == front + 1 ? 1 : 0)
+      view.isHidden = alpha <= 0
+      guard !view.isHidden else {
+        continue
+      }
+      let placed = placement(level, zoom: zoom)
+      view.alpha = alpha
+      view.layer.zPosition = level == front ? 1 : 0
+      view.transform = placed.transform
+      if let ghost = view as? GhostLevel {
+        // A quarter of a screen beyond what shows, so the rows coming in have their pictures.
+        let margin = bounds.height * 0.25 / placed.scale
+        ghost.cover(from: placed.top - margin, to: placed.bottom + margin)
+      }
+    }
+    CATransaction.commit()
+  }
+
+  /// Draws a density at the pinch's scale with its point under the pinch's. Up and down, the point
+  /// gives way where it would pull the content away from the top or the bottom, as a scroll view
+  /// never lets it: at the newest photos the last row stays at the bottom however the grid scales.
+  /// Also says which of the density's content the screen then shows, top to bottom.
+  private func placement(_ level: Int, zoom: Zoom) -> (transform: CGAffineTransform, scale: CGFloat, top: CGFloat, bottom: CGFloat) {
+    let k = max(0.01, zoom.size / zoom.tiles[level])
+    let anchor = zoom.plan.anchors[level]
+    let offset = zoom.plan.offsets[level]
+    let content = zoom.geometries[level].height
+    let height = bounds.height
+    let center = CGPoint(x: bounds.midX, y: bounds.midY)
+    let upper = zoom.insetTop + k * (offset + anchor.y)
+    let lower = height - zoom.insetBottom - k * (content - offset - anchor.y)
+    let y = lower <= upper ? min(upper, max(lower, zoom.point.y)) : upper
+    // A view scales about its centre, so the translation carries the centre's share.
+    let transform = CGAffineTransform(
+      a: k, b: 0, c: 0, d: k,
+      tx: zoom.point.x - center.x - k * (anchor.x - center.x),
+      ty: y - center.y - k * (anchor.y - center.y)
+    )
+    // A screen point s shows the layer's point anchor + (s - y) / k, which is content at + offset.
+    let top = offset + anchor.y - y / k
+    let bottom = offset + anchor.y + (height - y) / k
+    return (transform, k, top, bottom)
+  }
+
+  private func ensureGhost(_ level: Int) {
+    guard let zoom, level >= 0, level < zoom.tiles.count, level < levels.count, level != zoom.plan.base, ghosts[level] == nil else {
+      return
+    }
+    let ids = self.ids
+    let localIDs = self.localIDs
+    let favorites = self.favorites
+    let durations = self.durations
+    let fit = aspectFit
+    let radius = levels[level].radius
+    let pixels = zoom.geometries[level].tile * scale
+    let ghost = GhostLevel(
+      frame: CGRect(origin: .zero, size: collectionView.bounds.size),
+      geometry: zoom.geometries[level],
+      offset: zoom.plan.offsets[level],
+      count: ids.count,
+      thumbnails: thumbnails
+    ) { index in
+      TileContent(
+        id: ids[index],
+        localID: localIDs[index],
+        favorite: index < favorites.count && favorites[index],
+        duration: index < durations.count ? durations[index] : "",
+        radius: radius,
+        fit: fit,
+        pixels: pixels
+      )
+    }
+    ghost.center = CGPoint(x: bounds.midX, y: bounds.midY)
+    addSubview(ghost)
+    ghosts[level] = ghost
+  }
+
+  /// The grid takes the chosen density's place: laid out at it, scrolled where its layer was drawn,
+  /// in the same frame as the layers go, so nothing moves.
+  private func commitZoom(_ target: Int) {
+    guard let zoom else {
+      return
+    }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    collectionView.transform = .identity
+    collectionView.alpha = 1
+    collectionView.isHidden = false
+    collectionView.layer.zPosition = 0
+    if target != zoom.plan.base, target < levels.count {
+      levelIndex = target
+      layout.level = levels[target]
+      collectionView.layoutIfNeeded()
+      collectionView.contentOffset = CGPoint(x: 0, y: zoom.plan.offsets[target])
+      collectionView.layoutIfNeeded()
+      refreshVisibleTiles()
+    }
+    for ghost in ghosts.values {
+      ghost.dispose()
+    }
+    ghosts = [:]
+    self.zoom = nil
+    collectionView.isScrollEnabled = true
+    pinnedToEnd = abs(collectionView.contentOffset.y - bottomBound) < 1
+    CATransaction.commit()
+    if target != zoom.plan.base {
+      onLevel(["level": target])
+    }
+    setNeedsLayout()
+  }
+
+  /// Puts the grid back at once, as it was before the pinch, when what it shows changes under it.
+  private func cancelZoom() {
+    settleLink?.invalidate()
+    settleLink = nil
+    if let zoom {
+      commitZoom(zoom.plan.base)
+    }
+  }
+}

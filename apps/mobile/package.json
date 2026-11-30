@@ -10,7 +10,6 @@
   },
   "dependencies": {
     "@imagery/contracts": "workspace:*",
-    "@legendapp/list": "^3.7.2",
     "expo": "^58.0.0",
     "expo-build-properties": "~58.0.12",
     "expo-clipboard": "~58.0.4",

@@ -1,7 +1,4 @@
-import { type ComponentRef, useSyncExternalStore } from 'react'
-import type { View } from 'react-native'
-
-export type TileView = ComponentRef<typeof View>
+import { useSyncExternalStore } from 'react'
 
 export interface Rect {
   x: number
@@ -10,37 +7,27 @@ export interface Rect {
   height: number
 }
 
+type Locate = (id: string) => Promise<Rect | null>
+
 /**
- * The grid's tiles by asset id, so the viewer can find where a photo lives in the grid when it
- * opens and when it closes: the photo flies out of its tile and back into the current photo's.
+ * Where the photo the viewer shows lives in the grid that opened it: the photo flies out of its
+ * tile and back into the current photo's, which the grid scrolls into view for it.
  */
-const tiles = new Map<string, TileView>()
+let opener: Locate | null = null
+let origin: { id: string; rect: Rect | null } | null = null
 
-export function registerTile(id: string, view: TileView): () => void {
-  tiles.set(id, view)
-  return () => {
-    if (tiles.get(id) === view) tiles.delete(id)
-  }
+export function noteOrigin(id: string, rect: Rect | null, locate: Locate): void {
+  opener = locate
+  origin = { id, rect }
 }
 
-/** The tile's rect in the window, or null where the grid has no tile for it on screen. */
+/** The tile's rect in the window, or null where the grid has no tile for it. */
 export function measureTile(id: string): Promise<Rect | null> {
-  const view = tiles.get(id)
-  if (!view) return Promise.resolve(null)
-  return new Promise((resolve) => {
-    view.measureInWindow((x, y, width, height) => resolve(width > 0 ? { x, y, width, height } : null))
-  })
-}
-
-// Measured as the finger goes down, so the rect is known by the time the viewer mounts.
-let origin: { id: string; rect: Promise<Rect | null> } | null = null
-
-export function noteOrigin(id: string): void {
-  origin = { id, rect: measureTile(id) }
+  return opener ? opener(id).catch(() => null) : Promise.resolve(null)
 }
 
 export function takeOrigin(id: string): Promise<Rect | null> {
-  const noted = origin?.id === id ? origin.rect : measureTile(id)
+  const noted = origin?.id === id ? Promise.resolve(origin.rect) : measureTile(id)
   origin = null
   return noted
 }
@@ -62,6 +49,6 @@ function subscribe(listener: () => void) {
   }
 }
 
-export function useTileHidden(id: string): boolean {
-  return useSyncExternalStore(subscribe, () => hidden === id)
+export function useHiddenTile(): string | null {
+  return useSyncExternalStore(subscribe, () => hidden)
 }

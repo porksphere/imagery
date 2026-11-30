@@ -1,3 +1,4 @@
+import { GlassView } from 'expo-glass-effect'
 import { presentPermissionsPicker, usePermissions } from 'expo-media-library'
 import type { ReactNode } from 'react'
 import { Linking, PlatformColor, Pressable, StyleSheet, Text, View } from 'react-native'
@@ -24,14 +25,16 @@ export function AccessGate({ children }: { children: ReactNode }) {
   )
 }
 
-export function LimitedAccessNote() {
+/** Where only some photos may be read, a way to choose more: on glass where it floats over the grid. */
+export function LimitedAccessNote({ floating = false }: { floating?: boolean }) {
   const [permission] = usePermissions()
   if (permission?.accessPrivileges !== 'limited') return null
-  return (
+  const note = (
     <Pressable onPress={() => presentPermissionsPicker()} style={styles.note} accessibilityRole="button">
       <Text style={styles.noteText}>Imagery can see only the photos you chose. Choose more…</Text>
     </Pressable>
   )
+  return floating ? <GlassView style={styles.capsule}>{note}</GlassView> : note
 }
 
 const styles = StyleSheet.create({
@@ -47,5 +50,6 @@ const styles = StyleSheet.create({
   },
   buttonText: { color: 'white', fontSize: 17, fontWeight: '600' },
   note: { padding: 16, alignItems: 'center' },
+  capsule: { borderRadius: 999, overflow: 'hidden', marginHorizontal: 16 },
   noteText: { color: PlatformColor('systemBlue'), fontSize: 15 },
 })

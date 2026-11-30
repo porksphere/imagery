@@ -376,14 +376,23 @@ Every change to it is a CI round trip on iOS, so it is designed to change rarely
 
 ### Where the app is now
 
-The first cut (phase 2's start) is TypeScript over Expo's own modules, with no native code of its
-own yet: the system tab bar and stacks, expo-media-library for the device's photos, link previews
-and menus for the long press, expo-image, expo-video and Liquid Glass through expo-glass-effect. The
-move between grid and viewer is its own, on Reanimated and Gesture Handler, in the viewer, which a
-tab presents as a transparent modal over its grid. The grid is a React Native list until the media
-kit's native grid replaces it; its pinch between densities draws the other densities as still
-layers over the list while the pinch runs. Each screen's spec, after Apple Photos, is in
-`spec/screens/`.
+The first cut (phase 2's start) is TypeScript over Expo's own modules: the system tab bar and
+stacks, expo-media-library for the device's photos, expo-image, expo-video and Liquid Glass through
+expo-glass-effect. The move between grid and viewer is its own, on Reanimated and Gesture Handler,
+in the viewer, which a tab presents as a transparent modal over its grid. Each screen's spec, after
+Apple Photos, is in `spec/screens/`.
+
+The grid is the media kit's (`PhotoGridView` in `modules/imagery-media`): a `UICollectionView`
+with its own layout, thumbnails from `PHCachingImageManager` with each asset's sharpest picture so
+far kept by id, the long-press menu and preview, and the pinch. A React Native list tried first
+could not pinch: the other densities had to be drawn by image views that only started loading as
+the pinch began, so the screen went blank mid-pinch, and handing back to the list was an
+asynchronous scroll that never landed cleanly. Natively the pinch scales the collection view
+itself, draws the other densities as tile layers that take their pictures from the same cache, and
+on release lays the collection view out at the chosen density and scroll offset in the same
+transaction as the layers go. TypeScript still owns the list (ids and badges as props), the
+densities, the menu's actions and opening the viewer, which asks the grid where a tile is
+(`tileRect`) to fly the photo home.
 
 Backup has started on the same terms. The media kit's first module (`modules/imagery-media`)
 exports an asset's files from PhotoKit, hashing them as they are written, and sends a part of an

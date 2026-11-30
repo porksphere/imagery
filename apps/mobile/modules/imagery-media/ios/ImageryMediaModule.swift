@@ -18,70 +18,60 @@ public class ImageryMediaModule: Module {
       try? FileManager.default.removeItem(atPath: path)
     }
 
-    View(GridSnapshotView.self) {
-      Prop("capture") { (view: GridSnapshotView, capture: Int) in
-        view.capture(capture)
+    View(PhotoGridView.self) {
+      Events("onOpen", "onToggle", "onMenu", "onLevel")
+
+      Prop("ids") { (view: PhotoGridView, value: [String]) in
+        view.ids = value
+      }
+      Prop("favorites") { (view: PhotoGridView, value: [Bool]) in
+        view.favorites = value
+      }
+      Prop("durations") { (view: PhotoGridView, value: [String]) in
+        view.durations = value
+      }
+      Prop("columns") { (view: PhotoGridView, value: [Int]) in
+        view.columns = value
+      }
+      Prop("gaps") { (view: PhotoGridView, value: [Double]) in
+        view.gaps = value
+      }
+      Prop("radii") { (view: PhotoGridView, value: [Double]) in
+        view.radii = value
+      }
+      Prop("level") { (view: PhotoGridView, value: Int) in
+        view.requestedLevel = value
+      }
+      Prop("aspectFit") { (view: PhotoGridView, value: Bool) in
+        view.aspectFit = value
+      }
+      Prop("selecting") { (view: PhotoGridView, value: Bool) in
+        view.selecting = value
+      }
+      Prop("selectedIds") { (view: PhotoGridView, value: [String]) in
+        view.selectedIDs = Set(value)
+      }
+      Prop("hiddenId") { (view: PhotoGridView, value: String?) in
+        view.hiddenID = value
+      }
+      Prop("albumIds") { (view: PhotoGridView, value: [String]) in
+        view.albumIDs = value
+      }
+      Prop("albumTitles") { (view: PhotoGridView, value: [String]) in
+        view.albumTitles = value
+      }
+      Prop("listKey") { (view: PhotoGridView, value: String) in
+        view.listKey = value
+      }
+
+      OnViewDidUpdateProps { (view: PhotoGridView) in
+        view.apply()
+      }
+
+      AsyncFunction("tileRect") { (view: PhotoGridView, id: String) -> [String: Double]? in
+        view.tileRect(id)
       }
     }
-  }
-}
-
-/// A still picture of the grid's list, taken the moment a pinch starts, for the pinch to scale in
-/// the list's place: instant and identical, where drawing the tiles again waits on their pictures,
-/// and the list itself is never scaled. Each new `capture` number takes a new picture; 0 lets it go.
-final class GridSnapshotView: ExpoView {
-  private var requested = 0
-  private var taken = 0
-  private var picture: UIView?
-
-  // The prop can arrive before the view is in the window, with no list beside it yet; the picture
-  // is then taken as it arrives there, still before the frame in which the list steps aside is drawn.
-  func capture(_ request: Int) {
-    requested = request
-    take()
-  }
-
-  override func didMoveToWindow() {
-    super.didMoveToWindow()
-    take()
-  }
-
-  private func take() {
-    guard requested != taken, window != nil else {
-      return
-    }
-    taken = requested
-    picture?.removeFromSuperview()
-    picture = nil
-    guard requested > 0, let list = gridList(), let shot = list.snapshotView(afterScreenUpdates: false) else {
-      return
-    }
-    shot.frame = list.convert(list.bounds, to: self)
-    addSubview(shot)
-    picture = shot
-  }
-
-  /// The list this view sits over: the largest scroll view near it, outside it.
-  private func gridList() -> UIScrollView? {
-    var ancestor = superview
-    for _ in 0..<4 {
-      guard let root = ancestor else {
-        return nil
-      }
-      var queue = root.subviews.filter { $0 !== self }
-      while !queue.isEmpty {
-        let view = queue.removeFirst()
-        if view === self || view.isDescendant(of: self) {
-          continue
-        }
-        if let scroll = view as? UIScrollView, scroll.bounds.width >= bounds.width / 2, scroll.bounds.height >= bounds.height / 2 {
-          return scroll
-        }
-        queue.append(contentsOf: view.subviews)
-      }
-      ancestor = root.superview
-    }
-    return nil
   }
 }
 
