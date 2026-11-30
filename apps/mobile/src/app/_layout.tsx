@@ -1,11 +1,14 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router'
 import { NativeTabs } from 'expo-router/native-tabs'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
+import { useEffect } from 'react'
 import { useColorScheme } from 'react-native'
+import { installBackup } from '@/core/backup'
 
 /** The system's tab bar, as Photos has it: Library and Collections, and search set apart. */
 export default function RootLayout() {
   const scheme = useColorScheme()
+  useEffect(installBackup, [])
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>

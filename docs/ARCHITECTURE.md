@@ -385,6 +385,12 @@ kit's native grid replaces it; its pinch between densities draws the other densi
 layers over the list while the pinch runs. Each screen's spec, after Apple Photos, is in
 `spec/screens/`.
 
+Backup has started on the same terms. The media kit's first module (`modules/imagery-media`)
+exports an asset's files from PhotoKit, hashing them as they are written, and sends a part of an
+upload. The core (`src/core`) holds the device database on expo-sqlite, the server client checked
+against the contracts, the account (its token in the Keychain), the feed sync and the backup
+engine, which runs newest first while the app is open. The background runner comes next.
+
 ### Iterating without a Mac
 
 | Change | Loop |

@@ -11,7 +11,11 @@
       "bundleIdentifier": "com.porksphere.imagery",
       "supportsTablet": true,
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        },
+        "NSLocalNetworkUsageDescription": "Imagery backs up to your photo server on your network."
       }
     },
     "android": {
@@ -36,7 +40,9 @@
           }
         }
       ],
-      "expo-video"
+      "expo-video",
+      "expo-sqlite",
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": false

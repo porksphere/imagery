@@ -1,0 +1,88 @@
+import type { User } from '@imagery/contracts'
+import Constants from 'expo-constants'
+import * as SecureStore from 'expo-secure-store'
+import { useSyncExternalStore } from 'react'
+import { database, getValue, setValue } from './db'
+import { normalizeUrl, ServerClient } from './server'
+
+export interface Account {
+  url: string
+  user: User
+  token: string
+}
+
+// The session token is a credential, so it lives in the Keychain; the rest is in the database.
+const TOKEN = 'imagery.session'
+
+let account: Account | null = null
+let loaded: Promise<Account | null> | null = null
+const listeners = new Set<() => void>()
+
+function notify() {
+  for (const listener of listeners) listener()
+}
+
+export function loadAccount(): Promise<Account | null> {
+  loaded ??= (async () => {
+    const url = getValue('server.url')
+    const user = getValue('server.user')
+    const token = await SecureStore.getItemAsync(TOKEN)
+    account = url && user && token ? { url, user: JSON.parse(user) as User, token } : null
+    notify()
+    return account
+  })()
+  return loaded
+}
+
+export function serverClient(): ServerClient | null {
+  return account ? new ServerClient(account.url, account.token) : null
+}
+
+/** Whether the server at an address has an account yet: with none, signing in makes the first. */
+export async function setupNeeded(address: string): Promise<boolean> {
+  return (await new ServerClient(normalizeUrl(address)).authStatus()).setupNeeded
+}
+
+export async function signIn(address: string, name: string, password: string): Promise<Account> {
+  const url = normalizeUrl(address)
+  const anonymous = new ServerClient(url)
+  const { setupNeeded } = await anonymous.authStatus()
+  const session = await anonymous.signIn({ name, password, deviceName: Constants.deviceName ?? undefined }, setupNeeded)
+  if (getValue('server.url') !== url) forgetServer()
+  await SecureStore.setItemAsync(TOKEN, session.token)
+  setValue('server.url', url)
+  setValue('server.user', JSON.stringify(session.user))
+  account = { url, user: session.user, token: session.token }
+  notify()
+  return account
+}
+
+export async function signOut(): Promise<void> {
+  try {
+    await serverClient()?.signOut()
+  } catch {}
+  await SecureStore.deleteItemAsync(TOKEN)
+  setValue('server.user', null)
+  account = null
+  notify()
+}
+
+/** Another server's copy and progress mean nothing to this one; the phone's own hashes still do. */
+function forgetServer() {
+  const db = database()
+  db.withTransactionSync(() => {
+    db.execSync(`DELETE FROM remote_asset; DELETE FROM remote_checksum;
+      UPDATE local_asset SET state = 'pending', error = NULL, attempts = 0;
+      DELETE FROM kv WHERE key = 'feed.cursor';`)
+  })
+}
+
+export function useAccount(): Account | null {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    () => account,
+  )
+}

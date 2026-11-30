@@ -33,6 +33,16 @@ export default function TabStack({ segment }: { segment: string }) {
     >
       <Stack.Screen name={home.name} options={{ title: home.title }} />
       <Stack.Screen name="album/[id]" options={{ title: '' }} />
+      <Stack.Screen
+        name="account"
+        options={{
+          presentation: 'modal',
+          title: 'Imagery Server',
+          headerLargeTitle: false,
+          headerTransparent: false,
+          contentStyle: { backgroundColor: PlatformColor('systemGroupedBackground') },
+        }}
+      />
       {/* Over the whole window, tabs and all, with no system animation: the grid stays exactly as
           it is underneath, and the viewer draws the move itself, the photo flying between its tile
           and the screen. Hiding the tabs instead would re-lay the grid out under the viewer where

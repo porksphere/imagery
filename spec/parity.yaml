@@ -10,5 +10,5 @@ viewer-filmstrip:  { ios: planned, android: planned, web: planned }
 favorites:         { ios: building, android: planned, web: done }
 collections:       { ios: building, android: planned, web: planned }
 search:            { ios: planned, android: planned, web: planned }
-backup:            { ios: planned, android: planned, web: never }    # web: uploads instead
-server-connect:    { ios: planned, android: planned, web: done }
+backup:            { ios: building, android: planned, web: never }    # web: uploads instead; iOS: foreground only so far
+server-connect:    { ios: building, android: planned, web: done }

@@ -1,0 +1,37 @@
+# Server and backup
+
+The server this phone backs up to, and backup itself. Apple Photos keeps the account at the top of
+Collections; Imagery puts its own server there, the way Google Photos puts backup behind the
+profile picture.
+
+## iOS
+
+- **Opens from** the profile button (`person.crop.circle`) at the trailing end of Collections' bar,
+  as a sheet titled "Imagery Server" with Done.
+- **Signed out:** one group of Address, Name and Password fields, and a button that reads "Sign In",
+  or "Create Account" when the server at that address has no accounts yet (it makes the first, an
+  admin). An address without a scheme is http when it is a server at home (an IP address, a bare
+  host name, `.local` or `localhost`) and https otherwise. Errors show in red under the fields, in
+  the server's words.
+- **Signed in:** Server (Address, Signed in as), then Backup: a "Back Up This iPhone" switch and a
+  status line, then Sign Out in red on its own.
+- **Status line:** "Backup is off." · "Getting ready…" · "Backing up · 120 of 340" · "Waiting for
+  the server · 120 of 340 backed up" · "Backed up · all 340 items" · "330 of 340 backed up · 2
+  couldn't be backed up", with a spinner while getting ready or backing up.
+- **Backup:** newest first, while the app is open. Every file of an item goes up together: the
+  original, a Live Photo's video, an edit's rendition and its adjustments. An item is backed up when
+  the server has its original's checksum; one the server has deleted is not sent again. Background
+  backup is next (docs/ARCHITECTURE.md → Background backup on iOS).
+
+## States
+
+| State | Shows |
+|---|---|
+| Server unreachable | "Waiting for the server", and backup carries on when the app comes back |
+| Signed out by the server | "The server signed this iPhone out. Sign in again to carry on." |
+| An item refused | Retried three times, then counted as couldn't be backed up |
+
+## Differs by platform
+
+- **Android:** the same model, Material's components.
+- **Web:** the web app is the server's own; it signs in there and uploads instead.

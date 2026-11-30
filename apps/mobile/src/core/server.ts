@@ -1,0 +1,114 @@
+import {
+  api,
+  type AssetV1,
+  AuthStatus,
+  CompleteUploadResponse,
+  type CreateUploadRequest,
+  CreateUploadResponse,
+  type Credentials,
+  FeedEvent,
+  Session,
+  UploadCheckResponse,
+} from '@imagery/contracts'
+
+export class ServerError extends Error {
+  /** 0 when the server couldn't be reached at all. */
+  readonly status: number
+
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
+/**
+ * What someone types for their server, as a base URL. A server at home is usually reached by its
+ * address on the network and a port, over plain http; anything else is taken to be https.
+ */
+export function normalizeUrl(input: string): string {
+  const trimmed = input.trim().replace(/\/+$/, '')
+  if (/^https?:\/\//i.test(trimmed)) return trimmed
+  const host = trimmed.split('/')[0]!.replace(/:\d+$/, '')
+  const local = /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host === 'localhost' || host.endsWith('.local') || !host.includes('.')
+  return `${local ? 'http' : 'https'}://${trimmed}`
+}
+
+/** The Imagery server's API, as the contracts describe it, every response checked against them. */
+export class ServerClient {
+  readonly url: string
+  readonly token: string | null
+
+  constructor(url: string, token: string | null = null) {
+    this.url = url
+    this.token = token
+  }
+
+  async #request(path: string, init: { method?: string; json?: unknown } = {}): Promise<Response> {
+    const headers: Record<string, string> = {}
+    if (this.token) headers.authorization = `Bearer ${this.token}`
+    if (init.json !== undefined) headers['content-type'] = 'application/json'
+    let response: Response
+    try {
+      response = await fetch(this.url + path, {
+        method: init.method ?? (init.json === undefined ? 'GET' : 'POST'),
+        headers,
+        body: init.json === undefined ? undefined : JSON.stringify(init.json),
+      })
+    } catch (error) {
+      throw new ServerError(`Couldn't reach the server. ${error instanceof Error ? error.message : ''}`.trim(), 0)
+    }
+    if (!response.ok) {
+      let message: string | undefined
+      try {
+        message = ((await response.json()) as { error?: string }).error
+      } catch {}
+      throw new ServerError(message ? sentence(message) : `The server answered ${response.status}.`, response.status)
+    }
+    return response
+  }
+
+  async authStatus(): Promise<AuthStatus> {
+    return AuthStatus.parse(await (await this.#request(api.authStatus)).json())
+  }
+
+  /** Signs in, or on a server with no accounts yet, makes the first one. */
+  async signIn(credentials: Credentials, setup: boolean): Promise<Session> {
+    const response = await this.#request(setup ? api.setup : api.login, { json: credentials })
+    return Session.parse(await response.json())
+  }
+
+  async signOut(): Promise<void> {
+    await this.#request(api.logout, { method: 'POST' })
+  }
+
+  async check(checksums: string[]): Promise<UploadCheckResponse> {
+    return UploadCheckResponse.parse(await (await this.#request(api.uploadCheck, { json: { checksums } })).json())
+  }
+
+  async create(request: CreateUploadRequest): Promise<CreateUploadResponse> {
+    return CreateUploadResponse.parse(await (await this.#request(api.uploads, { json: request })).json())
+  }
+
+  partUrl(uploadId: string, file: number, part: number): string {
+    return `${this.url}${api.uploads}/${uploadId}/files/${file}/parts/${part}`
+  }
+
+  async complete(uploadId: string): Promise<AssetV1> {
+    const response = await this.#request(`${api.uploads}/${uploadId}/complete`, { method: 'POST' })
+    return CompleteUploadResponse.parse(await response.json()).asset
+  }
+
+  /** The change feed from a cursor, every page of it, as the server streams it. */
+  async feed(cursor: string): Promise<FeedEvent[]> {
+    const text = await (await this.#request(`${api.feed}?cursor=${encodeURIComponent(cursor)}`)).text()
+    return text
+      .split('\n')
+      .filter((line) => line.trim() !== '')
+      .map((line) => FeedEvent.parse(JSON.parse(line)))
+  }
+}
+
+function sentence(message: string): string {
+  const capital = message.charAt(0).toUpperCase() + message.slice(1)
+  return /[.!?]$/.test(capital) ? capital : `${capital}.`
+}

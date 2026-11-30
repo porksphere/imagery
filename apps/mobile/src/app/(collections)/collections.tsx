@@ -1,4 +1,4 @@
-import { router } from 'expo-router'
+import { router, Stack } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import type { ReactNode } from 'react'
 import { PlatformColor, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
@@ -67,9 +67,15 @@ function CollectionsBody() {
 
 export default function Collections() {
   return (
-    <AccessGate>
-      <CollectionsBody />
-    </AccessGate>
+    <>
+      {/* Photos keeps the account at the top of Collections; here it's the server this iPhone backs up to. */}
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button icon="person.crop.circle" accessibilityLabel="Server and Backup" onPress={() => router.push('/account')} />
+      </Stack.Toolbar>
+      <AccessGate>
+        <CollectionsBody />
+      </AccessGate>
+    </>
   )
 }
 
