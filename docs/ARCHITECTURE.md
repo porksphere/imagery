@@ -666,9 +666,9 @@ flowchart TB
 ```
 
 - **One instance per customer, running the self-host image.** One code path; per-customer
-  rollouts and rollback; and "take it home" in either direction, since the database file plus a storage
-  copy moves a library between hosted and self-hosted. The export writes the folder layout, so the
-  database file isn't even needed to go home.
+  rollouts and rollback; and "take it home" in either direction. The export writes the folder
+  layout with its sidecars, which a self-hosted server reads as it is, and a folder library imports
+  into a hosted instance the same way.
 - **Two customers sharing an album is sharing between servers**, between two instances in the same
   cell, over the same protocol a self-hosted server uses ([SHARING.md](SHARING.md)).
 - **Each instance owns a small volume for its database file,** and Litestream streams every change
