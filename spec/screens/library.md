@@ -5,10 +5,11 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
 
 ## iOS
 
-- **Bar:** the system's, transparent, with photos running up under it. No soft scroll edge: a dark
-  shade over the top of the grid instead, and the bar drawn dark over it (a white title, dark
-  glass buttons) whatever the phone's appearance. The large title "Library" sits on the bar's own
-  row at the leading edge, never collapsing, with a subtitle counting the items ("324 Items"). At
+- **Bar:** the system's, transparent, with photos running up under it. The soft scroll edge (UIKit's
+  automatic one is a hard band where the window is regular width), a dark shade over the top of the
+  grid under it, and the bar drawn dark over both (a white title, dark glass buttons) whatever the
+  phone's appearance. The large title "Library" sits on the bar's own row at the leading edge,
+  never collapsing, with a subtitle counting the items ("324 Items"), white and semibold (17pt). At
   the trailing edge, a filter menu (≡) and a "Select" capsule. On a regular phone the tabs are the
   bottom bar; where UIKit puts them in a side column (a folded Duo, a phone on its side) the bar's
   buttons go with them, and the grid stays beside the column, never under it.
@@ -21,7 +22,7 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
 - **Cell badges:** a white filled heart at the bottom-left of a favorite; a video's duration at the
   bottom-right.
 - **Tap:** the cell zooms into the viewer and the viewer collapses back into it (UIKit's zoom
-  transition).
+  transition), the grid receding over black as it goes.
 - **Long press:** the photo lifts into a rounded preview at its own shape, uncropped, over a menu:
   1. a row of three: Copy, Duplicate, Hide;
   2. Share, Favorite (Unfavorite when it is one);

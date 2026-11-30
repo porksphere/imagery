@@ -17,6 +17,10 @@ public class NavBarTitleModule: Module {
         view.inline = inline ?? true
       }
 
+      Prop("topEdge") { (view: NavBarTitleView, topEdge: String?) in
+        view.topEdge = topEdge
+      }
+
       OnViewDidUpdateProps { (view: NavBarTitleView) in
         view.apply()
       }
@@ -28,6 +32,12 @@ public class NavBarTitleModule: Module {
 /// header update, and knows nothing of a subtitle, so this view sets what it asks for on the
 /// screen's navigation item and sets the mode again whenever the library puts its own back.
 ///
+/// The list's top edge effect is set here too, on the list itself: react-native-screens looks for
+/// it only down the first subview of each view, which this view, ahead of the list, cuts short.
+/// The list is also handed to UIKit as the screen's content scroll view, since a list under
+/// wrappers goes unfound and the bar then never pairs with it. Without a style asked for, UIKit's
+/// automatic one is the hard band where the window is regular width (a Duo with its side column).
+///
 /// The bar is one per tab, shared by every screen in its stack, so its style is claimed: each
 /// view on screen claims the bar, the newest claim wins, and a view leaving the window gives its
 /// claim up. A pushed screen enters the window before the one under it leaves, and a cancelled
@@ -37,10 +47,12 @@ final class NavBarTitleView: ExpoView {
   var subtitle: String?
   var dark = false
   var inline = true
+  var topEdge: String?
 
   private weak var navigationItem: UINavigationItem?
   private weak var bar: UINavigationBar?
   private var modeObservation: NSKeyValueObservation?
+  private var edgeAttempts = 0
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
@@ -80,13 +92,84 @@ final class NavBarTitleView: ExpoView {
       }
     }
     let wanted = subtitle?.isEmpty == false ? subtitle : nil
-    if navigationItem.subtitle != wanted {
-      navigationItem.subtitle = wanted
+    // Over photos the count is white and set as Photos sets it; elsewhere it is the system's.
+    if dark, let wanted {
+      let styled = NSAttributedString(string: wanted, attributes: Self.darkSubtitle)
+      if navigationItem.attributedSubtitle?.isEqual(to: styled) != true {
+        navigationItem.subtitle = nil
+        navigationItem.attributedSubtitle = styled
+        navigationItem.largeAttributedSubtitle = styled
+      }
+    } else {
+      if navigationItem.attributedSubtitle != nil || navigationItem.largeAttributedSubtitle != nil {
+        navigationItem.attributedSubtitle = nil
+        navigationItem.largeAttributedSubtitle = nil
+      }
+      if navigationItem.subtitle != wanted {
+        navigationItem.subtitle = wanted
+      }
     }
     if window != nil, let bar {
       BarClaims.claim(bar, by: self)
     }
+    edgeAttempts = 0
+    applyTopEdge()
   }
+
+  private static let darkSubtitle: [NSAttributedString.Key: Any] = [
+    .foregroundColor: UIColor.white,
+    .font: UIFont.preferredFont(forTextStyle: .headline),
+  ]
+
+  /// The list mounts once the page has measured its width, which can be after the last props
+  /// update, so a page without its list yet looks again a few times.
+  private func applyTopEdge() {
+    guard let topEdge, window != nil, let controller = owningController(of: self) else {
+      return
+    }
+    guard let scroll = contentScrollView(in: controller.view) else {
+      edgeAttempts += 1
+      if edgeAttempts <= 20 {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+          self?.applyTopEdge()
+        }
+      }
+      return
+    }
+    if controller.contentScrollView(for: .top) !== scroll {
+      controller.setContentScrollView(scroll, for: .top)
+    }
+    let effect = scroll.topEdgeEffect
+    switch topEdge {
+    case "hidden":
+      effect.isHidden = true
+    case "hard":
+      effect.isHidden = false
+      effect.style = .hard
+    case "soft":
+      effect.isHidden = false
+      effect.style = .soft
+    default:
+      effect.isHidden = false
+      effect.style = .automatic
+    }
+  }
+}
+
+/// The outermost scroll view that fills most of the page: the page's list, not a row inside it.
+private func contentScrollView(in root: UIView) -> UIScrollView? {
+  var queue = [root]
+  while !queue.isEmpty {
+    let view = queue.removeFirst()
+    if let scroll = view as? UIScrollView,
+      scroll.bounds.width >= root.bounds.width / 2,
+      scroll.bounds.height >= root.bounds.height / 2
+    {
+      return scroll
+    }
+    queue.append(contentsOf: view.subviews)
+  }
+  return nil
 }
 
 private enum BarClaims {

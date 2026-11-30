@@ -26,7 +26,7 @@ function itemCount(n: number): string {
 
 /**
  * Photos' grid: square cells edge to edge, oldest at the top and opening at the newest, running up
- * under a title drawn white over a dark shade. It stays inside the safe area at the sides, so where
+ * under a title drawn white over a dark shade and the soft edge. It stays inside the safe area at the sides, so where
  * the tab bar is a column beside it, the column has the edge to itself.
  */
 export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
@@ -86,7 +86,6 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
       <Stack.Screen
         options={{
           title,
-          scrollEdgeEffects: overPhotos ? { top: 'hidden' } : undefined,
           headerLargeTitleStyle: overPhotos ? { color: 'white' } : undefined,
           headerTitleStyle: overPhotos ? { color: 'white' } : undefined,
         }}
@@ -95,6 +94,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
         <NavBarTitle
           subtitle={done || assets.length > 0 ? itemCount(assets.length) : undefined}
           dark={overPhotos}
+          topEdge="soft"
           style={styles.marker}
         />
       )}

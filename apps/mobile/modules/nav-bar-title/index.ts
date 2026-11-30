@@ -9,12 +9,14 @@ export type NavBarTitleProps = ViewProps & {
   dark?: boolean
   /** The large title on the bar's own row; on unless a screen titles itself some other way. */
   inline?: boolean
+  /** The page's list's top edge effect under the bar; left to the system when not given. */
+  topEdge?: 'automatic' | 'soft' | 'hard' | 'hidden'
 }
 
 /**
  * A zero-size view in a page that titles its screen as Photos titles a grid: the large title on the
  * bar's own row (UIKit's `inline` mode, which react-native-screens never sets), a subtitle under
- * it, and the bar dark over the photos. Null where the module isn't in the build; the screen then
+ * it, the bar dark over the photos, and the list's edge effect under the bar. Null where the module isn't in the build; the screen then
  * keeps the library's large title.
  */
 export const NavBarTitle: ComponentType<NavBarTitleProps> | null = requireOptionalNativeModule('NavBarTitle')
