@@ -36,6 +36,18 @@ IMAGERY_LIBRARY=/path/to/photos IMAGERY_WEB_DIST=apps/web/dist bun run start
 | `IMAGERY_FFMPEG` | ffmpeg's path, when it isn't on the PATH. |
 | `IMAGERY_HEIF_DEC` | libheif's decoder, when it isn't on the PATH. |
 
+## The iOS app
+
+CI builds it on macOS and publishes two SideStore/AltStore sources (add one under **Sources → +**):
+
+- **The app:** `https://github.com/porksphere/imagery/releases/download/ios-app/apps.json`
+- **The dev client:** `https://github.com/porksphere/imagery/releases/download/ios-devclient/apps.json`.
+  Install it once, run `bun run dev:mobile` on your computer, and open the server it prints from
+  the dev client on a phone on the same Wi-Fi. TypeScript changes then reload on the phone; only
+  native changes need a new build.
+
+Both use the same bundle id, so installing one replaces the other.
+
 ## Docker
 
 On a NAS or a Linux server:

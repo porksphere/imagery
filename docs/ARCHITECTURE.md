@@ -371,6 +371,15 @@ Every change to it is a CI round trip on iOS, so it is designed to change rarely
   retries a user can see, the status wording. Immich's history says background work in a
   non-native runtime is the fragile part, and this keeps it out.
 
+### Where the app is now
+
+The first cut (phase 2's start) is TypeScript over Expo's own modules, with no native code of its
+own yet: the system tab bar and stacks, expo-media-library for the device's photos, expo-router's
+zoom transition, link previews and menus for the long press, expo-image, expo-video and Liquid
+Glass through expo-glass-effect. The grid is a React Native list until the media kit's native grid
+replaces it, which is also when pinching between densities arrives. Each screen's spec, after Apple
+Photos, is in `spec/screens/`.
+
 ### Iterating without a Mac
 
 | Change | Loop |
