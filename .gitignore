@@ -1,0 +1,6 @@
+node_modules/
+dist/
+dev-library/
+dev-data/
+*.log
+.DS_Store

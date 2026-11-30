@@ -1,0 +1,171 @@
+import { z } from 'zod'
+
+export const Checksum = z.string().regex(/^[0-9a-f]{64}$/)
+
+export const AssetKind = z.enum(['photo', 'video', 'live'])
+export type AssetKind = z.infer<typeof AssetKind>
+
+export const DatePrecision = z.enum(['exact', 'day', 'month', 'year'])
+export type DatePrecision = z.infer<typeof DatePrecision>
+
+export const AssetV1 = z.object({
+  id: z.string(),
+  libraryId: z.string(),
+  kind: AssetKind,
+  checksum: Checksum,
+  /** Every checksum the original has had, oldest first, so a device's copy from before an edit still matches. */
+  checksums: z.array(Checksum),
+  mime: z.string(),
+  /** The wall-clock time where the photo was taken, `YYYY-MM-DDTHH:mm:ss`. */
+  takenLocal: z.string(),
+  /** Minutes east of UTC at the place it was taken, when known. */
+  takenOffset: z.number().int().nullable(),
+  takenPrecision: DatePrecision,
+  width: z.number().int().nullable(),
+  height: z.number().int().nullable(),
+  durationMs: z.number().int().nullable(),
+  thumbhash: z.string().nullable(),
+  favorite: z.boolean(),
+  archived: z.boolean(),
+  deletedAt: z.number().int().nullable(),
+  /** The original's path from the library root. */
+  path: z.string(),
+  updatedAt: z.number().int(),
+})
+export type AssetV1 = z.infer<typeof AssetV1>
+
+export const FeedEvent = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('AssetV1'), data: AssetV1 }),
+  z.object({ type: z.literal('AssetDeleteV1'), data: z.object({ id: z.string() }) }),
+  z.object({ type: z.literal('CursorV1'), cursor: z.string(), done: z.boolean() }),
+])
+export type FeedEvent = z.infer<typeof FeedEvent>
+
+export const FEED_CONTENT_TYPE = 'application/jsonl'
+
+export const User = z.object({
+  id: z.string(),
+  name: z.string(),
+  folder: z.string(),
+  isAdmin: z.boolean(),
+})
+export type User = z.infer<typeof User>
+
+export const Credentials = z.object({
+  name: z.string().trim().min(1).max(64),
+  password: z.string().min(8).max(256),
+  deviceName: z.string().max(128).optional(),
+})
+export type Credentials = z.infer<typeof Credentials>
+
+export const Session = z.object({ token: z.string(), user: User })
+export type Session = z.infer<typeof Session>
+
+export const AuthStatus = z.object({ setupNeeded: z.boolean() })
+export type AuthStatus = z.infer<typeof AuthStatus>
+
+export const UploadCheckRequest = z.object({ checksums: z.array(Checksum).min(1).max(1000) })
+export type UploadCheckRequest = z.infer<typeof UploadCheckRequest>
+
+export const UploadCheckStatus = z.enum(['missing', 'present', 'trashed', 'tombstoned'])
+export type UploadCheckStatus = z.infer<typeof UploadCheckStatus>
+
+export const UploadCheckResponse = z.object({
+  results: z.array(
+    z.object({ checksum: Checksum, status: UploadCheckStatus, assetId: z.string().nullable() }),
+  ),
+})
+export type UploadCheckResponse = z.infer<typeof UploadCheckResponse>
+
+export const UploadFileRole = z.enum(['original', 'paired_video', 'rendition', 'adjustments'])
+export type UploadFileRole = z.infer<typeof UploadFileRole>
+
+export const CreateUploadRequest = z.object({
+  files: z
+    .array(
+      z.object({
+        role: UploadFileRole,
+        name: z.string().min(1).max(255),
+        size: z.number().int().nonnegative(),
+        checksum: Checksum,
+      }),
+    )
+    .min(1)
+    .max(4)
+    .refine((files) => files[0]?.role === 'original', 'the first file is the original')
+    .refine(
+      (files) => new Set(files.map((f) => f.role)).size === files.length,
+      'each role appears once',
+    ),
+  /** The device's own capture time, used only when the file carries no date. Milliseconds UTC. */
+  takenAt: z.number().int().optional(),
+  takenOffset: z.number().int().optional(),
+  deviceName: z.string().max(128).optional(),
+})
+export type CreateUploadRequest = z.infer<typeof CreateUploadRequest>
+
+export const CreateUploadResponse = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('upload'),
+    uploadId: z.string(),
+    partSize: z.number().int(),
+    files: z.array(z.object({ index: z.number().int(), parts: z.number().int() })),
+  }),
+  z.object({ status: z.literal('present'), asset: AssetV1 }),
+])
+export type CreateUploadResponse = z.infer<typeof CreateUploadResponse>
+
+export const CompleteUploadResponse = z.object({ asset: AssetV1 })
+export type CompleteUploadResponse = z.infer<typeof CompleteUploadResponse>
+
+export const TimelineBuckets = z.object({
+  buckets: z.array(z.object({ month: z.string(), count: z.number().int() })),
+})
+export type TimelineBuckets = z.infer<typeof TimelineBuckets>
+
+/** One month of the timeline, as parallel arrays to keep a large month small on the wire. */
+export const TimelineBucket = z.object({
+  month: z.string(),
+  ids: z.array(z.string()),
+  ratios: z.array(z.number()),
+  thumbhashes: z.array(z.string().nullable()),
+  kinds: z.array(AssetKind),
+  durations: z.array(z.number().int().nullable()),
+  takenLocal: z.array(z.string()),
+  versions: z.array(z.string()),
+})
+export type TimelineBucket = z.infer<typeof TimelineBucket>
+
+export const LibraryState = z.enum(['online', 'offline', 'needs_confirmation'])
+export type LibraryState = z.infer<typeof LibraryState>
+
+export const LibraryStatus = z.object({
+  state: LibraryState,
+  assets: z.number().int(),
+  missing: z.number().int(),
+  waitingToTrash: z.number().int(),
+  pendingJobs: z.number().int(),
+  unassignedFiles: z.number().int(),
+  lastScanAt: z.number().int().nullable(),
+})
+export type LibraryStatus = z.infer<typeof LibraryStatus>
+
+export const api = {
+  authStatus: '/api/auth/status',
+  setup: '/api/auth/setup',
+  login: '/api/auth/login',
+  logout: '/api/auth/logout',
+  me: '/api/auth/me',
+  users: '/api/users',
+  uploadCheck: '/api/uploads/check',
+  uploads: '/api/uploads',
+  feed: '/api/sync/feed',
+  buckets: '/api/timeline/buckets',
+  bucket: (month: string) => `/api/timeline/buckets/${month}`,
+  thumbnail: (id: string) => `/api/assets/${id}/thumbnail`,
+  preview: (id: string) => `/api/assets/${id}/preview`,
+  original: (id: string) => `/api/assets/${id}/original`,
+  libraryStatus: '/api/library/status',
+  confirmMissing: '/api/library/confirm-missing',
+  scan: '/api/library/scan',
+} as const

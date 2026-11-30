@@ -1,0 +1,27 @@
+{
+  "name": "@imagery/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/main.ts",
+    "start": "node src/main.ts",
+    "test": "node --test --test-concurrency=1 \"src/**/*.test.ts\" \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "@imagery/contracts": "workspace:*",
+    "@parcel/watcher": "^2.6.0",
+    "better-sqlite3": "^13.2.0",
+    "exiftool-vendored": "^39.4.0",
+    "hono": "^4.13.23",
+    "sharp": "^0.35.6",
+    "thumbhash": "^0.1.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^22.20.7",
+    "typescript": "^7.0.2"
+  }
+}

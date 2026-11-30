@@ -1,0 +1,145 @@
+import type { AssetKind, AssetV1, DatePrecision, FeedEvent, TimelineBucket, TimelineBuckets } from '@imagery/contracts'
+import type { Db } from './db.ts'
+
+interface AssetJoinRow {
+  id: string
+  library_id: string
+  kind: AssetKind
+  checksum: string
+  mime: string
+  taken_local: string
+  taken_offset: number | null
+  taken_precision: DatePrecision
+  width: number | null
+  height: number | null
+  duration_ms: number | null
+  thumbhash: string | null
+  favorite: number
+  archived: number
+  deleted_at: number | null
+  updated_at: number
+  ready: number
+  path: string | null
+}
+
+const SELECT_ASSET = `
+  SELECT a.*, f.path FROM asset a
+  LEFT JOIN asset_file f ON f.asset_id = a.id AND f.role = 'original'
+  WHERE a.id = ?`
+
+export function loadAsset(db: Db, id: string): (AssetV1 & { ready: boolean }) | null {
+  const row = db.prepare(SELECT_ASSET).get(id) as AssetJoinRow | undefined
+  if (!row) return null
+  const checksums = (
+    db.prepare('SELECT checksum FROM asset_version WHERE asset_id = ? ORDER BY seen_at, rowid').all(id) as { checksum: string }[]
+  ).map((r) => r.checksum)
+  return {
+    id: row.id,
+    libraryId: row.library_id,
+    kind: row.kind,
+    checksum: row.checksum,
+    checksums,
+    mime: row.mime,
+    takenLocal: row.taken_local,
+    takenOffset: row.taken_offset,
+    takenPrecision: row.taken_precision,
+    width: row.width,
+    height: row.height,
+    durationMs: row.duration_ms,
+    thumbhash: row.thumbhash,
+    favorite: row.favorite === 1,
+    archived: row.archived === 1,
+    deletedAt: row.deleted_at,
+    path: row.path ?? '',
+    updatedAt: row.updated_at,
+    ready: row.ready === 1,
+  }
+}
+
+export function toAssetV1(asset: AssetV1 & { ready: boolean }): AssetV1 {
+  const { ready: _, ...rest } = asset
+  return rest
+}
+
+const FEED_PAGE = 500
+
+/**
+ * The change feed from a cursor. Each change row names an entity; the feed sends the entity as it is
+ * now, so a page that changed one asset ten times sends it once.
+ */
+export async function* feed(db: Db, libraries: string[], after: number): AsyncGenerator<FeedEvent> {
+  let cursor = after
+  if (libraries.length === 0) {
+    yield { type: 'CursorV1', cursor: String(cursor), done: true }
+    return
+  }
+  const marks = libraries.map(() => '?').join(', ')
+  const page = db.prepare(
+    `SELECT seq, entity_id, op FROM change_log WHERE seq > ? AND library_id IN (${marks}) ORDER BY seq LIMIT ${FEED_PAGE}`,
+  )
+  const visible = new Set(libraries)
+  for (;;) {
+    const rows = page.all(cursor, ...libraries) as { seq: number; entity_id: string; op: string }[]
+    if (rows.length === 0) break
+    const last = new Map<string, number>()
+    for (const r of rows) last.set(r.entity_id, r.seq)
+    for (const r of rows) {
+      if (last.get(r.entity_id) !== r.seq) continue
+      const asset = r.op === 'delete' ? null : loadAsset(db, r.entity_id)
+      if (asset && asset.ready && visible.has(asset.libraryId)) yield { type: 'AssetV1', data: toAssetV1(asset) }
+      else if (!asset || !visible.has(asset.libraryId)) yield { type: 'AssetDeleteV1', data: { id: r.entity_id } }
+    }
+    cursor = rows[rows.length - 1]!.seq
+    yield { type: 'CursorV1', cursor: String(cursor), done: false }
+    if (rows.length < FEED_PAGE) break
+    // better-sqlite3 is synchronous: give other requests a turn between pages.
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+  yield { type: 'CursorV1', cursor: String(cursor), done: true }
+}
+
+const LISTED = 'deleted_at IS NULL AND ready = 1 AND archived = 0'
+
+export function timelineBuckets(db: Db, libraries: string[]): TimelineBuckets {
+  if (libraries.length === 0) return { buckets: [] }
+  const marks = libraries.map(() => '?').join(', ')
+  const rows = db
+    .prepare(
+      `SELECT substr(taken_local, 1, 7) AS month, count(*) AS count FROM asset
+       WHERE library_id IN (${marks}) AND ${LISTED} GROUP BY month ORDER BY month DESC`,
+    )
+    .all(...libraries) as { month: string; count: number }[]
+  return { buckets: rows }
+}
+
+export function timelineBucket(db: Db, libraries: string[], month: string): TimelineBucket {
+  const bucket: TimelineBucket = { month, ids: [], ratios: [], thumbhashes: [], kinds: [], durations: [], takenLocal: [], versions: [] }
+  if (libraries.length === 0) return bucket
+  const marks = libraries.map(() => '?').join(', ')
+  const rows = db
+    .prepare(
+      `SELECT id, kind, width, height, thumbhash, duration_ms, taken_local, checksum FROM asset
+       WHERE library_id IN (${marks}) AND ${LISTED} AND taken_local >= ? AND taken_local < ?
+       ORDER BY taken_local DESC, id DESC`,
+    )
+    .all(...libraries, `${month}-00`, `${month}-99`) as {
+    id: string
+    kind: AssetKind
+    width: number | null
+    height: number | null
+    thumbhash: string | null
+    duration_ms: number | null
+    taken_local: string
+    checksum: string
+  }[]
+  for (const r of rows) {
+    bucket.ids.push(r.id)
+    bucket.ratios.push(r.width && r.height ? Math.round((r.width / r.height) * 1000) / 1000 : 1)
+    bucket.thumbhashes.push(r.thumbhash)
+    bucket.kinds.push(r.kind)
+    bucket.durations.push(r.duration_ms)
+    bucket.takenLocal.push(r.taken_local)
+    bucket.versions.push(r.checksum.slice(0, 12))
+  }
+  return bucket
+}

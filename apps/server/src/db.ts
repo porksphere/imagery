@@ -1,0 +1,192 @@
+import Database from 'better-sqlite3'
+
+export type Db = Database.Database
+
+const migrations: string[] = [
+  `
+  CREATE TABLE user (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    is_admin INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE session (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    device_name TEXT,
+    created_at INTEGER NOT NULL,
+    last_seen_at INTEGER NOT NULL
+  );
+
+  -- A library is the folder an account's photos live under, relative to the root.
+  CREATE TABLE library (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT REFERENCES user(id) ON DELETE SET NULL,
+    folder TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE asset (
+    id TEXT PRIMARY KEY,
+    library_id TEXT NOT NULL REFERENCES library(id),
+    kind TEXT NOT NULL,
+    checksum TEXT NOT NULL,
+    mime TEXT NOT NULL,
+    taken_local TEXT NOT NULL,
+    taken_offset INTEGER,
+    taken_precision TEXT NOT NULL,
+    date_source TEXT NOT NULL,
+    hint_taken_at INTEGER,
+    hint_taken_offset INTEGER,
+    width INTEGER,
+    height INTEGER,
+    duration_ms INTEGER,
+    lat REAL,
+    lon REAL,
+    thumbhash TEXT,
+    description TEXT,
+    rating INTEGER,
+    favorite INTEGER NOT NULL DEFAULT 0,
+    archived INTEGER NOT NULL DEFAULT 0,
+    -- Not shown anywhere until its metadata has been read once.
+    ready INTEGER NOT NULL DEFAULT 0,
+    deleted_at INTEGER,
+    deleted_reason TEXT,
+    missing_since INTEGER,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX asset_timeline ON asset (library_id, taken_local) WHERE deleted_at IS NULL AND ready = 1;
+  CREATE INDEX asset_checksum ON asset (checksum);
+  CREATE INDEX asset_missing ON asset (missing_since) WHERE missing_since IS NOT NULL;
+
+  CREATE TABLE asset_file (
+    id INTEGER PRIMARY KEY,
+    asset_id TEXT NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    path TEXT NOT NULL UNIQUE,
+    dir TEXT NOT NULL,
+    file_id TEXT,
+    size INTEGER NOT NULL,
+    mtime_ms INTEGER NOT NULL,
+    checksum TEXT
+  );
+  CREATE INDEX asset_file_asset ON asset_file (asset_id);
+  CREATE INDEX asset_file_dir ON asset_file (dir);
+  CREATE INDEX asset_file_file_id ON asset_file (file_id);
+  CREATE INDEX asset_file_checksum ON asset_file (checksum);
+
+  CREATE TABLE asset_version (
+    asset_id TEXT NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+    checksum TEXT NOT NULL,
+    seen_at INTEGER NOT NULL,
+    PRIMARY KEY (asset_id, checksum)
+  );
+  CREATE INDEX asset_version_checksum ON asset_version (checksum);
+
+  CREATE TABLE derivative (
+    asset_id TEXT NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    path TEXT NOT NULL,
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL,
+    source_checksum TEXT NOT NULL,
+    PRIMARY KEY (asset_id, kind)
+  );
+
+  CREATE TABLE tombstone (
+    library_id TEXT NOT NULL,
+    checksum TEXT NOT NULL,
+    deleted_at INTEGER NOT NULL,
+    PRIMARY KEY (library_id, checksum)
+  );
+
+  -- Every server write goes through one connection, so seq order is commit order and the feed has no gaps.
+  CREATE TABLE change_log (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    library_id TEXT NOT NULL,
+    entity TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    op TEXT NOT NULL,
+    at INTEGER NOT NULL
+  );
+  CREATE INDEX change_log_library ON change_log (library_id, seq);
+
+  CREATE TABLE job (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    asset_id TEXT NOT NULL,
+    state TEXT NOT NULL,
+    -- Bumped by every enqueue, so a job asked for again while it runs is run again.
+    generation INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    run_after INTEGER NOT NULL,
+    error TEXT,
+    UNIQUE (kind, asset_id)
+  );
+  CREATE INDEX job_queue ON job (state, run_after);
+
+  CREATE TABLE upload (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    library_id TEXT NOT NULL REFERENCES library(id),
+    request TEXT NOT NULL,
+    part_size INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE upload_part (
+    upload_id TEXT NOT NULL REFERENCES upload(id) ON DELETE CASCADE,
+    file_index INTEGER NOT NULL,
+    part_index INTEGER NOT NULL,
+    PRIMARY KEY (upload_id, file_index, part_index)
+  );
+
+  CREATE TABLE state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+  `,
+]
+
+export function openDb(file: string): Db {
+  const db = new Database(file)
+  db.pragma('journal_mode = WAL')
+  db.pragma('synchronous = NORMAL')
+  db.pragma('foreign_keys = ON')
+  db.pragma('busy_timeout = 5000')
+  migrate(db)
+  return db
+}
+
+function migrate(db: Db): void {
+  const current = db.pragma('user_version', { simple: true }) as number
+  for (let version = current; version < migrations.length; version++) {
+    db.transaction(() => {
+      db.exec(migrations[version]!)
+      db.pragma(`user_version = ${version + 1}`)
+    })()
+  }
+}
+
+export function getState(db: Db, key: string): string | null {
+  const row = db.prepare('SELECT value FROM state WHERE key = ?').get(key) as { value: string } | undefined
+  return row?.value ?? null
+}
+
+export function setState(db: Db, key: string, value: string | null): void {
+  if (value === null) db.prepare('DELETE FROM state WHERE key = ?').run(key)
+  else db.prepare('INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, value)
+}
+
+export function recordChange(db: Db, libraryId: string, entityId: string, op: 'upsert' | 'delete', entity = 'asset'): void {
+  db.prepare('INSERT INTO change_log (library_id, entity, entity_id, op, at) VALUES (?, ?, ?, ?, ?)').run(
+    libraryId,
+    entity,
+    entityId,
+    op,
+    Date.now(),
+  )
+}

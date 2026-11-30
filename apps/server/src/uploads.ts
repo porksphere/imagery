@@ -1,0 +1,226 @@
+import { constants, mkdirSync, renameSync, rmSync } from 'node:fs'
+import { copyFile, open, rename, rm, stat } from 'node:fs/promises'
+import { extname, join } from 'node:path'
+import type { ExifTool } from 'exiftool-vendored'
+import type {
+  CompleteUploadResponse,
+  CreateUploadRequest,
+  CreateUploadResponse,
+  UploadCheckResponse,
+  UploadCheckStatus,
+  User,
+} from '@imagery/contracts'
+import { loadAsset, toAssetV1 } from './assets.ts'
+import { HttpError, ownLibrary } from './auth.ts'
+import type { Config } from './config.ts'
+import type { Db } from './db.ts'
+import { uuidv7 } from './ids.ts'
+import { sha256File } from './library/hash.ts'
+import type { Library, LibraryRow, ReceivedFile } from './library/library.ts'
+import { joinRel, sanitizeName, toAbs } from './library/paths.ts'
+import { renderTemplate, withSuffix } from './library/template.ts'
+import { dateFromFilename, localAt, type TakenDate } from './media/dates.ts'
+import { dateFromTags } from './media/metadata.ts'
+
+export const PART_SIZE = 16 * 1024 * 1024
+
+interface UploadRow {
+  id: string
+  user_id: string
+  library_id: string
+  request: string
+  part_size: number
+}
+
+/**
+ * Uploads in parts that each stand alone, so each maps onto one background upload task on a phone
+ * (docs/ARCHITECTURE.md → Uploads). Most photos are a single part.
+ */
+export class Uploads {
+  readonly #db: Db
+  readonly #config: Config
+  readonly #library: Library
+  readonly #exiftool: ExifTool
+
+  constructor(db: Db, config: Config, library: Library, exiftool: ExifTool) {
+    this.#db = db
+    this.#config = config
+    this.#library = library
+    this.#exiftool = exiftool
+  }
+
+  #dir(uploadId: string): string {
+    return join(this.#config.dataDir, 'uploads', uploadId)
+  }
+
+  status(libraryId: string, checksum: string): { status: UploadCheckStatus; assetId: string | null } {
+    const hit = this.#db
+      .prepare(
+        `SELECT a.id, a.deleted_at FROM asset a
+         WHERE a.library_id = ? AND (a.checksum = ? OR EXISTS (SELECT 1 FROM asset_version v WHERE v.asset_id = a.id AND v.checksum = ?))
+         ORDER BY a.deleted_at IS NOT NULL LIMIT 1`,
+      )
+      .get(libraryId, checksum, checksum) as { id: string; deleted_at: number | null } | undefined
+    if (hit) return { status: hit.deleted_at === null ? 'present' : 'trashed', assetId: hit.id }
+    const tomb = this.#db.prepare('SELECT 1 FROM tombstone WHERE library_id = ? AND checksum = ?').get(libraryId, checksum)
+    return { status: tomb ? 'tombstoned' : 'missing', assetId: null }
+  }
+
+  check(user: User, checksums: string[]): UploadCheckResponse {
+    const lib = ownLibrary(this.#db, user)
+    return { results: checksums.map((checksum) => ({ checksum, ...this.status(lib, checksum) })) }
+  }
+
+  create(user: User, request: CreateUploadRequest): CreateUploadResponse {
+    const lib = ownLibrary(this.#db, user)
+    const existing = this.status(lib, request.files[0]!.checksum)
+    if (existing.status === 'present' && existing.assetId) {
+      const asset = loadAsset(this.#db, existing.assetId)
+      if (asset) return { status: 'present', asset: toAssetV1(asset) }
+    }
+    const id = uuidv7()
+    this.#db
+      .prepare('INSERT INTO upload (id, user_id, library_id, request, part_size, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(id, user.id, lib, JSON.stringify(request), PART_SIZE, Date.now())
+    mkdirSync(this.#dir(id), { recursive: true })
+    return {
+      status: 'upload',
+      uploadId: id,
+      partSize: PART_SIZE,
+      files: request.files.map((f, index) => ({ index, parts: Math.max(1, Math.ceil(f.size / PART_SIZE)) })),
+    }
+  }
+
+  #upload(user: User, uploadId: string): { row: UploadRow; request: CreateUploadRequest } {
+    const row = this.#db.prepare('SELECT * FROM upload WHERE id = ? AND user_id = ?').get(uploadId, user.id) as UploadRow | undefined
+    if (!row) throw new HttpError(404, 'no such upload')
+    return { row, request: JSON.parse(row.request) as CreateUploadRequest }
+  }
+
+  async putPart(user: User, uploadId: string, fileIndex: number, partIndex: number, body: Uint8Array): Promise<void> {
+    const { row, request } = this.#upload(user, uploadId)
+    const file = request.files[fileIndex]
+    if (!file) throw new HttpError(404, 'no such file in this upload')
+    const parts = Math.max(1, Math.ceil(file.size / row.part_size))
+    if (!Number.isInteger(partIndex) || partIndex < 0 || partIndex >= parts) throw new HttpError(404, 'no such part')
+    const offset = partIndex * row.part_size
+    const expected = Math.min(row.part_size, file.size - offset)
+    if (body.byteLength !== expected) throw new HttpError(400, `part ${partIndex} is ${expected} bytes, not ${body.byteLength}`)
+    // Parts may arrive in any order, so each is written at its own offset into one file.
+    const handle = await open(join(this.#dir(uploadId), String(fileIndex)), constants.O_RDWR | constants.O_CREAT)
+    try {
+      await handle.write(body, 0, body.byteLength, offset)
+    } finally {
+      await handle.close()
+    }
+    this.#db
+      .prepare('INSERT OR IGNORE INTO upload_part (upload_id, file_index, part_index) VALUES (?, ?, ?)')
+      .run(uploadId, fileIndex, partIndex)
+  }
+
+  async complete(user: User, uploadId: string): Promise<CompleteUploadResponse> {
+    const { row, request } = this.#upload(user, uploadId)
+    const dir = this.#dir(uploadId)
+    for (const [index, file] of request.files.entries()) {
+      const have = (
+        this.#db.prepare('SELECT count(*) AS n FROM upload_part WHERE upload_id = ? AND file_index = ?').get(uploadId, index) as {
+          n: number
+        }
+      ).n
+      const parts = Math.max(1, Math.ceil(file.size / row.part_size))
+      if (have < parts) throw new HttpError(409, `${file.name} has ${have} of ${parts} parts`)
+      const path = join(dir, String(index))
+      const size = (await stat(path)).size
+      if (size !== file.size) throw new HttpError(409, `${file.name} is ${size} bytes, not ${file.size}`)
+      if ((await sha256File(path)) !== file.checksum) throw new HttpError(422, `${file.name} doesn't match its checksum`)
+    }
+
+    const library = this.#library.libraries().find((l) => l.id === row.library_id)
+    if (!library) throw new HttpError(500, 'the upload has no library')
+    const original = request.files[0]!
+
+    const duplicate = this.status(row.library_id, original.checksum)
+    if (duplicate.status === 'present' && duplicate.assetId) {
+      this.#discard(uploadId)
+      return { asset: toAssetV1(loadAsset(this.#db, duplicate.assetId)!) }
+    }
+
+    const date = await this.#date(join(dir, '0'), original.name, request)
+    const { dir: target } = renderTemplate(this.#library.template(), {
+      account: library.folder,
+      local: date.local,
+      filename: original.name,
+      device: request.deviceName,
+    })
+    mkdirSync(toAbs(this.#library.root, target), { recursive: true })
+
+    // Into the destination folder under names the scanner ignores, then renamed into place.
+    const staged: string[] = []
+    for (const [index] of request.files.entries()) {
+      const partial = toAbs(this.#library.root, joinRel(target, `.${uploadId}.${index}.imagery-partial`))
+      await moveAcrossDevices(join(dir, String(index)), partial)
+      staged.push(partial)
+    }
+
+    const assetId = this.#place(library, target, request, staged, date)
+    this.#discard(uploadId)
+    return { asset: toAssetV1(loadAsset(this.#db, assetId)!) }
+  }
+
+  /** Everything here is synchronous, so the scanner can't see the files between the rename and the insert. */
+  #place(library: LibraryRow, target: string, request: CreateUploadRequest, staged: string[], date: TakenDate): string {
+    const taken = this.#library.namesIn(target)
+    const names = request.files.map((f) => f.name)
+    let n = 1
+    while (names.some((name) => taken.has(withSuffix(cleanName(name), n).toLowerCase()))) n++
+    const received: ReceivedFile[] = request.files.map((f, i) => {
+      const rel = joinRel(target, withSuffix(cleanName(names[i]!), n))
+      renameSync(staged[i]!, toAbs(this.#library.root, rel))
+      return { role: f.role, rel, checksum: f.checksum }
+    })
+    return this.#library.recordReceived(library, received, date, { takenAt: request.takenAt, takenOffset: request.takenOffset })
+  }
+
+  async #date(path: string, name: string, request: CreateUploadRequest): Promise<TakenDate> {
+    const ext = extname(name)
+    // exiftool decides how to read a file by its name, and the staged copy has none.
+    const named = `${path}${ext}`
+    await rename(path, named)
+    try {
+      const tags = await this.#exiftool.read(named)
+      const fallback = () => request.takenOffset ?? null
+      const embedded = dateFromTags(tags as never, name, fallback)
+      if (embedded) return { ...embedded, precision: 'exact', source: 'embedded' }
+    } catch {
+      // Unreadable metadata files under the device's date or the name's.
+    } finally {
+      await rename(named, path)
+    }
+    if (request.takenAt !== undefined) {
+      const offset = request.takenOffset ?? -new Date(request.takenAt).getTimezoneOffset()
+      return { local: localAt(request.takenAt, offset), offset, precision: 'exact', source: 'device' }
+    }
+    const fromName = dateFromFilename(name)
+    if (fromName) return { ...fromName, offset: null, source: 'filename' }
+    const now = Date.now()
+    const offset = -new Date(now).getTimezoneOffset()
+    return { local: localAt(now, offset), offset, precision: 'exact', source: 'file' }
+  }
+
+  #discard(uploadId: string): void {
+    this.#db.prepare('DELETE FROM upload WHERE id = ?').run(uploadId)
+    rmSync(this.#dir(uploadId), { recursive: true, force: true })
+  }
+}
+
+const cleanName = (name: string) => sanitizeName(name)
+
+async function moveAcrossDevices(from: string, to: string): Promise<void> {
+  try {
+    await rename(from, to)
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err
+    await copyFile(from, to)
+    await rm(from)
+  }
+}

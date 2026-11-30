@@ -1,0 +1,22 @@
+{
+  "name": "imagery",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "bun run dev.ts",
+    "build": "bun run --filter @imagery/web build",
+    "start": "bun run --filter @imagery/server start",
+    "typecheck": "bun run --filter '*' typecheck",
+    "test": "bun run --filter '*' test"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "trustedDependencies": [
+    "better-sqlite3",
+    "esbuild"
+  ]
+}
