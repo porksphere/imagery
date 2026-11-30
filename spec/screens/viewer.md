@@ -16,8 +16,11 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   the tabs are. More holds Copy and Duplicate, then Add to Album.
 - **Tab bar:** hidden while the viewer is on screen; the viewer's buttons take its place, and it
   comes back as the viewer closes.
-- **Gestures:** swipe sideways for the neighbours, pinch or double-tap to zoom, swipe down to
-  collapse back into the grid cell it came from, tap to hide and show the chrome.
+- **Gestures:** swipe sideways for the neighbours, pinch or double-tap to zoom, tap to hide and
+  show the chrome. Drag down and the photo alone follows the finger, a little smaller the further
+  it goes (about 5% at 12% of the screen), the background fading with it (a third gone at 16%) to
+  the grid underneath; let go past 8% of the screen, or flicked, it flies into its tile, and
+  otherwise springs back. The bars go as the drag starts.
 - **Filmstrip** along the bottom, the current photo wider than its neighbours (later).
 - **Video:** plays inline with the system's controls.
 

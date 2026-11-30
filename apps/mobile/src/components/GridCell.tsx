@@ -1,12 +1,13 @@
 import { Image } from 'expo-image'
 import { Link } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
-import { memo } from 'react'
+import { memo, useEffect, useRef } from 'react'
 import { PixelRatio, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, setFavorite, shareAsset } from '@/lib/actions'
 import type { AlbumInfo } from '@/lib/albums'
 import { duration } from '@/lib/format'
 import type { GridAsset } from '@/lib/library'
+import { noteOrigin, registerTile, type TileView, useTileHidden } from '@/lib/viewer-transition'
 
 /** Seven device pixels: Photos' cells are barely rounded, measured off its grid on a 3x screen. */
 const RADIUS = PixelRatio.roundToNearestPixel(7 / PixelRatio.get())
@@ -46,6 +47,10 @@ export const GridCell = memo(function GridCell({
   onToggle,
 }: Props) {
   const screen = useWindowDimensions()
+  const square = useRef<TileView>(null)
+  const hidden = useTileHidden(asset.id)
+  // Selecting swaps the pressable, so the tile is registered again for the new one.
+  useEffect(() => (square.current ? registerTile(asset.id, square.current) : undefined), [asset.id, selecting])
   // Each cell fills its column's slot and gives up its share of the gaps on either side, so every
   // picture is the same width and every gap the same, between columns and between rows.
   const slot = {
@@ -53,8 +58,8 @@ export const GridCell = memo(function GridCell({
     paddingRight: ((columns - 1 - column) * gap) / columns,
     paddingBottom: gap,
   }
-  // The rounded square is what's pressed, so the zoom starts from the picture's own shape and not
-  // from its slot, gaps and all.
+  // The rounded square is what's pressed and measured, so the viewer's photo flies from the
+  // picture's own frame and not from its slot, gaps and all.
   const picture = (
     <>
       <Image
@@ -83,7 +88,8 @@ export const GridCell = memo(function GridCell({
     return (
       <View style={slot}>
         <Pressable
-          style={styles.square}
+          ref={square}
+          style={[styles.square, hidden && styles.hidden]}
           onPress={() => onToggle(asset.id)}
           accessibilityState={{ selected }}
           accessibilityRole="button"
@@ -98,8 +104,14 @@ export const GridCell = memo(function GridCell({
   return (
     <View style={slot}>
       <Link href={{ pathname: '/photo/[id]', params: { id: asset.id, scope: scopeKey } }} push asChild>
-        <Link.Trigger withAppleZoom>
-          <Pressable style={styles.square} accessibilityRole="imagebutton" accessibilityLabel={asset.video ? 'Video' : 'Photo'}>
+        <Link.Trigger>
+          <Pressable
+            ref={square}
+            style={[styles.square, hidden && styles.hidden]}
+            onPressIn={() => noteOrigin(asset.id)}
+            accessibilityRole="imagebutton"
+            accessibilityLabel={asset.video ? 'Video' : 'Photo'}
+          >
             {picture}
           </Pressable>
         </Link.Trigger>
@@ -137,6 +149,7 @@ export const GridCell = memo(function GridCell({
 
 const styles = StyleSheet.create({
   square: { aspectRatio: 1, borderRadius: RADIUS, borderCurve: 'continuous', overflow: 'hidden' },
+  hidden: { opacity: 0 },
   fill: { flex: 1 },
   heart: {
     position: 'absolute',

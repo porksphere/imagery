@@ -357,8 +357,11 @@ Every change to it is a CI round trip on iOS, so it is designed to change rarely
   against today's database.
 - **The grid presents the viewer itself, natively, over everything.** Grid to viewer and back is
   the interaction that defines a photos app, and it never crosses into React Native navigation. On
-  iOS the viewer is presented full screen with the zoom transition from its cell. On Android it is a
-  full-screen overlay with a shared-element transition. Its actions (share, delete, add to album,
+  iOS the viewer is presented over the grid with no system animation and draws the move itself, as
+  Photos does: only the photo flies between its cell and the screen, while the viewer's background
+  fades across the whole screen. UIKit's zoom transition (`preferredTransition = .zoom`) is not
+  that: it moves the whole page through a growing window. On Android it is a full-screen overlay
+  with a shared-element transition. Its actions (share, delete, add to album,
   info) are callbacks into TypeScript. This keeps the bars-and-navigation seam behind comical's
   `docs/NATIVE-HACKS.md` away from the place it would hurt most.
 - **Try ideas where the loop is fast.** iOS ships first, but a module's shape (its props, its
@@ -374,9 +377,10 @@ Every change to it is a CI round trip on iOS, so it is designed to change rarely
 ### Where the app is now
 
 The first cut (phase 2's start) is TypeScript over Expo's own modules, with no native code of its
-own yet: the system tab bar and stacks, expo-media-library for the device's photos, expo-router's
-zoom transition, link previews and menus for the long press, expo-image, expo-video and Liquid
-Glass through expo-glass-effect. The grid is a React Native list until the media kit's native grid
+own yet: the system tab bar and stacks, expo-media-library for the device's photos, link previews
+and menus for the long press, expo-image, expo-video and Liquid Glass through expo-glass-effect. The
+move between grid and viewer is its own, on Reanimated and Gesture Handler, in the viewer, which a
+tab presents as a transparent modal over its grid. The grid is a React Native list until the media kit's native grid
 replaces it, which is also when pinching between densities arrives. Each screen's spec, after Apple
 Photos, is in `spec/screens/`.
 
@@ -423,8 +427,8 @@ What that costs:
   `PHCachingImageManager`. Remote thumbnails come from an image pipeline with a disk cache (Nuke),
   and thumbhash paints first.
 - **Viewer (media kit):** a paging collection with one zooming scroll view per page, `AVPlayer` for
-  video, and `PHLivePhotoView`. The zoom transition (`preferredTransition = .zoom`, iOS 18) runs
-  from the cell and back, with the system's interactive swipe-down dismiss. There is a filmstrip,
+  video, and `PHLivePhotoView`. The photo flies from its cell and back, the background fading
+  under it, with an interactive swipe-down dismiss. There is a filmstrip,
   and an info sheet with a map and EXIF.
 - **Screens** such as albums, sharing, people and settings are `@expo/ui` SwiftUI (`List`, `Form`,
   pickers, menus), composed in TypeScript.
@@ -757,7 +761,7 @@ and each Imagery app should look like its platform.
 | Features, and what each one does | Controls, bars, sheets, menus |
 | Names and wording ("Free up space", "Locked Folder") | Navigation idioms (edge swipe, predictive back, sidebar) |
 | Where things live (the tabs, what is in Collections) | Typeface and type scale |
-| Rules: what delete does, what "backed up" means, how days are grouped and titled | Motion (UIKit's zoom transition, Compose's shared element) |
+| Rules: what delete does, what "backed up" means, how days are grouped and titled | Motion (Photos' flight of the photo alone, Compose's shared element) |
 | Brand: accent colour, app icon, illustrations, empty-state copy | Glyphs (SF Symbols, Material Symbols, lucide), mapped one to one |
 | Grid densities, thumbnail sizes, the order of things | |
 

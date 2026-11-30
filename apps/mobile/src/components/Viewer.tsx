@@ -1,27 +1,23 @@
 import { GlassView } from 'expo-glass-effect'
 import { Image } from 'expo-image'
 import { Asset } from 'expo-media-library'
-import { Link, router, Stack } from 'expo-router'
+import { router, Stack } from 'expo-router'
 import { useVideoPlayer, VideoView } from 'expo-video'
-import { type ReactElement, useEffect, useState } from 'react'
-import {
-  Alert,
-  Animated,
-  FlatList,
-  PlatformColor,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Alert, FlatList, PlatformColor, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler'
+import Animated, { runOnJS, runOnUI, useAnimatedStyle } from 'react-native-reanimated'
 import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, setFavorite, shareAsset } from '@/lib/actions'
 import { useAlbums } from '@/lib/albums'
 import { dayTitle, duration, timeTitle } from '@/lib/format'
 import { findAsset, type GridAsset, listFromKey, useAssets } from '@/lib/library'
-import { useHidesTabBar, useShown } from '@/lib/tab-bar'
-import { NavBarTitle } from '../../modules/nav-bar-title'
+import { useHidesTabBar } from '@/lib/tab-bar'
+import { hideTile, measureTile, type Rect, takeOrigin, type TileView } from '@/lib/viewer-transition'
+import { Backdrop, drag, fitted, flyBack, flyHome, flyIn, Flyer, lift, settle, useFlight } from './PhotoFlight'
+
+// A drag this far down the screen, or this fast, closes the viewer when let go of.
+const CLOSE_DISTANCE = 0.08
+const CLOSE_VELOCITY = 800
 
 /** Photos' title capsule: the day over the time, on glass. */
 function TitleCapsule({ asset }: { asset: GridAsset }) {
@@ -33,28 +29,39 @@ function TitleCapsule({ asset }: { asset: GridAsset }) {
   )
 }
 
-/** The picture's own frame on the page: as large as fits, centred. */
-function fitted(asset: GridAsset, width: number, height: number) {
-  const ratio = asset.width / asset.height
-  return ratio > width / height ? { width, height: width / ratio } : { width: height * ratio, height }
+/** The viewer's frame in the window. */
+interface Page {
+  x: number
+  y: number
+  width: number
+  height: number
 }
 
-/**
- * The page the grid opened marks its picture as where UIKit's zoom lands, so the tile grows into
- * the photo itself (on the photo's centre square, the part the tile showed) and not into the page.
- */
-function ZoomTarget({ on, children }: { on: boolean; children: ReactElement }) {
-  return on ? <Link.AppleZoomTarget>{children}</Link.AppleZoomTarget> : children
+/** A rect in the window as the viewer's, or null where its middle is off the viewer. */
+function inPage(rect: Rect | null, page: Page): Rect | null {
+  if (!rect) return null
+  const r = { x: rect.x - page.x, y: rect.y - page.y, width: rect.width, height: rect.height }
+  const cx = r.x + r.width / 2
+  const cy = r.y + r.height / 2
+  return cx > 0 && cx < page.width && cy > 0 && cy < page.height ? r : null
 }
 
 interface PageProps {
   asset: GridAsset
   width: number
   height: number
-  zoomTarget: boolean
+  onReady?: () => void
 }
 
-function PhotoPage({ asset, width, height, zoomTarget, onTap }: PageProps & { onTap: () => void }) {
+function PhotoPage({
+  asset,
+  width,
+  height,
+  onReady,
+  onTap,
+  onZoom,
+}: PageProps & { onTap: () => void; onZoom: (zoomed: boolean) => void }) {
+  const { width: w, height: h } = fitted(asset, { width, height })
   return (
     <ScrollView
       style={{ width, height }}
@@ -63,19 +70,22 @@ function PhotoPage({ asset, width, height, zoomTarget, onTap }: PageProps & { on
       minimumZoomScale={1}
       bouncesZoom
       centerContent
+      // At rest the page doesn't scroll, so a drag down is left to the viewer's close.
+      alwaysBounceVertical={false}
+      alwaysBounceHorizontal={false}
+      scrollEventThrottle={16}
+      onScroll={(e) => onZoom((e.nativeEvent.zoomScale ?? 1) > 1.01)}
       showsHorizontalScrollIndicator={false}
       showsVerticalScrollIndicator={false}
     >
       <Pressable onPress={onTap} style={[styles.page, { width, height }]}>
-        <ZoomTarget on={zoomTarget}>
-          <Image source={{ uri: asset.id }} style={fitted(asset, width, height)} contentFit="contain" />
-        </ZoomTarget>
+        <Image source={{ uri: asset.id }} style={{ width: w, height: h }} contentFit="contain" onLoad={onReady} />
       </Pressable>
     </ScrollView>
   )
 }
 
-function VideoPage({ asset, width, height, zoomTarget, active }: PageProps & { active: boolean }) {
+function VideoPage({ asset, width, height, onReady, active }: PageProps & { active: boolean }) {
   // AVPlayer can't read a ph:// URL; the asset's file is asked for once the page is reached.
   const [uri, setUri] = useState<string | null>(null)
   useEffect(() => {
@@ -92,12 +102,14 @@ function VideoPage({ asset, width, height, zoomTarget, active }: PageProps & { a
   useEffect(() => {
     if (!active) player.pause()
   }, [active, player])
+  useEffect(() => {
+    if (uri) onReady?.()
+  }, [uri, onReady])
   if (!uri) {
+    const { width: w, height: h } = fitted(asset, { width, height })
     return (
       <View style={[styles.page, { width, height }]}>
-        <ZoomTarget on={zoomTarget}>
-          <Image source={{ uri: asset.id }} style={fitted(asset, width, height)} contentFit="contain" />
-        </ZoomTarget>
+        <Image source={{ uri: asset.id }} style={{ width: w, height: h }} contentFit="contain" onLoad={onReady} />
       </View>
     )
   }
@@ -105,39 +117,140 @@ function VideoPage({ asset, width, height, zoomTarget, active }: PageProps & { a
 }
 
 /**
- * The page is clear and its background fades in and out under the photo, as Photos' does: inside
- * UIKit's zoom an opaque page's background would be uncovered by the growing frame instead. It is
- * the system's background while the controls are up and black while they are hidden, as in Photos.
+ * One photo or video at a time, over the grid. It opens and closes the way Photos does: the grid
+ * stays where it is underneath, a copy of the photo flies between its tile and the screen, and the
+ * viewer's background fades in and out across the whole screen under it. A drag down takes the
+ * photo off the page and fades the background with the finger; let go, it flies home into its tile.
  */
-function Backdrop({ shown, chrome }: { shown: boolean; chrome: boolean }) {
-  const [opacity] = useState(() => new Animated.Value(0))
-  const [dark] = useState(() => new Animated.Value(chrome ? 0 : 1))
-  useEffect(() => {
-    Animated.timing(opacity, { toValue: shown ? 1 : 0, duration: shown ? 250 : 200, useNativeDriver: true }).start()
-  }, [opacity, shown])
-  useEffect(() => {
-    Animated.timing(dark, { toValue: chrome ? 0 : 1, duration: 200, useNativeDriver: true }).start()
-  }, [dark, chrome])
-  return (
-    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backdrop, { opacity }]}>
-      <Animated.View style={[StyleSheet.absoluteFill, styles.black, { opacity: dark }]} />
-    </Animated.View>
-  )
-}
-
 export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const list = listFromKey(scopeKey)
   const { assets } = useAssets(list.scope, list.filter)
-  const { width, height } = useWindowDimensions()
+  const albums = useAlbums()
   // The grid opened this page, so the list is already loaded; where it starts is fixed at open.
   const [start] = useState(() => Math.max(0, assets.findIndex((a) => a.id === id)))
   const [index, setIndex] = useState(start)
-  const [chrome, setChrome] = useState(true)
-  const shown = useShown()
+  const [page, setPage] = useState<Page | null>(null)
+  const [flyerReady, setFlyerReady] = useState(false)
+  // Shown, the bars and the system's background; hidden, neither, on black.
+  const [controls, setControls] = useState(true)
+  const [open, setOpen] = useState(false)
+  const [settled, setSettled] = useState(false)
+  const [leaving, setLeaving] = useState(false)
+  const [holdTabs, setHoldTabs] = useState(true)
+  const [zoomed, setZoomed] = useState(false)
+  const root = useRef<TileView>(null)
+  const started = useRef(false)
+  const flown = useRef(false)
+  const pageReady = useRef(false)
+  const closing = useRef(false)
+  const home = useRef<Promise<Rect | null> | null>(null)
+  const f = useFlight()
   // Photos gives the viewer the whole screen: its own buttons take the tabs' place.
-  useHidesTabBar(shown)
-  const albums = useAlbums()
+  useHidesTabBar(holdTabs)
   const current = assets[index] ?? findAsset(id)
+
+  useEffect(() => {
+    if (!page || !current) return
+    f.rest.value = fitted(current, page)
+    f.pageHeight.value = page.height
+    if (started.current && !closing.current) hideTile(current.id)
+  }, [page, current, f])
+
+  useEffect(() => () => hideTile(null), [])
+
+  const handOver = useCallback(() => {
+    if (!flown.current || !pageReady.current || closing.current) return
+    runOnUI(settle)(f)
+    setSettled(true)
+  }, [f])
+
+  const onFlown = useCallback(() => {
+    flown.current = true
+    handOver()
+  }, [handOver])
+
+  const onPageReady = useCallback(() => {
+    pageReady.current = true
+    handOver()
+  }, [handOver])
+
+  // Opens once the viewer knows where it is and the copy has its picture, or a moment later anyway.
+  useEffect(() => {
+    if (!page || started.current) return
+    const go = () => {
+      if (started.current) return
+      started.current = true
+      void takeOrigin(id).then((origin) => {
+        if (closing.current) return
+        hideTile(id)
+        setOpen(true)
+        runOnUI(flyIn)(f, inPage(origin, page), onFlown)
+      })
+    }
+    if (flyerReady) {
+      go()
+      return
+    }
+    const timer = setTimeout(go, 250)
+    return () => clearTimeout(timer)
+  }, [page, flyerReady, id, f, onFlown])
+
+  const close = useCallback(async () => {
+    if (closing.current || !page || !current) return
+    closing.current = true
+    setLeaving(true)
+    setSettled(false)
+    setHoldTabs(false)
+    runOnUI(lift)(f)
+    hideTile(current.id)
+    const tile = await (home.current ?? measureTile(current.id))
+    const done = () => {
+      hideTile(null)
+      requestAnimationFrame(() => router.back())
+    }
+    runOnUI(flyHome)(f, inPage(tile, page), done)
+  }, [page, current, f])
+
+  // The tile is measured as the drag starts, so a release flies home without waiting on it.
+  const beginDrag = useCallback(() => {
+    setLeaving(true)
+    if (current) home.current = measureTile(current.id)
+  }, [current])
+
+  const endDrag = useCallback(() => {
+    home.current = null
+    setLeaving(false)
+  }, [])
+
+  const pan = usePanGesture({
+    enabled: settled && !zoomed,
+    activeOffsetY: [-10, 10],
+    failOffsetX: [-15, 15],
+    onActivate: () => {
+      'worklet'
+      lift(f)
+      runOnJS(beginDrag)()
+    },
+    onUpdate: (e) => {
+      'worklet'
+      drag(f, e.translationX, e.translationY)
+    },
+    onDeactivate: (e) => {
+      'worklet'
+      const away =
+        !e.canceled &&
+        e.translationY > 0 &&
+        (e.translationY > CLOSE_DISTANCE * f.pageHeight.value || e.velocityY > CLOSE_VELOCITY)
+      if (away) {
+        runOnJS(close)()
+      } else {
+        flyBack(f)
+        runOnJS(endDrag)()
+      }
+    },
+  })
+
+  const pagesStyle = useAnimatedStyle(() => ({ opacity: f.pages.value }))
 
   if (!current) return null
 
@@ -152,20 +265,31 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
 
   const remove = async () => {
     if (!(await deleteAssets([current.id]))) return
-    if (assets.length <= 1) router.back()
-    else setIndex((i) => Math.min(i, assets.length - 2))
+    if (assets.length <= 1) {
+      hideTile(null)
+      router.back()
+    } else {
+      setIndex((i) => Math.min(i, assets.length - 2))
+    }
   }
 
+  const bars = controls && open && !leaving
   return (
-    <View style={styles.root}>
-      <Stack.Screen
-        options={{
-          headerShown: chrome,
-          headerTransparent: true,
-          headerTitle: () => <TitleCapsule asset={current} />,
-        }}
-      />
-      {chrome && (
+    <View
+      ref={root}
+      style={styles.root}
+      onLayout={(e) => {
+        const { width, height } = e.nativeEvent.layout
+        root.current?.measureInWindow((x, y) => setPage({ x, y, width, height }))
+      }}
+    >
+      <Stack.Screen options={{ headerShown: bars, headerTitle: () => <TitleCapsule asset={current} /> }} />
+      {bars && (
+        <Stack.Toolbar placement="left">
+          <Stack.Toolbar.Button icon="chevron.left" accessibilityLabel="Back" onPress={close} />
+        </Stack.Toolbar>
+      )}
+      {bars && (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button icon="square.and.arrow.up" accessibilityLabel="Share" onPress={() => shareAsset(current.id)} />
           <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More">
@@ -189,7 +313,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
           </Stack.Toolbar.Menu>
         </Stack.Toolbar>
       )}
-      {chrome && (
+      {bars && (
         <Stack.Toolbar>
           <Stack.Toolbar.Spacer />
           <Stack.Toolbar.Button
@@ -203,49 +327,59 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
           <Stack.Toolbar.Button icon="trash" accessibilityLabel="Delete" onPress={remove} />
         </Stack.Toolbar>
       )}
-      {/* Claims the bar's own appearance back from the dark grid under it. */}
-      {NavBarTitle && <NavBarTitle inline={false} style={styles.marker} />}
-      <Backdrop shown={shown} chrome={chrome} />
-      <FlatList
-        data={assets}
-        horizontal
-        pagingEnabled
-        initialScrollIndex={start}
-        getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
-        keyExtractor={(a) => a.id}
-        extraData={`${index}:${width}:${height}`}
-        windowSize={3}
-        initialNumToRender={1}
-        maxToRenderPerBatch={2}
-        showsHorizontalScrollIndicator={false}
-        onMomentumScrollEnd={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
-        renderItem={({ item, index: i }) => {
-          // Only the photo the grid opened, and only while it is on screen: a target swiped away
-          // would send the closing zoom off the side of the screen.
-          const zoomTarget = i === start && index === start
-          return item.video ? (
-            <VideoPage asset={item} width={width} height={height} zoomTarget={zoomTarget} active={i === index} />
-          ) : (
-            <PhotoPage
-              asset={item}
-              width={width}
-              height={height}
-              zoomTarget={zoomTarget}
-              onTap={() => setChrome((c) => !c)}
-            />
-          )
-        }}
-      />
+      <Backdrop f={f} chrome={controls} />
+      {/* The modal is presented apart from the app's root view, so it carries a root of its own. */}
+      <GestureHandlerRootView style={StyleSheet.absoluteFill}>
+        {page && (
+          <GestureDetector gesture={pan}>
+            <Animated.View style={[StyleSheet.absoluteFill, pagesStyle]}>
+              <FlatList
+                data={assets}
+                horizontal
+                pagingEnabled
+                directionalLockEnabled
+                initialScrollIndex={start}
+                getItemLayout={(_, i) => ({ length: page.width, offset: page.width * i, index: i })}
+                keyExtractor={(a) => a.id}
+                extraData={`${index}:${page.width}:${page.height}`}
+                windowSize={3}
+                initialNumToRender={1}
+                maxToRenderPerBatch={2}
+                showsHorizontalScrollIndicator={false}
+                onMomentumScrollEnd={(e) => {
+                  setIndex(Math.round(e.nativeEvent.contentOffset.x / page.width))
+                  setZoomed(false)
+                }}
+                renderItem={({ item, index: i }) => {
+                  const onReady = i === start ? onPageReady : undefined
+                  return item.video ? (
+                    <VideoPage asset={item} width={page.width} height={page.height} onReady={onReady} active={i === index} />
+                  ) : (
+                    <PhotoPage
+                      asset={item}
+                      width={page.width}
+                      height={page.height}
+                      onReady={onReady}
+                      onTap={() => setControls((c) => !c)}
+                      onZoom={i === index ? setZoomed : ignore}
+                    />
+                  )
+                }}
+              />
+            </Animated.View>
+          </GestureDetector>
+        )}
+      </GestureHandlerRootView>
+      {page && <Flyer f={f} asset={current} onReady={() => setFlyerReady(true)} />}
     </View>
   )
 }
 
+function ignore() {}
+
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  backdrop: { backgroundColor: PlatformColor('systemBackground') },
-  black: { backgroundColor: 'black' },
   page: { alignItems: 'center', justifyContent: 'center' },
-  marker: { position: 'absolute', width: 0, height: 0 },
   capsule: { paddingHorizontal: 46, paddingVertical: 6, borderRadius: 999, alignItems: 'center' },
   day: { color: PlatformColor('label'), fontSize: 15, fontWeight: '600' },
   time: { color: PlatformColor('label'), fontSize: 12 },

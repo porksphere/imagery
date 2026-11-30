@@ -6,8 +6,8 @@ export const unstable_settings = { initialRouteName: 'index' }
 const TITLES: Record<string, string> = { '(library)': 'Library', '(collections)': 'Collections', '(search)': 'Search' }
 
 /**
- * Each tab is its own native stack, so a photo or an album opens inside the tab it was opened from,
- * under the same bar, and the tab bar stays where it is as it does in Photos.
+ * Each tab is its own native stack, so an album opens inside the tab it was opened from, under the
+ * same bar, as it does in Photos.
  */
 export default function TabStack({ segment }: { segment: string }) {
   return (
@@ -22,13 +22,14 @@ export default function TabStack({ segment }: { segment: string }) {
     >
       <Stack.Screen name="index" options={{ title: TITLES[segment] ?? 'Library' }} />
       <Stack.Screen name="album/[id]" options={{ title: '' }} />
+      {/* Over the grid with no system animation: the grid stays where it is underneath, and the
+          viewer draws the move itself, the photo flying between its tile and the screen. */}
       <Stack.Screen
-        name="photo/[id]"
+        name="photo"
         options={{
-          title: '',
-          headerLargeTitle: false,
-          headerBackButtonDisplayMode: 'minimal',
-          // The viewer draws its own black, fading it in under the zoom.
+          presentation: 'containedTransparentModal',
+          animation: 'none',
+          headerShown: false,
           contentStyle: { backgroundColor: 'transparent' },
         }}
       />
