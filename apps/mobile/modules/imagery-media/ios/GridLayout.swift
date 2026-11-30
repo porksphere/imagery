@@ -93,7 +93,9 @@ final class GridLayout: UICollectionViewLayout {
   }
 }
 
-/// The pinch's arithmetic. Densities go from the sparsest (index 0, the largest tiles) to the densest.
+/// The pinch's arithmetic. Densities go from the sparsest (index 0, the largest cells) to the densest.
+/// Sizes are cell pitches, tile and gap together, so that two densities drawn at the same pitch
+/// have every cell on the same lines; their tiles then differ only by their gaps, under a pixel.
 enum ZoomMath {
   /// Past the first and last densities the grid gives, at most by this much, and springs back.
   static let rubber: CGFloat = 0.25
@@ -101,20 +103,20 @@ enum ZoomMath {
   static let crossfadeTo: CGFloat = 0.8
 
   /// Where a pinch stands, in densities: 1.4 is 40% of the way from density 1 to density 2.
-  static func position(_ size: CGFloat, _ tiles: [CGFloat]) -> CGFloat {
-    let last = tiles.count - 1
+  static func position(_ size: CGFloat, _ pitches: [CGFloat]) -> CGFloat {
+    let last = pitches.count - 1
     guard last > 0 else {
       return 0
     }
-    if size >= tiles[0] {
+    if size >= pitches[0] {
       return 0
     }
-    if size <= tiles[last] {
+    if size <= pitches[last] {
       return CGFloat(last)
     }
     for i in 0..<last {
-      let a = tiles[i]
-      let b = tiles[i + 1]
+      let a = pitches[i]
+      let b = pitches[i + 1]
       if size <= a && size >= b {
         return CGFloat(i) + log(a / size) / log(a / b)
       }
@@ -122,9 +124,9 @@ enum ZoomMath {
     return 0
   }
 
-  /// The apparent tile size a pinch asks for, given past the ends a little and then held.
-  static func rubberBanded(_ size: CGFloat, _ tiles: [CGFloat]) -> CGFloat {
-    guard let largest = tiles.first, let smallest = tiles.last else {
+  /// The apparent cell size a pinch asks for, given past the ends a little and then held.
+  static func rubberBanded(_ size: CGFloat, _ pitches: [CGFloat]) -> CGFloat {
+    guard let largest = pitches.first, let smallest = pitches.last else {
       return size
     }
     if size > largest {
@@ -146,8 +148,12 @@ enum ZoomMath {
     let anchors: [CGPoint]
   }
 
-  /// Lays each density out around the photo under the pinch: the same photo, at the same spot on
-  /// it, under the same point, each density scrolled as far as its content allows toward that.
+  /// Lays each density out around the pinch so that, at the same cell size, its cells fall exactly
+  /// on the cells of the density the pinch began on: each cell then crossfades from one photo into
+  /// another, as Photos blends them, rather than one grid showing through another. Each density is
+  /// scrolled to bring the photo under the pinch to the pinch's row, as far as its content allows,
+  /// and anchored at its own cell under the pinch, at the same spot in that cell as the pinch is in
+  /// the photo it began on, so at rest a density is never more than half a cell from where it lies.
   static func plan(
     geometries: [GridGeometry],
     base: Int,
@@ -163,19 +169,28 @@ enum ZoomMath {
     let row = min(max(g.rows - 1, 0), max(0, Int(floor(contentY / g.pitch))))
     let column = min(g.columns - 1, max(0, Int(floor(focal.x / g.pitch))))
     let index = max(0, min(count - 1, row * g.columns + column))
-    let u = min(1, max(0, (focal.x - CGFloat(column) * g.pitch) / g.tile))
-    let v = min(1, max(0, (contentY - CGFloat(row) * g.pitch) / g.tile))
+    // Where the pinch is in its cell, in cells (tile and gap). Left unclamped: in a gap, or above
+    // the first row, the other densities still have to put their cells on the same lines.
+    let u = (focal.x - CGFloat(column) * g.pitch) / g.pitch
+    let v = (contentY - CGFloat(row) * g.pitch) / g.pitch
     var offsets: [CGFloat] = []
     var anchors: [CGPoint] = []
     for (j, level) in geometries.enumerated() {
-      let ax = CGFloat(index % level.columns) * level.pitch + u * level.tile
-      let ay = CGFloat(index / level.columns) * level.pitch + v * level.tile
+      let ay = CGFloat(index / level.columns) * level.pitch + v * level.pitch
       let top = -insetTop
       let bottom = max(top, level.height + insetBottom - height)
       let at = j == base ? offset : min(bottom, max(top, ay - focal.y))
-      let anchor = j == base ? focal : CGPoint(x: ax, y: ay - at)
       offsets.append(at)
-      anchors.append(anchor)
+      if j == base {
+        anchors.append(focal)
+        continue
+      }
+      let cell = min(level.columns - 1, max(0, Int((focal.x / level.pitch - u).rounded())))
+      let line = min(max(level.rows - 1, 0), max(0, Int(((focal.y + at) / level.pitch - v).rounded())))
+      anchors.append(CGPoint(
+        x: (CGFloat(cell) + u) * level.pitch,
+        y: (CGFloat(line) + v) * level.pitch - at
+      ))
     }
     return Plan(base: base, offsets: offsets, anchors: anchors)
   }

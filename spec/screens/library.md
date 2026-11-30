@@ -24,17 +24,18 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   photo is scrolled into the middle first.
 - **Pinch:** moves between densities, 3, 5, 9 and 17 across on a phone (counted off Photos):
   gaps of five, five, three and no device pixels, corners of seven, seven, four and none. Mid-pinch
-  the density under the fingers and the next one are both on screen, each scaled about the point
-  the pinch began on, so the photo there stays put and its tiles are the same size in both; moving
-  the two fingers together scales, never pans, the grid. The sparser density is in front, fading
-  out between 20% and 80% of the way over the denser one, which is opaque behind it, so the page
-  never shows through; tiles that sit elsewhere in the other density show double for a moment, as
-  in Photos. Neither density pulls away from the top or the bottom of its content: at the newest
-  photos the last row stays on the bottom however the grid scales. One pinch carries on through
-  the densities; past the first and last the grid gives up to a quarter and springs back. Let go,
-  it settles on the nearest density, or the next one in the pinch's direction when flicked. The
-  density holds across grids for the session. Not yet: the month label over the densest grid and
-  the date under the title at three across, with Years, Months and All at the bottom.
+  the density the pinch is leaving and the one it is reaching are both on screen at the same cell
+  size, their cells on the same lines, so the grid reads as one grid whose cells crossfade from one
+  photo into another: the sparser density fades out between 20% and 80% of the way over the denser
+  one, which is opaque behind it and shows past the sparser one's edges. The grid scales about the
+  point the pinch began on (moving the two fingers together scales, never pans, it); the densities
+  move sideways together, by at most half a cell, only so the one behind always reaches both sides
+  of the screen. At the end of the photos, space can open under the last row while pinching, and
+  closes as it settles. One pinch carries on through the densities; past the first and last the
+  grid gives up to a quarter and springs back. Let go, it settles on the nearest density, or the
+  next one in the pinch's direction when flicked. The density holds across grids for the session.
+  Not yet: the month label over the densest grid and the date under the title at three across,
+  with Years, Months and All at the bottom.
 - **Cell badges:** a white filled heart at the bottom-left of a favorite; a video's duration at the
   bottom-right. Neither on tiles under 60pt, the nine and seventeen across.
 - **Tap:** the photo alone flies out of its tile onto the screen, the tile's square crop opening
