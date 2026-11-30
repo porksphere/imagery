@@ -14,6 +14,8 @@ const RADIUS = PixelRatio.roundToNearestPixel(7 / PixelRatio.get())
 
 interface Props {
   asset: GridAsset
+  /** The cell's share of the row, gaps and all. */
+  slotWidth: number
   column: number
   columns: number
   gap: number
@@ -36,6 +38,7 @@ function previewSize(asset: GridAsset, screen: { width: number; height: number }
 
 export const GridCell = memo(function GridCell({
   asset,
+  slotWidth,
   column,
   columns,
   gap,
@@ -54,6 +57,7 @@ export const GridCell = memo(function GridCell({
   // Each cell fills its column's slot and gives up its share of the gaps on either side, so every
   // picture is the same width and every gap the same, between columns and between rows.
   const slot = {
+    width: slotWidth,
     paddingLeft: (column * gap) / columns,
     paddingRight: ((columns - 1 - column) * gap) / columns,
     paddingBottom: gap,

@@ -1,7 +1,6 @@
-import { LegendList } from '@legendapp/list/react-native'
 import { Stack } from 'expo-router'
-import { useCallback, useMemo, useState } from 'react'
-import { PixelRatio, PlatformColor, StyleSheet, Text, View } from 'react-native'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { FlatList, PixelRatio, PlatformColor, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { deleteAssets, setFavorite, shareAsset } from '@/lib/actions'
 import { useAlbums } from '@/lib/albums'
@@ -35,9 +34,15 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   const albums = useAlbums()
   const [aspectRatio, setAspectRatio] = useAspectRatioGrid()
   const insets = useSafeAreaInsets()
-  const [width, setWidth] = useState(0)
+  const [box, setBox] = useState({ width: 0, height: 0 })
+  const width = box.width
   const columns = columnsFor(width)
   const size = (width - GAP * (columns - 1)) / columns
+  const rowHeight = size + GAP
+  const rows = Math.ceil(assets.length / columns)
+  const visibleRows = Math.ceil(box.height / rowHeight) + 1
+  const list = useRef<FlatList<GridAsset>>(null)
+  const landedAt = useRef(0)
   const key = listKey(scope, filter)
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
@@ -66,6 +71,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
     ({ item, index }: { item: GridAsset; index: number }) => (
       <GridCell
         asset={item}
+        slotWidth={width / columns}
         column={index % columns}
         columns={columns}
         gap={GAP}
@@ -77,7 +83,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
         onToggle={toggle}
       />
     ),
-    [columns, key, albums, aspectRatio, selecting, selected, toggle],
+    [width, columns, key, albums, aspectRatio, selecting, selected, toggle],
   )
 
   const chosen = [...selected]
@@ -154,21 +160,31 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
         </Stack.Toolbar>
       )}
       <SafeAreaView edges={['left', 'right']} style={styles.root}>
-        <View style={styles.root} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-          {width > 0 && (
-            <LegendList
+        <View style={styles.root} onLayout={(e) => setBox(e.nativeEvent.layout)}>
+          {/* Every row is the same height, so the list knows where each one is without measuring and
+              opens on the newest straight away. Drawn once the scope has loaded, since it opens at
+              the end and pages of newer photos arrive at the end. */}
+          {width > 0 && done && (
+            <FlatList
+              ref={list}
               key={columns}
               data={assets}
               numColumns={columns}
               keyExtractor={(a) => a.id}
               renderItem={renderItem}
               extraData={`${size}:${aspectRatio}:${selecting}:${selected.size}:${albums.length}`}
-              getFixedItemSize={() => size + GAP}
-              estimatedItemSize={size + GAP}
-              recycleItems
-              initialScrollAtEnd
-              drawDistance={size * 6}
+              getItemLayout={(_, row) => ({ length: rowHeight, offset: rowHeight * row, index: row })}
+              initialScrollIndex={Math.max(0, rows - visibleRows)}
+              initialNumToRender={visibleRows}
+              maxToRenderPerBatch={visibleRows}
+              windowSize={9}
+              removeClippedSubviews
               contentInsetAdjustmentBehavior="automatic"
+              onContentSizeChange={() => {
+                if (landedAt.current === columns) return
+                landedAt.current = columns
+                list.current?.scrollToEnd({ animated: false })
+              }}
               style={styles.root}
               ListFooterComponent={
                 <View style={styles.footer}>
