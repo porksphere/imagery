@@ -872,12 +872,17 @@ both apps build in CI, even while one leads.
    and the app joining by link. Notifications from background refresh while iOS is sideloaded. The
    desktop host, Windows first.
 4. **Sharing between servers** ([SHARING.md](SHARING.md) → Phasing, step 5).
-5. **Intelligence.** The ML service, CLIP search, people, OCR, memories, on-device indexing.
-6. **Breadth.** Editing, the Google Takeout importer, folder backup from computers that aren't the
-   server,
-   Locked Folder.
-7. **Hosted.** The control plane, cells, billing, Connect, offsite backup, and the push gateway
-   once the iOS app is in the App Store.
+5. **Breadth.** Editing, the Google Takeout importer, folder backup from computers that aren't the
+   server, Locked Folder.
+
+Later, and not planned yet:
+
+- **Intelligence:** the ML service, CLIP search, people, OCR, memories, on-device indexing.
+- **Hosted:** the control plane, cells, billing, Connect, offsite backup, and the push gateway once
+  the iOS app is in the App Store.
+
+The first goal is to prove the app and the local server. Nothing in phases 1 to 5 depends on either
+of these.
 
 ---
 
@@ -901,6 +906,11 @@ both apps build in CI, even while one leads.
 - **Minimum versions:** iOS 26 and Android 14 (API 34). That means no fallbacks for Liquid Glass,
   `BGContinuedProcessingTask`, user-initiated data transfer jobs or partial photo access.
 - **The lead app:** iOS.
+- **Machine learning:** held off entirely until after phase 5. When it comes, every embedding is
+  stored with its `model_id`, and the choice of models (and their licences) is made then.
+- **Selling:** nothing yet. The first goal is proving the app and the local server.
+- **A Mac:** none now, but supported eventually. The media kit's Swift is built in CI until then,
+  and nothing else in the design depends on having one.
 - **The database:** SQLite everywhere: on the desktop, in Docker, and one file per hosted instance.
 - **The library folder:** month folders by default, filed by the local date taken; writing changes
   into photos off by default (see [LIBRARY.md](LIBRARY.md) → Decided).
@@ -908,18 +918,6 @@ both apps build in CI, even while one leads.
 - **Accounts:** a server has many accounts (a family, friends), each with its own library. The app
   signs in to one at a time, with its database kept per server and account so an account switcher
   can come later.
-
-### Still open
-
-1. **Models:** later, before phase 5. SigLIP 2, or MobileCLIP2 once its licence is checked, and which
-   face models. The phone and the server must use the same image model, so this is chosen once.
-2. **What to sell first:** later, before phase 7. Either run people's servers for them (managed
-   hosting, the way Google Photos sells storage), or sell add-ons to people who run their own:
-   Connect, an address that reaches a home server from anywhere with no router setup, and offsite
-   backup, an encrypted copy of a home server's photos in case the PC dies. The add-ons need much
-   less infrastructure and make the free self-hosted version better, not a competitor.
-3. **A Mac.** It would make the media kit's Swift loop cheap. Nothing else in this design depends
-   on it.
 
 ### Defaults taken unless you say otherwise
 
