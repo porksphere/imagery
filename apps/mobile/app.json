@@ -15,7 +15,15 @@
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true
         },
-        "NSLocalNetworkUsageDescription": "Imagery backs up to your photo server on your network."
+        "NSLocalNetworkUsageDescription": "Imagery backs up to your photo server on your network.",
+        "UIBackgroundModes": [
+          "fetch",
+          "processing"
+        ],
+        "BGTaskSchedulerPermittedIdentifiers": [
+          "com.porksphere.imagery.backup",
+          "com.porksphere.imagery.refresh"
+        ]
       }
     },
     "android": {

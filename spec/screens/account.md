@@ -17,11 +17,15 @@ profile picture.
   status line, then Sign Out in red on its own.
 - **Status line:** "Backup is off." · "Getting ready…" · "Backing up · 120 of 340" · "Waiting for
   the server · 120 of 340 backed up" · "Backed up · all 340 items" · "330 of 340 backed up · 2
-  couldn't be backed up", with a spinner while getting ready or backing up.
-- **Backup:** newest first, while the app is open. Every file of an item goes up together: the
-  original, a Live Photo's video, an edit's rendition and its adjustments. An item is backed up when
-  the server has its original's checksum; one the server has deleted is not sent again. Background
-  backup is next (docs/ARCHITECTURE.md → Background backup on iOS).
+  couldn't be backed up", with a spinner while getting ready or backing up. Under it, "Try Again"
+  when items have run out of attempts.
+- **Backup:** newest first. Every file of an item goes up together: the original, a Live Photo's
+  video, an edit's rendition and its adjustments. An item is backed up when the server has its
+  original's checksum and it has come back through the feed; one the server has deleted is not
+  sent again. Uploads go on after the app is left (a background URLSession), and iOS wakes the app
+  now and then (a processing task when on a network, a refresh task) to queue photos taken since
+  and carry on (docs/ARCHITECTURE.md → Background backup on iOS). Not yet: "Waiting for Wi-Fi" and
+  "Waiting to charge", which need those settings first; a force-quit app stops until it is opened.
 
 ## States
 

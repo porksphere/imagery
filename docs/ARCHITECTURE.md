@@ -394,11 +394,20 @@ transaction as the layers go. TypeScript still owns the list (ids and badges as 
 densities, the menu's actions and opening the viewer, which asks the grid where a tile is
 (`tileRect`) to fly the photo home.
 
-Backup has started on the same terms. The media kit's first module (`modules/imagery-media`)
-exports an asset's files from PhotoKit, hashing them as they are written, and sends a part of an
-upload. The core (`src/core`) holds the device database on expo-sqlite, the server client checked
-against the contracts, the account (its token in the Keychain), the feed sync and the backup
-engine, which runs newest first while the app is open. The background runner comes next.
+Backup runs in the media kit's background runner (`BackupEngine` in `modules/imagery-media`), as
+the media kit section above has it. TypeScript (`src/core/backup.ts`) reads the feed, scans the
+library, and hands the runner every item the server doesn't have, newest first, with the server's
+address, the session token (which the runner keeps in its own Keychain item, readable after first
+unlock) and the switch. The runner keeps its queue in a SQLite file of its own, not the app's
+database: each item is exported and hashed, checked, created, and its parts handed to a background
+`URLSession`, one file per part. When the last part lands, even with the app suspended or
+relaunched for it, the runner completes the upload. Assets already exported and waiting on
+uploads are capped at two, so the library is never copied out whole. A `BGProcessingTask` (on a
+network) and a `BGAppRefreshTask` wake it to queue photos taken since the newest one TypeScript
+queued, and carry on. TypeScript takes back what finished (`takeBackupResults`) and calls an item
+backed up only once it has come through the feed. The core (`src/core`) holds the device database
+on expo-sqlite, the server client checked against the contracts, the account (its token in the
+Keychain) and the feed sync.
 
 ### Iterating without a Mac
 

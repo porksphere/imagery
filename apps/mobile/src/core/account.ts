@@ -2,6 +2,7 @@ import type { User } from '@imagery/contracts'
 import Constants from 'expo-constants'
 import * as SecureStore from 'expo-secure-store'
 import { useSyncExternalStore } from 'react'
+import { ImageryMedia } from '../../modules/imagery-media'
 import { database, getValue, setValue } from './db'
 import { normalizeUrl, ServerClient } from './server'
 
@@ -63,12 +64,16 @@ export async function signOut(): Promise<void> {
   } catch {}
   await SecureStore.deleteItemAsync(TOKEN)
   setValue('server.user', null)
+  // The background runner keeps its own copy of the token; it goes too, with its queue.
+  ImageryMedia?.forgetBackup?.()
+  ImageryMedia?.configureBackup?.(null, null, false, null)
   account = null
   notify()
 }
 
 /** Another server's copy and progress mean nothing to this one; the phone's own hashes still do. */
 function forgetServer() {
+  ImageryMedia?.forgetBackup?.()
   const db = database()
   db.withTransactionSync(() => {
     db.execSync(`DELETE FROM remote_asset; DELETE FROM remote_checksum;

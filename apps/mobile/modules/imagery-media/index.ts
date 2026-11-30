@@ -2,29 +2,50 @@ import { requireNativeView, requireOptionalNativeModule } from 'expo'
 import type { ComponentType, Ref } from 'react'
 import type { NativeSyntheticEvent, ViewProps } from 'react-native'
 
-export interface ExportedFile {
-  role: 'original' | 'paired_video' | 'rendition' | 'adjustments'
-  name: string
-  path: string
-  size: number
-  checksum: string
+/** The background runner's state: what it is doing, and how much of its queue is where. */
+export interface BackupRunnerStatus {
+  state: 'idle' | 'running' | 'off' | 'signed-out' | 'offline'
+  running: boolean
+  /** Queued, or failed with attempts left. */
+  waiting: number
+  /** Being exported, uploading, or being completed. */
+  active: number
+  done: number
+  /** Failed with no attempts left. */
+  failed: number
+  message?: string
 }
 
-export interface ExportedAsset {
-  files: ExportedFile[]
-  /** The capture time PhotoKit has, milliseconds UTC. */
-  takenAt?: number
+/** An asset the runner finished with since it was last asked. */
+export interface BackupResult {
+  id: string
+  state: 'done' | 'skipped' | 'failed'
+  checksum?: string
+  error?: string
+  attempts: number
+}
+
+type ImageryMediaEvents = {
+  onBackupChange: (status: BackupRunnerStatus) => void
 }
 
 interface ImageryMediaModule {
-  /** Every file of a photo library asset, exported to temporary files and hashed with SHA-256. */
-  exportAsset(localIdentifier: string): Promise<ExportedAsset>
-  /** One part of an upload, read from the file at its offset; resolves with the HTTP status. */
-  uploadPart(url: string, token: string, path: string, offset: number, length: number): Promise<number>
-  remove(path: string): void
+  /** What the runner needs to reach the server with no JavaScript running; the token is kept in
+   *  the Keychain. Turning backup off drops the uploads under way. */
+  configureBackup(url: string | null, token: string | null, enabled: boolean, deviceName: string | null): void
+  /** Assets to back up, by local identifier, with their creation times (ms); one already queued
+   *  keeps its state. */
+  enqueueBackup(ids: string[], created: number[]): void
+  startBackup(): void
+  backupStatus(): BackupRunnerStatus
+  takeBackupResults(): BackupResult[]
+  retryFailedBackups(): void
+  /** Signed out, or another server: the queue and its files are dropped. */
+  forgetBackup(): void
+  addListener<E extends keyof ImageryMediaEvents>(event: E, listener: ImageryMediaEvents[E]): { remove(): void }
 }
 
-/** The media kit's library access and transfers. Null where it isn't in the build. */
+/** The media kit's library access and the background backup runner. Null where it isn't in the build. */
 export const ImageryMedia = requireOptionalNativeModule<ImageryMediaModule>('ImageryMedia')
 
 export interface TileRect {

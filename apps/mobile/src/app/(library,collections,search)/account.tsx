@@ -2,7 +2,7 @@ import { router, Stack } from 'expo-router'
 import { type ReactNode, useEffect, useState } from 'react'
 import { ActivityIndicator, PlatformColor, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { setupNeeded, signIn, signOut, useAccount } from '@/core/account'
-import { type BackupStatus, setBackupEnabled, startBackup, useBackup } from '@/core/backup'
+import { type BackupStatus, retryFailedBackups, setBackupEnabled, startBackup, useBackup } from '@/core/backup'
 
 function Section({ title, footer, children }: { title?: string; footer?: string; children: ReactNode }) {
   return (
@@ -108,15 +108,20 @@ export default function AccountScreen() {
             </Section>
             <Section
               title="Backup"
-              footer="Photos and videos back up while Imagery is open, newest first, with their Live Photo videos and edits. Backing up in the background comes next."
+              footer="Photos and videos back up newest first, with their Live Photo videos and edits. iOS carries on with the uploads after you leave Imagery, and wakes it now and then to back up new photos."
             >
               <Row label="Back Up This iPhone">
                 <Switch value={backup.enabled} onValueChange={setBackupEnabled} />
               </Row>
-              <View style={styles.status}>
+              <View style={[styles.status, backup.failed > 0 && styles.separated]}>
                 {(backup.phase === 'preparing' || backup.phase === 'uploading') && <ActivityIndicator />}
                 <Text style={styles.statusText}>{backupLine(backup)}</Text>
               </View>
+              {backup.failed > 0 && (
+                <Pressable style={styles.action} onPress={retryFailedBackups} accessibilityRole="button">
+                  <Text style={styles.tint}>Try Again</Text>
+                </Pressable>
+              )}
             </Section>
             <Section>
               <Pressable style={styles.action} onPress={() => void signOut()} accessibilityRole="button">

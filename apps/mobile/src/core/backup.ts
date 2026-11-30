@@ -2,11 +2,11 @@ import Constants from 'expo-constants'
 import { addListener, AssetField, MediaType, Query } from 'expo-media-library'
 import { useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
-import { ImageryMedia } from '../../modules/imagery-media'
-import { loadAccount, serverClient } from './account'
+import { type BackupRunnerStatus, ImageryMedia } from '../../modules/imagery-media'
+import { type Account, loadAccount, serverClient } from './account'
 import { database, getValue, setValue } from './db'
-import { ServerClient, ServerError } from './server'
-import { saveRemote, syncFeed } from './sync'
+import { ServerError } from './server'
+import { syncFeed } from './sync'
 
 export type BackupPhase =
   | 'off'
@@ -31,6 +31,8 @@ export interface BackupStatus {
 
 const PAGE = 1000
 const ATTEMPTS = 3
+/** How long the feed is left between assets finishing before it is read for them. */
+const SETTLE_MS = 1500
 
 let status: BackupStatus = { enabled: false, phase: 'off', total: 0, backedUp: 0, failed: 0, message: null }
 const listeners = new Set<() => void>()
@@ -50,14 +52,29 @@ export function useBackup(): BackupStatus {
   )
 }
 
+/** The runner needs the server, the token and the switch with no JavaScript running. */
+function configure(account: Account | null) {
+  ImageryMedia?.configureBackup?.(
+    account?.url ?? null,
+    account?.token ?? null,
+    status.enabled && account !== null,
+    Constants.deviceName ?? null,
+  )
+}
+
 let installed = false
 
-/** Starts backup with the app, and again whenever it comes back to the front or the library changes. */
+/**
+ * Starts backup with the app, and again whenever it comes back to the front or the library
+ * changes. The native runner does the work, and goes on with it in the background; this decides
+ * what it should back up and words what it is doing.
+ */
 export function installBackup(): void {
   if (installed) return
   installed = true
   update({ enabled: getValue('backup.enabled') === '1' })
   refreshCounts()
+  ImageryMedia?.addListener?.('onBackupChange', (runner) => heard(runner))
   startBackup()
   AppState.addEventListener('change', (state) => {
     if (state === 'active') startBackup()
@@ -72,6 +89,20 @@ export function installBackup(): void {
 export function setBackupEnabled(on: boolean): void {
   setValue('backup.enabled', on ? '1' : '0')
   update({ enabled: on })
+  void loadAccount().then(configure)
+  startBackup()
+}
+
+/** Signed out, or another server: the runner forgets its queue. */
+export function forgetBackup(): void {
+  ImageryMedia?.forgetBackup?.()
+  configure(null)
+}
+
+export function retryFailedBackups(): void {
+  database().runSync("UPDATE local_asset SET state = 'pending', attempts = 0, error = NULL WHERE state = 'failed'")
+  ImageryMedia?.retryFailedBackups?.()
+  refreshCounts()
   startBackup()
 }
 
@@ -95,13 +126,18 @@ export function startBackup(): void {
     })
 }
 
+/** Reads the feed, finds what the server doesn't have, and hands it to the runner, newest first. */
 async function pass(): Promise<void> {
   const account = await loadAccount()
+  configure(account)
   const server = serverClient()
   if (!status.enabled) return update({ phase: 'off', message: null })
   if (!account || !server) return update({ phase: 'signed-out', message: null })
-  if (!ImageryMedia) return update({ phase: 'unavailable', message: 'This build of Imagery can’t read the photo library’s originals.' })
+  if (!ImageryMedia?.enqueueBackup) {
+    return update({ phase: 'unavailable', message: 'This build of Imagery can’t back up the photo library.' })
+  }
   update({ phase: 'preparing', message: null })
+  absorb()
   try {
     await syncFeed(server)
   } catch (error) {
@@ -109,31 +145,68 @@ async function pass(): Promise<void> {
   }
   await scanLibrary()
   refreshCounts()
-  for (;;) {
-    if (!status.enabled) return update({ phase: 'off' })
-    if (AppState.currentState !== 'active') return update({ phase: 'paused', message: null })
-    const next = database().getFirstSync<{ id: string }>(
-      `SELECT id FROM local_asset l
-       WHERE (state = 'pending' OR (state = 'failed' AND attempts < ${ATTEMPTS}))
-         AND NOT (checksum IS NOT NULL AND EXISTS (SELECT 1 FROM remote_checksum r WHERE r.checksum = l.checksum))
-       ORDER BY created DESC LIMIT 1`,
-    )
-    if (!next) break
-    update({ phase: 'uploading' })
-    try {
-      await backUp(server, account.token, next.id)
-    } catch (error) {
-      if (error instanceof ServerError && (error.status === 0 || error.status === 401)) return update(stopped(error))
-      database().runSync(
-        "UPDATE local_asset SET state = 'failed', attempts = attempts + 1, error = ? WHERE id = ?",
-        messageOf(error),
-        next.id,
+  const waiting = database().getAllSync<{ id: string; created: number }>(
+    `SELECT id, created FROM local_asset l
+     WHERE (state = 'pending' OR state = 'done' OR (state = 'failed' AND attempts < ${ATTEMPTS}))
+       AND NOT (checksum IS NOT NULL AND EXISTS (SELECT 1 FROM remote_checksum r WHERE r.checksum = l.checksum))
+     ORDER BY created DESC`,
+  )
+  ImageryMedia.enqueueBackup(
+    waiting.map((row) => row.id),
+    waiting.map((row) => row.created),
+  )
+  ImageryMedia.startBackup()
+  heard(ImageryMedia.backupStatus())
+}
+
+let settling: ReturnType<typeof setTimeout> | undefined
+
+/** The runner moved on: what it finished is written down, and its state worded. */
+function heard(runner: BackupRunnerStatus) {
+  if (absorb()) {
+    // Backed up means the asset came back through the feed, so the feed is read once things settle.
+    clearTimeout(settling)
+    settling = setTimeout(() => {
+      const server = serverClient()
+      if (!server) return
+      syncFeed(server)
+        .then(refreshCounts)
+        .catch(() => {})
+    }, SETTLE_MS)
+  }
+  if (!status.enabled || status.phase === 'preparing') return
+  const busy = runner.running || runner.active > 0
+  switch (runner.state) {
+    case 'off':
+      return update({ phase: 'off', message: null })
+    case 'signed-out':
+      return update({ phase: 'signed-out', message: runner.message ?? 'The server signed this iPhone out. Sign in again to carry on.' })
+    case 'offline':
+      return update({ phase: 'offline', message: runner.message ?? null })
+    default:
+      return update({ phase: busy || runner.waiting > 0 ? 'uploading' : 'done', message: null })
+  }
+}
+
+/** Takes what the runner finished into the database; says whether anything was backed up. */
+function absorb(): boolean {
+  const results = ImageryMedia?.takeBackupResults?.() ?? []
+  if (results.length === 0) return false
+  const db = database()
+  db.withTransactionSync(() => {
+    for (const result of results) {
+      db.runSync(
+        `UPDATE local_asset SET state = ?, checksum = COALESCE(?, checksum), error = ?, attempts = ? WHERE id = ?`,
+        result.state,
+        result.checksum ?? null,
+        result.error ?? null,
+        result.attempts,
+        result.id,
       )
     }
-    refreshCounts()
-  }
+  })
   refreshCounts()
-  update({ phase: 'done', message: null })
+  return results.some((result) => result.state === 'done')
 }
 
 function stopped(error: unknown): Partial<BackupStatus> {
@@ -142,54 +215,6 @@ function stopped(error: unknown): Partial<BackupStatus> {
   }
   if (error instanceof ServerError && error.status === 0) return { phase: 'offline', message: error.message }
   return { phase: 'paused', message: messageOf(error) }
-}
-
-/**
- * One item: its files exported and hashed, then checked, created, sent in parts and completed. An
- * item the server already has, or that was deleted there, is only marked.
- */
-async function backUp(server: ServerClient, token: string, id: string): Promise<void> {
-  const db = database()
-  const exported = await ImageryMedia!.exportAsset(id)
-  try {
-    const original = exported.files[0]!
-    db.runSync('UPDATE local_asset SET checksum = ? WHERE id = ?', original.checksum, id)
-    const [checked] = (await server.check([original.checksum])).results
-    if (checked?.status === 'trashed' || checked?.status === 'tombstoned') {
-      db.runSync("UPDATE local_asset SET state = 'skipped', error = NULL WHERE id = ?", id)
-      return
-    }
-    if (checked?.status !== 'present') {
-      const created = await server.create({
-        files: exported.files.map(({ role, name, size, checksum }) => ({ role, name, size, checksum })),
-        takenAt: exported.takenAt,
-        deviceName: Constants.deviceName ?? undefined,
-      })
-      if (created.status === 'present') {
-        saveRemote(created.asset)
-      } else {
-        for (const { index, parts } of created.files) {
-          const file = exported.files[index]!
-          for (let part = 0; part < parts; part++) {
-            const offset = part * created.partSize
-            const length = Math.min(created.partSize, file.size - offset)
-            let answer: number
-            try {
-              answer = await ImageryMedia!.uploadPart(server.partUrl(created.uploadId, index, part), token, file.path, offset, length)
-            } catch (error) {
-              throw new ServerError(`Couldn't reach the server. ${messageOf(error)}`, 0)
-            }
-            if (answer === 401) throw new ServerError('Signed out.', 401)
-            if (answer < 200 || answer >= 300) throw new ServerError(`The server refused part of ${file.name} (${answer}).`, answer)
-          }
-        }
-        saveRemote(await server.complete(created.uploadId))
-      }
-    }
-    db.runSync("UPDATE local_asset SET state = 'done', error = NULL WHERE id = ?", id)
-  } finally {
-    for (const file of exported.files) ImageryMedia!.remove(file.path)
-  }
 }
 
 /** The library as PhotoKit has it now: new items join the queue, and deleted ones leave it. */

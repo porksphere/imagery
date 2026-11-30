@@ -1,6 +1,13 @@
 {
-  "platforms": ["apple"],
+  "platforms": [
+    "apple"
+  ],
   "apple": {
-    "modules": ["ImageryMediaModule"]
+    "modules": [
+      "ImageryMediaModule"
+    ],
+    "appDelegateSubscribers": [
+      "ImageryAppDelegate"
+    ]
   }
 }
