@@ -22,8 +22,10 @@ themselves, and sells a few extras to people who do.
   the viewer and backup are native code in any design, so the only real choice is the shell around
   them. Here the native shell wins (see [Why not Expo this time](#why-not-expo-this-time)).
 - **One shared data core in Kotlin Multiplatform (KMP)**: the local database, the sync client, the
-  upload planner and the API client. It is written once and used by both apps. Android needs Kotlin
-  anyway.
+  upload planner, the API client, and a presenter for each screen. It is written once and used by
+  both apps, which only render its state. Android needs Kotlin anyway. Shared tokens, strings and
+  icons and a spec per screen keep all three clients in step
+  (see [Keeping three clients in step](#keeping-three-clients-in-step)).
 - **TypeScript for the server and the web app.** One API contract is the source of truth, and the
   web client and the Kotlin client are generated from it.
 - **The phone is local-first.** A SQLite database on the device holds the timeline: the device's
@@ -291,6 +293,7 @@ pushes the local albums up. Nothing is migrated, because nothing changes shape.
 │  SQLDelight schema + migrations             │
 │  timeline queries · sync client · outbox    │
 │  upload planner · API client (Ktor)         │
+│  screen presenters: state, rules, wording   │
 └─────────────────────────────────────────────┘
 ```
 
@@ -626,11 +629,112 @@ flowchart TB
 
 ---
 
+## Keeping three clients in step
+
+Going native on each platform means writing the **views** three times, not the app. The goal is the
+same product everywhere, not the same pixels. Apple Photos and Google Photos look different on
+purpose, and each Imagery app should look like its platform.
+
+| Must match everywhere | Should differ by platform |
+|---|---|
+| Features, and what each one does | Controls, bars, sheets, menus |
+| Names and wording ("Free up space", "Locked Folder") | Navigation idioms (edge swipe, predictive back, sidebar) |
+| Where things live (the tabs, what is in Collections) | Typeface and type scale |
+| Rules: what delete does, what "backed up" means, how days are grouped and titled | Motion (UIKit's zoom transition, Compose's shared element) |
+| Brand: accent colour, app icon, illustrations, empty-state copy | Glyphs (SF Symbols, Material Symbols, lucide), mapped one to one |
+| Grid densities, thumbnail sizes, the order of things | |
+
+Five mechanisms keep the left column true. Each one is small.
+
+### 1. The UI decides nothing
+
+This is comical's widget rule ("The widget decides nothing") applied to whole apps. Every rule,
+every bit of state and every word a user reads lives in the core, as a **presenter** per screen.
+A presenter takes events and returns one state object: the sections and their titles already
+formatted, the backup status line already worded, the actions the selection bar offers. UIKit and
+SwiftUI on iOS and Compose on Android render that state and send events back. The ViewModel is
+shared through KMP (androidx's ViewModel is multiplatform), and SKIE turns its flows and sealed
+classes into Swift async sequences and enums.
+
+Two renderers of one state object can't disagree about behaviour, only about looks, and looks are
+the column that should differ.
+
+### 2. One source for tokens, strings, icons and test ids
+
+All four live in `design/`, and CI regenerates their outputs and fails if the committed copies are
+stale.
+
+- **`tokens.json`** (W3C design-tokens format): brand colours with light and dark values, semantic
+  roles, the spacing scale, radii, grid densities, thumbnail sizes. Style Dictionary generates a
+  Swift asset catalog and constants, a Compose theme, and CSS variables. The platforms' type scales
+  are not tokens.
+- **`strings/<locale>.json`**: every user-facing string by key, plurals included. It generates
+  `Localizable.xcstrings`, `strings.xml` and the web's message catalogue, so the wording is written
+  once and translated once. A key used on one platform shows up in the parity report as missing on
+  the others.
+- **`icons.yaml`**: one concept, three glyphs
+  (`favorite: {sf: heart, material: favorite, lucide: heart}`), the way comical's
+  `material-symbols.ts` pairs SF and Material symbols. Each platform gets a generated enum, so a
+  screen names a concept, never a glyph.
+- **`test-ids.yaml`**: accessibility identifiers, generated for all three. One Maestro flow then
+  runs on iOS and Android, and the web flow uses the same names.
+
+### 3. A spec per screen, and a parity list
+
+- **`spec/screens/<screen>.md`**: the screen's purpose, its states (loading, empty, error,
+  offline, selecting), its actions, its string keys, and a short "differs by platform" list. It is
+  the contract the renderers draw to, as comical's `docs/WIDGETS.md` is for its two widget
+  implementations. A change to a screen changes its spec in the same PR.
+- **`spec/parity.yaml`**: every feature and screen, with a status per platform: `done`, `planned`,
+  or `never` with a reason. CI fails when a feature has a spec but a platform has no line for it.
+  Every gap is written down in one place, which is comical's `platform-contracts.ts` idea at the
+  scale of the product. A gap is allowed. An unrecorded one is not.
+
+### 4. Shared test vectors, and the server doing more
+
+The web is TypeScript and can't use the KMP core. What it would duplicate is small: date-section
+titles, relative dates, sizes and counts, grouping. That small part is exactly where drift shows.
+`spec/vectors/*.json` holds input and expected output ("taken 2026-11-29T23:30+09:00, viewed on
+2026-11-30 → `Yesterday`"), and both the Kotlin tests and the TypeScript tests run them. If drift
+persists anyway, the core's pure formatting module can later be compiled to JavaScript.
+
+Anything not tied to a device is computed on the server, so all three clients only render it:
+search ranking, memories, people, the content of share pages.
+
+### 5. See the three side by side
+
+- Snapshot tests on each platform (swift-snapshot-testing, Roborazzi, Playwright) render every
+  screen state from one fixture library: a seeded demo server with a known set of photos, like
+  comical's demo mode.
+- CI collects them into one page per PR, each state in three columns, so drift that can be seen
+  gets caught in review.
+- The shared Maestro flows run on iOS and Android every night.
+
+### How the work goes
+
+- **A feature lands on every platform in one PR**, or one series merged together, or it gets a
+  `planned` line in `parity.yaml`.
+- **Build it first where it is hardest**, usually iOS for the bars and transitions, then port it.
+  With the presenter, strings and spec done, the port is a renderer, which is the mechanical part
+  and the part an agent is good at.
+- **The web is not a third copy of the phone app.** It is a desktop surface: bulk management,
+  uploads from a computer, server admin, sharing. It shares the product's names, rules and brand,
+  but its screens are its own, and backup and on-device features have no web version. So "three
+  times" is really two renderers of one phone app, plus a web app with a different scope.
+
+Considered and rejected: Compose Multiplatform on iOS. It would make the Android and iOS UI one
+codebase, but on iOS it draws its own controls instead of the system's, which is the same reason
+Flutter is out.
+
+---
+
 ## Repo layout
 
 ```
 imagery/
 ├── contracts/        zod schemas → OpenAPI, TS client, Kotlin models
+├── design/           tokens, strings, icon map, test ids → generated per platform
+├── spec/             a spec per screen, parity.yaml, shared test vectors
 ├── server/           TypeScript: API, sync feed, workers; serves web/
 ├── web/              React + Vite
 ├── ml/               Python + ONNX Runtime, stateless inference service
