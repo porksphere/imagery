@@ -1,7 +1,7 @@
 # Imagery architecture (proposal)
 
 Status: proposal, 2026-11-30. Nothing here is built yet. Sections marked **Decide** need an answer
-before the code they shape is written.
+before the code they shape is written; all of them are collected in [Open decisions](#open-decisions).
 
 Imagery is a self-hosted photo library: what Google Photos and Apple Photos do, run on a server you
 own, with the clutter left out. It has three parts:
@@ -383,7 +383,7 @@ some bill by the day, and none can reach a phone on your desk over USB.
 - **Extensions:** a share extension ("Save to Imagery"), WidgetKit widgets (memories, a featured
   photo) and App Intents, in Swift through `@bacons/apple-targets`, as comical's widgets are.
 
-### Android (target API 29+, designed for 36 and Material 3 Expressive)
+### Android (target API 30+, designed for 36 and Material 3 Expressive)
 
 - **Shell:** expo-router's native tabs (Material bottom navigation), edge to edge, with predictive
   back. A rail on wide screens may need a custom bar, as comical has.
@@ -813,19 +813,64 @@ both apps build in CI, even while one leads.
 
 ---
 
-## Open questions
+## Open decisions
 
-1. **A Mac, later?** It would make the media kit's Swift loop cheap. Nothing else in this design
-   depends on it.
-2. **End-to-end encryption:** server-side processing with a Locked Folder (recommended), or full
-   end-to-end encryption like Ente?
-3. **Licence:** AGPL-3.0 with a CLA (recommended for a hosting business), or permissive?
-4. **Which app leads** in phase 2? Android, where the media kit's loop is fast and background backup
-   is less constrained, or iOS, given comical's SideStore audience? The TypeScript side lands on
-   both at once either way.
-5. **The first hosted product:** managed instances, or Connect and offsite backup for self-hosters?
-   The second needs much less infrastructure and doesn't compete with the free product.
-6. **Models:** SigLIP 2, or MobileCLIP2 once its licence is checked; and which face models.
+Grouped by what each one blocks. Each has a recommendation.
+
+### Before the first commit
+
+1. **End-to-end encryption.** Server-side processing with a Locked Folder (recommended), or full
+   end-to-end encryption like Ente? This shapes the server's whole design.
+2. **Licence, and whether the repo is public.** AGPL-3.0 with a CLA (recommended for a hosting
+   business), or permissive? A public repo also gets free macOS runner minutes, and without a Mac
+   every iOS build runs on one.
+3. **Name, bundle id and domain.** "Imagery" is a common word, so check store listings and
+   trademarks before it goes into `com.porksphere.imagery`. A bundle id can't change once the app
+   ships, and the domain goes into every Connect hostname.
+4. **Distribution.** App Store and Play (recommended), or sideloading only, as comical does? A free
+   Apple ID can't get the push entitlement, so sideloaded installs get no shared-album or "backup
+   paused" notifications. Each extension also uses one of a free account's few app ids. A paid
+   subscription business won't reach many people through sideloading. Recommended: a paid Apple
+   developer account from the start, TestFlight for testing, and SideStore as an extra channel.
+
+### Before backup (phase 2)
+
+5. **Delete semantics.** Recommended: Google Photos' rule. Delete means everywhere (device, server
+   and every other device), to a 30-day trash, with undo. Free up space is the separate "this
+   device only" action. A delete made on another device asks before removing the local copy,
+   because iOS always shows its own prompt.
+6. **Living beside the system Photos app.** Imagery keeps its own albums (recommended, as Google
+   Photos does on iOS), or mirrors the iPhone's albums into PhotoKit? Also, what backs up by
+   default: everything (recommended on iOS), or only the camera folder (Google Photos' Android
+   default)?
+7. **Which app leads.** Android, where the media kit's loop is fast and background backup is less
+   constrained, or iOS, for comical's SideStore audience? The TypeScript side lands on both at once
+   either way.
+8. **Minimum versions.** Recommended: iOS 18 (the zoom transition) and Android 11, API 30
+   (MediaStore generations and trash requests; Android 10 would need fallbacks for both).
+
+### Later
+
+9. **Models (phase 4).** SigLIP 2, or MobileCLIP2 once its licence is checked; and which face
+   models. The phone and the server must use the same image model, so this is chosen once.
+10. **The first hosted product (phase 6).** Managed instances, or Connect and offsite backup for
+    self-hosters? The second needs much less infrastructure and doesn't compete with the free
+    product. Pricing (storage tiers, or a price per instance) shapes how usage is metered.
+11. **A Mac.** It would make the media kit's Swift loop cheap. Nothing else in this design depends
+    on it.
+
+### Defaults taken unless you say otherwise
+
+- One server and one account per app install.
+- Originals only. No "storage saver" recompression.
+- Crash reports opt-in, no analytics. A self-hosted server makes no outbound calls unless its admin
+  turns them on.
+- Maps: MapKit on iOS. MapLibre with OpenFreeMap tiles on Android and the web, with the tile source
+  configurable.
+- No federation in v1. Share links cover people on other servers.
+- Self-hosted servers have local accounts and OIDC. Hosted instances sign in through the control
+  plane, which acts as their OIDC provider.
+- Stable Expo and React Native releases. A beta only where comical has already proven it.
 
 ---
 
