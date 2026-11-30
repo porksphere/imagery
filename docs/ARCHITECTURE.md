@@ -18,16 +18,16 @@ themselves, and sells a few extras to people who do.
 
 ## The short version
 
-- **Native UI on each platform.** UIKit and SwiftUI on iOS, Jetpack Compose on Android. The grid,
-  the viewer and backup are native code in any design, so the only real choice is the shell around
-  them. Here the native shell wins (see [Why not Expo this time](#why-not-expo-this-time)).
-- **One shared data core in Kotlin Multiplatform (KMP)**: the local database, the sync client, the
-  upload planner, the API client, and a presenter for each screen. It is written once and used by
-  both apps, which only render its state. Android needs Kotlin anyway. Shared tokens, strings and
-  icons and a spec per screen keep all three clients in step
-  (see [Keeping three clients in step](#keeping-three-clients-in-step)).
-- **TypeScript for the server and the web app.** One API contract is the source of truth, and the
-  web client and the Kotlin client are generated from it.
+- **An Expo app built from native components.** The screens are TypeScript, composed from real
+  SwiftUI and Compose components (`@expo/ui`) inside the system's tabs and stacks, and they
+  hot-reload on the phone with no Mac. The grid, the viewer and backup are a small native media kit
+  in Swift and Kotlin (see [Why Expo and TypeScript: there is no Mac](#why-expo-and-typescript-there-is-no-mac)).
+- **One TypeScript core shared by the phone, the web app and the server:** the contract types, the
+  local database, the sync client, the upload planner, and a presenter for each screen. The clients
+  only render its state, and shared tokens, strings and icons plus a spec per screen keep them in
+  step (see [Keeping three clients in step](#keeping-three-clients-in-step)).
+- **The server and the web app are TypeScript too.** One API contract, in zod, is the source of
+  truth for all of them.
 - **The phone is local-first.** A SQLite database on the device holds the timeline: the device's
   own photos and the server's photos, merged on content hash. Every screen reads that database, so
   the app works the same with or without a server.
@@ -50,9 +50,9 @@ themselves, and sells a few extras to people who do.
 ```mermaid
 flowchart LR
   subgraph Phone["iOS / Android app"]
-    UI["Native UI<br/>UIKit + SwiftUI / Compose"]
-    Core["Shared core (KMP)<br/>local DB · sync · upload planner"]
-    Media["Platform media layer<br/>PhotoKit / MediaStore<br/>background transfers · on-device ML"]
+    UI["Screens (TypeScript)<br/>@expo/ui SwiftUI / Compose"]
+    Core["Shared core (TypeScript)<br/>local DB · sync · presenters"]
+    Media["Media kit (Swift / Kotlin)<br/>grid · viewer · PhotoKit / MediaStore<br/>background transfers · on-device ML"]
     UI --> Core
     Core <--> Media
   end
@@ -281,80 +281,121 @@ pushes the local albums up. Nothing is migrated, because nothing changes shape.
 
 ```
 ┌─────────────────────────────────────────────┐
-│  Native UI                                  │  per platform
-│  grid · viewer · editor · screens · bars    │
+│  Screens (TypeScript, hot-reloaded)         │  per platform where the components differ
+│  expo-router native tabs and stacks         │
+│  @expo/ui: SwiftUI on iOS, Compose on       │
+│  Android, composed from TypeScript          │
 ├─────────────────────────────────────────────┤
-│  Platform media layer                       │  per platform
-│  PhotoKit / MediaStore · hashing · export   │
-│  background transfers · thumbnail loading   │
+│  Shared core (TypeScript)                   │  once, shared with the web and the server
+│  SQLite schema + migrations · sync client   │
+│  outbox · upload planner · API client       │
+│  presenters: state, rules, wording          │
+├─────────────────────────────────────────────┤
+│  Media kit (local Expo modules)             │  Swift + Kotlin, small, rarely rebuilt
+│  timeline grid + viewer · library access    │
+│  hashing · export · background runner      │
 │  on-device ML (Core ML / LiteRT)            │
-├─────────────────────────────────────────────┤
-│  Shared core (Kotlin Multiplatform)         │  once
-│  SQLDelight schema + migrations             │
-│  timeline queries · sync client · outbox    │
-│  upload planner · API client (Ktor)         │
-│  screen presenters: state, rules, wording   │
 └─────────────────────────────────────────────┘
 ```
 
-The core decides **what** happens: which assets to hash, which to upload, what the timeline is.
-The platform layer does what only the OS can do: read the photo library, run transfers in the
-background, decode images, run models. On iOS the core is an XCFramework, and the UIKit grid reads
-timeline buckets through its generated queries. If KMP on iOS gets in the way, the core is small
-enough (a few thousand lines) to write twice against the [conformance suite](#contracts-and-the-conformance-suite).
+### Why Expo and TypeScript: there is no Mac
 
-The pattern is proven. Element X (Matrix) puts one shared sync core under a SwiftUI app and a
-Compose app.
+The first draft of this proposal chose native shells over a Kotlin Multiplatform core. Both depend on
+Xcode. Without a Mac there is no simulator, no SwiftUI preview and no local iOS build. Every change
+to Swift is a CI build on a macOS runner followed by a SideStore install, and a native iOS app
+would make every UI tweak that round trip.
 
-### Why not Expo this time
+Expo's dev client turns that around, as comical already does (`dev-device.ts`,
+`build-ios-devclient.yml`). CI builds the native shell once, SideStore installs it, and everything
+written in TypeScript hot-reloads on the phone from Windows. `@expo/ui` brings real SwiftUI and
+Compose components into that loop. The components are compiled into the shell, but the screens
+built from them are TypeScript, so a native look no longer costs a rebuild per change.
 
-Comical chose React Native because its core is TypeScript bridges that have to run in a JS engine
-(`docs/ARCHITECTURE.md` there: "the single biggest reason RN wins"). Imagery's core is the opposite
-kind of thing: PhotoKit, MediaStore, background transfer, and a grid of 100k thumbnails. Those are
-native APIs. The same argument gives the opposite answer.
+With an Expo shell, the core is TypeScript too. KMP only made sense under native shells: a Kotlin
+core needs no JavaScript engine, and Android needs Kotlin anyway. Under Expo the engine is already
+running, and a TypeScript core is shared with the web app and the server. Presenters, wording and
+formatting are then one implementation used by every client, not three kept in step.
 
-What stays native in an Expo version anyway: the timeline grid (pinch between densities over a
-whole library is not a JS-virtualized list), the viewer, the editor, the backup engine (it must run
-with no JS booted), the share extension and widgets. What Expo would add is a seam between those
-native surfaces and React Native navigation. Comical's `docs/NATIVE-HACKS.md` lists 27 items it
-took to make React Native's iOS bars behave like the system's. A photos app crosses that seam more
-than a comic reader does: grid to viewer zoom, selection toolbars, bars that hide with the viewer's
-chrome.
+What carries over from the native plan is the media kit. The grid, the viewer, library access and
+the headless backup runner are Swift and Kotlin in either design.
 
-**If you'd rather stay in Expo,** the rest of this document holds. The core and the media kit
-become local Expo modules, the screens are React Native with `@expo/ui` (stable since SDK 56), and
-the web app could share TypeScript with the phone. The cost is the seam, and a third language at
-it.
+### The media kit: native, small, rarely rebuilt
+
+Every change to it is a CI round trip on iOS, so it is designed to change rarely.
+
+- **Native only where nothing else works:** the grid (pinch between densities across 100k items is
+  not a JS-virtualized list), the viewer, library access, hashing and export, the background
+  runner, on-device inference, the share extension and the widgets.
+- **Configured from TypeScript.** Column counts, spacing, radii, badge styles and colours arrive as
+  props, and section titles arrive through the database, so restyling the grid is a hot reload, not
+  a build.
+- **It reads a narrow, versioned slice of the database.** TypeScript owns the schema and the
+  migrations. The grid reads a SQL view (`timeline_v1`) and a bucket table whose section titles
+  TypeScript has already worded. A migration can change anything behind the view, but the view
+  itself changes only by getting a new version, so native code compiled last week keeps working
+  against today's database.
+- **The grid presents the viewer itself, natively, over everything.** Grid to viewer and back is
+  the interaction that defines a photos app, and it never crosses into React Native navigation. On
+  iOS the viewer is presented full screen with the zoom transition from its cell. On Android it is a
+  full-screen overlay with a shared-element transition. Its actions (share, delete, add to album,
+  info) are callbacks into TypeScript. This keeps the bars-and-navigation seam behind comical's
+  `docs/NATIVE-HACKS.md` away from the place it would hurt most.
+- **Android first.** Android Studio runs on Windows and Linux, with an emulator, a phone over USB
+  and Compose previews. Shape a module there, where the loop is fast, then port it to Swift, where
+  the loop is slow.
+- **The background runner is native and dumb.** It is woken with no JavaScript running, by a
+  `URLSession` event, a WorkManager job or a `BGProcessingTask`, and it does one thing: hash what
+  the scan found, ask the server what is missing, queue the parts, and record the results in
+  SQLite. Everything clever is TypeScript and runs while the app is open: the merged timeline, the
+  retries a user can see, the status wording. Immich's history says background work in a
+  non-native runtime is the fragile part, and this keeps it out.
+
+### Iterating without a Mac
+
+| Change | Loop |
+|---|---|
+| Screens, presenters, sync, styling: anything TypeScript | Hot reload on the phone from Windows (`bun run dev:device`, as in comical) |
+| The server | A watch-mode server locally, with Postgres in Docker. The phone reaches it on the LAN address, the same preset comical makes for `EXPO_PUBLIC_COMICAL_SERVER` |
+| The web app | The Vite dev server |
+| Kotlin in the media kit | Android Studio locally |
+| Swift in the media kit | Push. The dev-client workflow builds on a macOS runner (or EAS Build), and SideStore installs it |
+
+The Swift loop is the slow one, and the media kit's rules exist to make it rare. macOS runner
+minutes are free on a public repository and billed at a premium on a private one. If the Swift work
+grows anyway, a used Apple-silicon Mac mini is the cheapest real fix. Rented cloud Macs work, but
+some bill by the day, and none can reach a phone on your desk over USB.
 
 ### iOS (target iOS 18+, designed for 26/27 and Liquid Glass)
 
-- **Tabs:** Library, Collections, Search (the system search tab), as Photos has had again since
-  iOS 26. `UITabBarController` or `TabView(.sidebarAdaptable)`, so iPad gets the sidebar for free.
-- **Timeline grid:** a `UICollectionView` with a custom layout. Pinch moves between column counts
-  with an interactive layout transition, then to Months and Years. Date scrubber, drag-to-select,
-  and context menus with previews. Device thumbnails come from `PHCachingImageManager`. Remote
-  thumbnails come from an image pipeline with a disk cache (Nuke), and thumbhash paints first.
-  SwiftUI's `LazyVGrid` can't do the pinch transitions or control prefetching at this size.
-- **Viewer:** a paging collection with one zooming scroll view per page, `AVPlayer` for video, and
-  `PHLivePhotoView`. The iOS 18 zoom transition (`preferredTransition = .zoom`) runs grid to viewer
-  and back, with the system's interactive swipe-down dismiss. There is a filmstrip, and an info
-  sheet with a map and EXIF.
-- **Screens** such as albums, sharing, people and settings are SwiftUI, hosted in the UIKit
-  navigation.
+- **Tabs:** Library, Collections and Search (the system search tab), as Photos has had again since
+  iOS 26, through expo-router's native tabs over the real `UITabBarController`.
+- **Timeline grid (media kit):** a `UICollectionView` with a custom layout. Pinch moves between
+  column counts with an interactive layout transition, then to Months and Years. Date scrubber,
+  drag-to-select, and context menus with previews. Device thumbnails come from
+  `PHCachingImageManager`. Remote thumbnails come from an image pipeline with a disk cache (Nuke),
+  and thumbhash paints first.
+- **Viewer (media kit):** a paging collection with one zooming scroll view per page, `AVPlayer` for
+  video, and `PHLivePhotoView`. The zoom transition (`preferredTransition = .zoom`, iOS 18) runs
+  from the cell and back, with the system's interactive swipe-down dismiss. There is a filmstrip,
+  and an info sheet with a map and EXIF.
+- **Screens** such as albums, sharing, people and settings are `@expo/ui` SwiftUI (`List`, `Form`,
+  pickers, menus), composed in TypeScript.
 - **Extensions:** a share extension ("Save to Imagery"), WidgetKit widgets (memories, a featured
-  photo), and App Intents.
+  photo) and App Intents, in Swift through `@bacons/apple-targets`, as comical's widgets are.
 
 ### Android (target API 29+, designed for 36 and Material 3 Expressive)
 
-- **Shell:** Compose with `NavigationSuiteScaffold`, a bottom bar on phones and a rail on foldables
-  and tablets. Edge to edge, with predictive back.
-- **Timeline grid:** `LazyVerticalGrid` with pinch between densities (`animateItem` placement), a
-  fast-scroll date scrubber, and drag-to-select. Thumbnails come from Coil 3:
-  `ContentResolver.loadThumbnail` for device items, and HTTP with a disk cache for remote ones.
-- **Viewer:** `HorizontalPager` with a zoomable, subsampling image view for huge photos (for
-  example, saket's telephoto), Media3 ExoPlayer, and Motion Photo playback. A shared-element
-  transition (`SharedTransitionLayout`) runs grid to viewer.
-- **Glance widgets**, and a share target.
+- **Shell:** expo-router's native tabs (Material bottom navigation), edge to edge, with predictive
+  back. A rail on wide screens may need a custom bar, as comical has.
+- **Timeline grid (media kit):** Compose `LazyVerticalGrid` with pinch between densities
+  (`animateItem` placement), a fast-scroll date scrubber, and drag-to-select. Thumbnails come from
+  Coil 3: `ContentResolver.loadThumbnail` for device items, and HTTP with a disk cache for remote
+  ones.
+- **Viewer (media kit):** `HorizontalPager` with a zoomable, subsampling image view for huge photos
+  (for example, saket's telephoto), Media3 ExoPlayer, and Motion Photo playback, entered with a
+  shared-element transition.
+- **Screens** are `@expo/ui` Jetpack Compose, composed in TypeScript. Glance widgets and a share
+  target are Kotlin.
 
 ### Background backup on iOS
 
@@ -405,8 +446,10 @@ resource. The server pairs and extracts them. Previews are SDR at first; HDR pre
 
 ## Web app
 
-- **React + Vite + TanStack Router and Query**, built as static files and served by the server
-  itself. Same origin, so no CORS, and no separate container and server-URL injection the way
+- **React + Vite + TanStack Router and Query**, importing the core's presenters, formatting,
+  strings and API client, so it says and does what the phone does. The local database and the sync
+  client stay on the phone, since the web is online-only. It is built as static files and served by
+  the server itself. Same origin, so no CORS, and no separate container and server-URL injection the way
   comical needs.
 - **The timeline is a justified layout over month buckets.** `GET /timeline/buckets` returns each
   month's count and aspect ratios. The scroll height is exact before any photo loads, and the
@@ -618,9 +661,9 @@ flowchart TB
 
 ## Contracts and the conformance suite
 
-- **`contracts/`** holds the API and the sync event types as zod schemas. It generates OpenAPI 3.1,
-  a TypeScript client for the web, and Kotlin models for the core (openapi-generator, kotlinx
-  serialization, multiplatform).
+- **`packages/contracts`** holds the API and the sync event types as zod schemas. The server, the
+  core and the web app import them directly. They also generate OpenAPI 3.1, for other people's
+  clients and scripts.
 - **The conformance suite** is a set of scripted scenarios run against a real server in Docker:
   the same hash uploaded twice; a delete made while offline; joining a shared album mid-sync; a
   cursor past the compaction window; a Live Photo arriving in parts; a long transaction holding the
@@ -631,9 +674,11 @@ flowchart TB
 
 ## Keeping three clients in step
 
-Going native on each platform means writing the **views** three times, not the app. The goal is the
-same product everywhere, not the same pixels. Apple Photos and Google Photos look different on
-purpose, and each Imagery app should look like its platform.
+With a TypeScript core, behaviour and wording are one implementation, used by the phone and the
+web app alike. What gets written more than once is the view: `@expo/ui` SwiftUI on iOS, `@expo/ui`
+Compose on Android, the DOM on the web, and the media kit in Swift and Kotlin. The goal is the same
+product everywhere, not the same pixels. Apple Photos and Google Photos look different on purpose,
+and each Imagery app should look like its platform.
 
 | Must match everywhere | Should differ by platform |
 |---|---|
@@ -644,87 +689,83 @@ purpose, and each Imagery app should look like its platform.
 | Brand: accent colour, app icon, illustrations, empty-state copy | Glyphs (SF Symbols, Material Symbols, lucide), mapped one to one |
 | Grid densities, thumbnail sizes, the order of things | |
 
-Five mechanisms keep the left column true. Each one is small.
-
 ### 1. The UI decides nothing
 
 This is comical's widget rule ("The widget decides nothing") applied to whole apps. Every rule,
-every bit of state and every word a user reads lives in the core, as a **presenter** per screen.
-A presenter takes events and returns one state object: the sections and their titles already
-formatted, the backup status line already worded, the actions the selection bar offers. UIKit and
-SwiftUI on iOS and Compose on Android render that state and send events back. The ViewModel is
-shared through KMP (androidx's ViewModel is multiplatform), and SKIE turns its flows and sealed
-classes into Swift async sequences and enums.
+every bit of state and every word a user reads lives in `packages/core`, as a **presenter** per
+screen: plain TypeScript, events in, one state object out. The sections and their titles arrive
+already formatted, the backup status line already worded, and the selection bar's actions already
+chosen. The phone and the web reach a presenter through the same hook. The media kit follows the
+same rule: it reads section titles and badges from the database or from props, already worded, and
+formats nothing itself.
 
-Two renderers of one state object can't disagree about behaviour, only about looks, and looks are
-the column that should differ.
+### 2. One model, one renderer per platform
 
-### 2. One source for tokens, strings, icons and test ids
+This is the pattern comical's settings already use. `settings-form.ts` holds a screen's fields and
+is the only place a row is added. `settings-list.tsx` and `settings-list.ios.tsx` draw them, and
+each renderer's switch over the field kinds must be complete or the typecheck fails. Imagery uses
+it for every screen whose components differ by platform: `album-screen.ts` is the model, with
+`album-screen.ios.tsx`, `.android.tsx` and `.web.tsx` as renderers. A new field or action reaches
+every platform at once, or the typecheck stops it. Comical's `platform-contracts.ts`, which checks
+each platform file against its base, comes along from the first commit.
+
+### 3. One source for tokens, strings, icons and test ids
 
 All four live in `design/`, and CI regenerates their outputs and fails if the committed copies are
 stale.
 
 - **`tokens.json`** (W3C design-tokens format): brand colours with light and dark values, semantic
-  roles, the spacing scale, radii, grid densities, thumbnail sizes. Style Dictionary generates a
-  Swift asset catalog and constants, a Compose theme, and CSS variables. The platforms' type scales
-  are not tokens.
-- **`strings/<locale>.json`**: every user-facing string by key, plurals included. It generates
-  `Localizable.xcstrings`, `strings.xml` and the web's message catalogue, so the wording is written
-  once and translated once. A key used on one platform shows up in the parity report as missing on
-  the others.
+  roles, the spacing scale, radii, grid densities, thumbnail sizes. It generates a TypeScript theme
+  for the screens, CSS variables for the web, and Swift and Kotlin constants for the media kit and
+  the extensions. The platforms' type scales are not tokens.
+- **`strings/<locale>.json`**: every user-facing string by key, plurals included, written and
+  translated once. Screens on the phone and the web read the TypeScript catalogue. Native catalogues
+  (`.xcstrings`, `strings.xml`) are generated only for what native code shows on its own: widgets,
+  the share extension, the background runner's notifications.
 - **`icons.yaml`**: one concept, three glyphs
   (`favorite: {sf: heart, material: favorite, lucide: heart}`), the way comical's
-  `material-symbols.ts` pairs SF and Material symbols. Each platform gets a generated enum, so a
-  screen names a concept, never a glyph.
-- **`test-ids.yaml`**: accessibility identifiers, generated for all three. One Maestro flow then
-  runs on iOS and Android, and the web flow uses the same names.
+  `material-symbols.ts` pairs SF and Material symbols. A screen names a concept, never a glyph.
+- **`test-ids.yaml`**: accessibility identifiers shared by every platform, so one Maestro flow runs
+  on iOS and Android and the web flow uses the same names.
 
-### 3. A spec per screen, and a parity list
+### 4. A spec per screen, and a parity list
 
 - **`spec/screens/<screen>.md`**: the screen's purpose, its states (loading, empty, error,
   offline, selecting), its actions, its string keys, and a short "differs by platform" list. It is
   the contract the renderers draw to, as comical's `docs/WIDGETS.md` is for its two widget
   implementations. A change to a screen changes its spec in the same PR.
 - **`spec/parity.yaml`**: every feature and screen, with a status per platform: `done`, `planned`,
-  or `never` with a reason. CI fails when a feature has a spec but a platform has no line for it.
-  Every gap is written down in one place, which is comical's `platform-contracts.ts` idea at the
-  scale of the product. A gap is allowed. An unrecorded one is not.
+  or `never` with a reason. CI fails when a feature has a spec but a platform has no line for it. A
+  gap is allowed. An unrecorded one is not. This matters most for the media kit, which really is
+  written twice, and for the screens only one surface has.
 
-### 4. Shared test vectors, and the server doing more
+### 5. See them side by side
 
-The web is TypeScript and can't use the KMP core. What it would duplicate is small: date-section
-titles, relative dates, sizes and counts, grouping. That small part is exactly where drift shows.
-`spec/vectors/*.json` holds input and expected output ("taken 2026-11-29T23:30+09:00, viewed on
-2026-11-30 → `Yesterday`"), and both the Kotlin tests and the TypeScript tests run them. If drift
-persists anyway, the core's pure formatting module can later be compiled to JavaScript.
-
-Anything not tied to a device is computed on the server, so all three clients only render it:
-search ranking, memories, people, the content of share pages.
-
-### 5. See the three side by side
-
-- Snapshot tests on each platform (swift-snapshot-testing, Roborazzi, Playwright) render every
-  screen state from one fixture library: a seeded demo server with a known set of photos, like
+- Maestro flows screenshot each screen state on the iOS simulator (on CI's macOS runner) and the
+  Android emulator, and Playwright does the same on the web, all from one seeded demo library, like
   comical's demo mode.
 - CI collects them into one page per PR, each state in three columns, so drift that can be seen
   gets caught in review.
-- The shared Maestro flows run on iOS and Android every night.
 
 ### How the work goes
 
 - **A feature lands on every platform in one PR**, or one series merged together, or it gets a
   `planned` line in `parity.yaml`.
-- **Build it first where it is hardest**, usually iOS for the bars and transitions, then port it.
-  With the presenter, strings and spec done, the port is a renderer, which is the mechanical part
-  and the part an agent is good at.
+- **Most features are TypeScript only:** a model, a presenter, and a renderer per platform. The
+  renderers are the mechanical part, and the part an agent is good at.
+- **Media kit changes go Android first**, locally, then to Swift through CI.
 - **The web is not a third copy of the phone app.** It is a desktop surface: bulk management,
-  uploads from a computer, server admin, sharing. It shares the product's names, rules and brand,
-  but its screens are its own, and backup and on-device features have no web version. So "three
-  times" is really two renderers of one phone app, plus a web app with a different scope.
+  uploads from a computer, server admin, sharing. It shares the core, so it uses the same names,
+  rules and wording, but its screens are its own, and backup and on-device features have no web
+  version.
 
-Considered and rejected: Compose Multiplatform on iOS. It would make the Android and iOS UI one
-codebase, but on iOS it draws its own controls instead of the system's, which is the same reason
-Flutter is out.
+Considered and set aside:
+
+- **Native shells over a Kotlin Multiplatform core**, this proposal's first draft. It fits the media
+  APIs best, but without a Mac every iOS UI change would be a CI build. Worth reopening only if a
+  Mac joins the setup and React Native's navigation seam turns out to hurt.
+- **Compose Multiplatform on iOS.** On iOS it draws its own controls instead of the system's, which
+  is the same reason Flutter is out.
 
 ---
 
@@ -732,23 +773,25 @@ Flutter is out.
 
 ```
 imagery/
-├── contracts/        zod schemas → OpenAPI, TS client, Kotlin models
+├── apps/
+│   ├── mobile/       Expo app: screens and renderers. modules/ is the media kit (Swift + Kotlin),
+│   │                 targets/ the share extension and the widgets
+│   ├── web/          React + Vite
+│   └── server/       TypeScript: API, sync feed, workers; serves the web app
+├── packages/
+│   ├── contracts/    zod schemas for the API and the sync events → OpenAPI
+│   └── core/         presenters, formatting, API client; and, for the phone only,
+│                     the SQLite schema and migrations, sync client, outbox, upload planner
 ├── design/           tokens, strings, icon map, test ids → generated per platform
-├── spec/             a spec per screen, parity.yaml, shared test vectors
-├── server/           TypeScript: API, sync feed, workers; serves web/
-├── web/              React + Vite
+├── spec/             a spec per screen, parity.yaml
 ├── ml/               Python + ONNX Runtime, stateless inference service
-├── mobile/           one Gradle build
-│   ├── core/         Kotlin Multiplatform: DB, sync, upload planner, API client
-│   └── android/      Compose app, Glance widgets
-├── ios/              Xcode project: app, share extension, widgets; links the core XCFramework
 ├── cloud/            later: control plane, relay, push gateway
 ├── deploy/           Dockerfiles, base image, compose, hosting manifests
 └── docs/
 ```
 
-Bun for the workspace's scripts and tests, as in comical. Node for the server process, since sharp
-and other native addons are most at home there.
+A Bun workspace, as in comical. Node runs the server process, since sharp and other native addons
+are most at home there.
 
 ---
 
@@ -759,8 +802,8 @@ both apps build in CI, even while one leads.
 
 1. **Foundations.** Contracts, data model, the server's upload, processing, buckets and feed, a
    read-only web timeline, and the conformance suite skeleton.
-2. **Backup.** The lead app: device timeline, viewer, background backup, merged remote timeline,
-   free up space. Then the second app on the same core.
+2. **Backup.** The media kit, Android first, then Swift. Device timeline, viewer, background
+   backup, merged remote timeline, free up space.
 3. **Library.** Albums, favorites, archive, trash, partner sharing, shared albums and links, web
    upload and management, the map, metadata search, the push gateway (shared albums need it).
 4. **Intelligence.** The ML service, CLIP search, people, OCR, memories, on-device indexing.
@@ -772,12 +815,14 @@ both apps build in CI, even while one leads.
 
 ## Open questions
 
-1. **Shell:** native (recommended) or Expo with native modules?
+1. **A Mac, later?** It would make the media kit's Swift loop cheap. Nothing else in this design
+   depends on it.
 2. **End-to-end encryption:** server-side processing with a Locked Folder (recommended), or full
    end-to-end encryption like Ente?
 3. **Licence:** AGPL-3.0 with a CLA (recommended for a hosting business), or permissive?
-4. **Which app leads** in phase 2? iOS, given comical's SideStore audience, or Android, where
-   background backup is less constrained?
+4. **Which app leads** in phase 2? Android, where the media kit's loop is fast and background backup
+   is less constrained, or iOS, given comical's SideStore audience? The TypeScript side lands on
+   both at once either way.
 5. **The first hosted product:** managed instances, or Connect and offsite backup for self-hosters?
    The second needs much less infrastructure and doesn't compete with the free product.
 6. **Models:** SigLIP 2, or MobileCLIP2 once its licence is checked; and which face models.
