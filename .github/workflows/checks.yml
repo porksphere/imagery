@@ -19,6 +19,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends ffmpeg libheif-examples libheif-plugin-x265 libheif-plugin-libde265
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
+      - name: OpenAPI is up to date with the contracts
+        run: bun run --filter @imagery/contracts openapi && git diff --exit-code packages/contracts/openapi.json
       - run: bun run test
       - run: bun run build
 

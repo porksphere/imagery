@@ -3,16 +3,19 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./openapi": "./src/openapi.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "true"
+    "test": "true",
+    "openapi": "node scripts/write-openapi.ts"
   },
   "dependencies": {
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "@types/node": "^22.20.7"
   }
 }

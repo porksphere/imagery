@@ -21,6 +21,7 @@ import {
 } from '@imagery/contracts'
 import { feed, loadAsset, timelineBucket, timelineBuckets } from './assets.ts'
 import { createSession, createUser, endSession, HttpError, login, sessionUser, userCount, visibleLibraries } from './auth.ts'
+import { openapi } from '@imagery/contracts/openapi'
 import { applyOps } from './ops.ts'
 import type { Server } from './server.ts'
 import { toAbs } from './library/paths.ts'
@@ -68,6 +69,9 @@ export function createApp(server: Server): Hono<Env> {
   }
 
   app.get(api.authStatus, (c) => c.json(AuthStatus.parse({ setupNeeded: userCount(db) === 0 })))
+
+  const document = openapi()
+  app.get('/api/openapi.json', (c) => c.json(document))
 
   app.post(api.setup, async (c) => {
     const body = Credentials.parse(await c.req.json())

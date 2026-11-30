@@ -213,10 +213,11 @@ first place. The sidecar is written either way.
     re-include, a trailing `/` for folders only, `**`, case-insensitive). A rule added later takes
     the photos it names out of the library without trashing them or touching their files, and
     removing the rule brings them back, with whatever their sidecars hold.
-- **Cloud placeholders are left alone.** OneDrive, iCloud for Windows and Dropbox leave files on
-  disk that only download when read, so hashing one downloads it. Imagery recognises placeholders by
-  their file attributes and skips them until they are local, and says so. Otherwise it would pull
-  down a whole OneDrive.
+- **Cloud placeholders are left alone** (with the desktop host, not yet built). OneDrive, iCloud
+  for Windows and Dropbox leave files on disk that only download when read, so hashing one
+  downloads it. Imagery recognises placeholders by their file attributes and skips them until they
+  are local, and says so. Otherwise it would pull down a whole OneDrive. Node can't read those
+  attributes, so this waits for the desktop host's native helper.
 
 ## What a change means
 

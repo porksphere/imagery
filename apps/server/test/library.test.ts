@@ -81,6 +81,15 @@ describe('uploads', () => {
     const res = await h.server.app.request(api.buckets)
     assert.equal(res.status, 401)
   })
+
+  it('describes its API as OpenAPI, to anyone', async () => {
+    const res = await h.server.app.request('/api/openapi.json')
+    assert.equal(res.status, 200)
+    const doc = (await res.json()) as { openapi: string; paths: Record<string, unknown> }
+    assert.equal(doc.openapi, '3.1.0')
+    assert.ok(doc.paths[api.ops])
+    assert.ok(doc.paths['/api/uploads/{id}/complete'])
+  })
 })
 
 describe('the folder is the library', () => {

@@ -602,15 +602,15 @@ the CLIP embedding. Results are ranked together, so "beach Lisbon 2023" works.
 
 ```yaml
 services:
-  imagery:            # API + workers + web app
+  imagery:            # API + workers + web app, on Node 24 and Debian trixie
     image: ghcr.io/porksphere/imagery:latest
+    ports: [4100:4100]
     volumes: [./library:/library, ./data:/data]   # data/ holds the database and the caches
-  imagery-ml:         # optional
-    image: ghcr.io/porksphere/imagery-ml:latest
 ```
 
-- That is two containers, one of them optional. Immich's default setup runs four, including
-  Postgres and Redis/Valkey.
+- That is one container (`docker-compose.yml` at the root). The ML service joins it as a second,
+  optional one when machine learning comes. Immich's default setup runs four, including Postgres
+  and Redis/Valkey.
 - **On a PC, use the desktop host** ([LIBRARY.md](LIBRARY.md) → Where the server runs): a tray app
   that runs the server natively against a folder. Docker Desktop on Windows and macOS gets no
   file-change events from a mounted host folder, so Docker is for NAS boxes and Linux servers.
@@ -868,11 +868,12 @@ both apps build in CI, even while one leads.
    watcher), the server's upload, processing, buckets and feed, a read-only web timeline, and the
    conformance suite skeleton.
 
-   Built: all of that, with scenario tests on real folders. Still to come in this phase: writing
-   sidecars (nothing can be changed from Imagery yet), `.imageryignore`, the shared `Shared/`
-   folder, recognising cloud placeholder files, compacting the change feed, generating OpenAPI from
-   the contracts, and a Docker image with a libvips that decodes HEIC (until then HEIC is decoded
-   by ffmpeg, which needs version 7.1 or later for iPhone photos).
+   Built, with scenario tests on real folders: all of that, plus favorites, archiving, ratings,
+   descriptions and corrected dates written to sidecars (and a test that rebuilds the database
+   from the folder alone), `Shared/`, `.imageryignore`, feed compaction, OpenAPI generated from the
+   contracts, HEIC through libheif, and a Docker image. Moved to the desktop host (phase 3):
+   recognising cloud placeholder files, which needs Windows file attributes Node can't read
+   without a native helper.
 2. **Backup, iOS first.** The media kit, the device timeline, the viewer, background backup, the
    merged remote timeline, and free up space. Then Android.
 3. **Library.** Albums, favorites, archive, trash, the map, metadata search, web upload and
