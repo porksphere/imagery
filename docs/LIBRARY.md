@@ -63,9 +63,8 @@ D:\Pictures\Imagery\                 the root: you choose it
   under. `Shared/` belongs to everyone. Someone with an existing collection can instead point an
   account at any folder (`D:\Photos` for Alice).
 - **Imagery places only files it receives:** phone uploads, web uploads, and photos others add
-  to a shared album. Those follow a template, by default
-  `{account}/{yyyy}/{yyyy}-{mm}/{original filename}`. Imagery never moves a file you put somewhere
-  yourself.
+  to a shared album. They follow a template (see [Where received files go](#where-received-files-go)).
+  Imagery never moves a file you put somewhere yourself.
 - **Original filenames are kept.** A clash gets a suffix: `IMG_1234 (2).HEIC`.
 - **Files that belong together sit together under one name:**
   - a Live Photo's HEIC and MOV;
@@ -79,6 +78,41 @@ D:\Pictures\Imagery\                 the root: you choose it
   reserved characters (`: * ? " < > |`), trailing dots and spaces, and reserved names (`CON`, `NUL`)
   removed. Paths stay under Windows' length limit. Names are compared case-insensitively and in one
   Unicode form, since macOS and Windows differ on both.
+
+## Where received files go
+
+- **One template per library,** which each account can override. There are presets, or you can
+  write your own from tokens (`{account}`, `{yyyy}`, `{mm}`, `{dd}`, `{device}`,
+  `{original filename}`):
+
+  | Preset | Example |
+  |---|---|
+  | By month (default) | `Alice/2026/2026-11/IMG_1234.HEIC` |
+  | By day | `Alice/2026/2026-11/2026-11-28/IMG_1234.HEIC` |
+  | By year | `Alice/2026/IMG_1234.HEIC` |
+  | One folder | `Alice/Uploads/IMG_1234.HEIC` |
+
+  Month is the default because day folders mostly hold a handful of files each, and that means a
+  lot of clicking in a file browser. Folders carry the whole date (`2026-11`, not `11`), so a folder
+  still makes sense on its own, in a search result or a zip, and folders sort in date order.
+- **Only facts fixed at arrival go into a path:** the account, the date taken, the device and the
+  original filename. Albums, places and people change later, so they never go into a path.
+- **The date is the local date where the photo was taken.** It is never the server's time zone and
+  never UTC.
+  - EXIF's `DateTimeOriginal` is the camera's own wall clock.
+  - With `OffsetTimeOriginal`, which iPhones and current Android cameras write, the zone is exact.
+    Without it, the wall-clock date is still the local date.
+  - A photo taken at 1am on 1 December in Tokyo is still 30 November in UTC. It belongs in December,
+    the same day the timeline shows it on.
+- **Videos are the hard case.** MP4 stores its creation time in UTC with no zone, while iPhone MOV
+  files carry theirs. For an MP4 the zone comes from its GPS position, else from its paired photo,
+  else from the phone's zone at upload.
+- **A file is placed once, when it arrives.**
+  - Fixing a date in Imagery writes the sidecar. It does not move the file.
+  - A Re-file action can move the files Imagery placed so they match corrected dates. It only runs
+    when asked, never on its own.
+- **It is a starting point, not a rule.** You can move anything anywhere afterwards, and Imagery
+  follows.
 
 ## Metadata: XMP sidecars
 
@@ -106,13 +140,43 @@ D:\Pictures\Imagery\                 the root: you choose it
 - **Reading order:** the sidecar, then the file's embedded metadata, then the filename, then the
   file's date. Filenames carry dates often enough to be worth reading: `IMG_20261128_…`,
   `PXL_20261128…`, `Screenshot 2026-11-28 at …`.
-- **Writing into the files themselves** is an opt-in setting per library, for people whose file
-  browser shows embedded tags and ignores sidecars (Windows Explorer shows embedded ratings and
-  tags). It is off by default, because it rewrites the user's file.
+- **Writing changes into the photos themselves** is an opt-in setting per library, off by default
+  (see [below](#writing-changes-into-the-photos-off-by-default)).
 - **Albums are not folders,** because a photo can be in many albums. Each album is a readable file,
   `.imagery/albums/Lisbon 2026.json`, listing its photos by path from the root. Imagery rewrites it
   when the album changes and when a photo in it moves. Folders appear in the app as their own
   section, and any folder can become an album.
+
+## Writing changes into the photos (off by default)
+
+Most photo formats have a metadata block inside the file. With this setting on, a change made in
+Imagery goes there as well as into the sidecar:
+
+| A change in Imagery | Where it goes inside the file | Who reads it there |
+|---|---|---|
+| A corrected date | EXIF `DateTimeOriginal` with `OffsetTimeOriginal` | Explorer's "Date taken", Finder, every photo app |
+| A location | EXIF GPS | File browsers, and the maps in other apps |
+| A description or title | XMP `dc:description` and `dc:title` | File browsers' details panes, other photo apps |
+| A star rating | XMP `xmp:Rating` | Explorer's stars, Lightroom, Bridge |
+| Keywords | XMP `dc:subject` (IPTC keywords) | Explorer's tags, Lightroom |
+| People's names | XMP MWG face regions | digiKam, Lightroom |
+| A rotation | EXIF `Orientation` | Everything |
+
+Favorites, archived, hidden, albums and comments have no standard home inside a file, so they only
+ever go in the sidecar or in `.imagery/`.
+
+**Why you might want it:** the change travels with the photo. Copy it to a USB stick or email it,
+and the corrected date and place go with it. A sidecar stays behind, and most programs ignore
+sidecars anyway. Explorer then sorts by the corrected date too.
+
+**Why it is off by default:** it rewrites your file. exiftool changes only the metadata block and
+never recompresses the image. Still, the file's bytes and modified time change, so backup and sync
+tools copy it again, and it becomes a new version in Imagery. Many photographers want their
+originals untouched.
+
+**When it is on,** it covers JPEG, HEIC, PNG and TIFF only. It never touches RAW files or video:
+writing into those is where corruption risk is highest, which is why RAW tools use sidecars in the
+first place. The sidecar is written either way.
 
 ## Noticing changes
 
@@ -172,11 +236,9 @@ new photo, and the phone's timeline shows the newer version.
   Windows comes first, since that is where development happens; macOS and Linux use the same code.
   - It is Electron with the server in its main process, the way comical's `apps/desktop` runs
     comical's host server in-process.
-  - It bundles Node, the media toolchain (libvips with HEIC decoding, ffmpeg, exiftool) and an
-    embedded Postgres with pgvector, run as a child process with its data in the app data folder.
+  - It bundles Node, the media toolchain (libvips with HEIC decoding, ffmpeg and exiftool) and the
+    database (see [The database on a PC](#the-database-on-a-pc)).
   - It starts at login, shows the pairing QR code, and can keep the PC awake while phones back up.
-  - PGlite (Postgres compiled to WebAssembly, with pgvector) would be easier to package. Benchmark
-    it on a 200k-photo library before choosing it.
 - **On a NAS or a Linux server: Docker,** as in ARCHITECTURE.md, with the folder bind-mounted.
   Native watching works on a Linux host.
 - **Not Docker Desktop on Windows or macOS for a folder library.** Docker's own documentation says
@@ -186,6 +248,54 @@ new photo, and the phone's timeline shows the newer version.
 - **A PC is a server that is sometimes away.** Phones queue their backups and catch up when it
   wakes, which the sync design already tolerates. Remote access and share links go dark while it
   sleeps, and the app says so plainly.
+
+## The database on a PC
+
+The server was planned on Postgres, which Docker runs as its own container. A PC has no Postgres,
+and the person installing the desktop app shouldn't have to know what one is. There are three ways
+to deal with that.
+
+| | Embedded Postgres | PGlite | SQLite everywhere |
+|---|---|---|---|
+| What it is | Real Postgres binaries shipped with the app, run as a child process | Postgres compiled to WebAssembly, running inside the server process | A file the server process opens |
+| Changes to the server | None | Small. It has one connection, so the job queue can't use a pool or listen across connections | Medium. Schema, queries, feed, search and job queue are written for SQLite instead |
+| Packaging | Binaries for each OS and CPU, plus pgvector built for each. `embedded-postgres` wraps zonky's builds but documents no pgvector; `@boomship/postgres-vector-embedded` bundles it, but it is a small third-party project | One npm package, plus `@electric-sql/pglite-pgvector` | `better-sqlite3` and `sqlite-vec`, both with prebuilt binaries |
+| Running it | A child process, a port or socket, crash and orphan handling. The app must run major-version upgrades itself, and `pg_upgrade` needs the old and new binaries side by side | In-process, but one connection on one thread: a long query stalls uploads, the feed and the workers all at once. Durability depends on settings | In-process. Many readers and one writer at a time (WAL mode) |
+| Speed | Native | Slower than native, and pgvector "slightly lower" | Native. Vector search is brute force: about 40 ms over 100k vectors in one third-party benchmark, about 2 ms with 1-bit vectors |
+| Maturity | Postgres itself is mature; the packaging is the young part | Young. Check it before trusting a library to it | The most widely deployed database there is |
+| Docker and hosting | The same everywhere | Desktop only, with Postgres elsewhere: two engines to test | Also removes the Postgres container. Hosted: one file per instance, streamed to object storage by Litestream |
+
+**Recommended: SQLite everywhere.** The two new requirements shifted the balance.
+
+- The desktop host is now a main way to run Imagery. A database that is just a file is the
+  difference between an installer and a service manager.
+- The folder is the source of truth, so the database is mostly an index that can be rebuilt.
+  Postgres's strengths, concurrency at scale and one server shared by many apps, are worth less
+  here.
+- One household's library fits SQLite comfortably. One writer at a time is fine when writes are
+  small, and brute-force vector search is fast enough at 100k photos. Check it at 500k before
+  relying on it.
+- Self-hosting drops to one container, plus the optional ML one.
+- The change feed gets simpler. SQLite commits one write at a time, so a sequence number assigned
+  inside the write transaction is commit order, and the transaction-id trick in ARCHITECTURE.md
+  isn't needed.
+- The phone already uses SQLite.
+
+What it costs:
+
+- **Re-planning server pieces:** pgvector becomes `sqlite-vec`, `tsvector` becomes FTS5, the
+  Postgres job queue becomes a table-based queue, and the feed cursor becomes a plain sequence.
+- **Hosted instances own a volume instead of being stateless.** Litestream streams each instance's
+  file to object storage, and moving an instance means restoring it. A single database pooling many
+  customers, which ARCHITECTURE.md already said not to build, would be ruled out.
+- **Node's SQLite drivers are synchronous.** Heavy queries run in worker threads so the HTTP server
+  never stalls, and every write goes through one writer connection.
+- **A big first import competes for the single writer,** so its writes are batched.
+
+PGlite is the weakest of the three for this workload. Its one connection serializes exactly what a
+photo server does at once: phones uploading, the feed streaming, thumbnails being made, the scanner
+walking the folder. Embedded Postgres works, at the price of shipping and upgrading a database
+server inside a desktop app.
 
 ## The hosted service is the other mode
 
@@ -202,10 +312,16 @@ That gives two storage modes behind the storage driver:
 
 ## Open decisions
 
-1. **The template's default:** month folders (`2026/2026-11/`) or day folders
-   (`2026/2026-11-28/`)? Recommended: months, which means fewer folders and is still easy to browse.
-2. **Writing metadata into the files:** recommended off by default, as an opt-in per library.
-3. **Embedded Postgres or PGlite** on the desktop host: decide after a benchmark.
+1. **The database:** SQLite everywhere (recommended), or Postgres everywhere with an embedded
+   Postgres on the desktop host? If SQLite, ARCHITECTURE.md's server, sync and hosting sections
+   change to match.
+
+## Decided
+
+- **Received files go by month by default,** with presets and custom templates, using the local
+  date the photo was taken.
+- **Writing changes into the photos is off by default.** When on, it covers JPEG, HEIC, PNG and TIFF,
+  never RAW or video.
 
 ## Sources
 
@@ -215,3 +331,8 @@ That gives two storage modes behind the storage driver:
   [Immich: XMP sidecars](https://docs.immich.app/features/xmp-sidecars)
 - [darktable: sidecar files](https://docs.darktable.org/usermanual/stable/en/overview/sidecar-files/sidecar/)
 - [Docker Desktop: WSL 2 best practices](https://docs.docker.com/desktop/features/wsl/best-practices/)
+- [PGlite](https://github.com/electric-sql/pglite), [PGlite socket](https://pglite.dev/docs/pglite-socket)
+- [embedded-postgres](https://npmjs.com/package/embedded-postgres),
+  [postgres-vector-embedded](https://github.com/boomship/postgres-vector-embedded)
+- [sqlite-vec benchmarks (SimpleVecDB)](https://coderdayton.github.io/SimpleVecDB/benchmarks),
+  [The state of vector search in SQLite](https://marcobambini.substack.com/p/the-state-of-vector-search-in-sqlite)
