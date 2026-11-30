@@ -16,13 +16,15 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
 - **Filter menu:** All Items, Favorites, Photos, Videos, Screenshots (one checked), then Aspect
   Ratio Grid, which shows each picture whole in its square. A filter fills the icon in, narrows
   the count, and holds for the viewer the grid opens.
-- **Grid:** square crops, edge to edge, five device pixels between columns and between rows alike
+- **Grid:** nothing under the last row but the limited-access note where it applies (no count of
+  photos and videos: the subtitle already counts the items). Square crops, edge to edge, five device pixels between columns and between rows alike
   (1.67pt on a 3x screen), each cell barely rounded: seven device pixels, continuous. Three columns
   at rest on a phone.
 - **Pinch:** moves between densities, 3, 5, 9 and 17 across on a phone (counted off Photos):
   gaps of five, five, three and no device pixels, corners of seven, seven, four and none. Mid-pinch
-  the density under the fingers and the next one are both on screen, each scaled so the photo
-  under the fingers stays under them and its tiles the same size in both, crossfading between 20%
+  the density under the fingers and the next one are both on screen, each scaled about the point
+  the pinch began on, so the photo there stays put and its tiles are the same size in both; moving
+  the two fingers together scales, never pans, the grid. Crossfading between 20%
   and 80% of the way; tiles that sit elsewhere in the other density show double for a moment, as
   in Photos. One pinch carries on through the densities; past the first and last the grid gives up
   to a quarter and springs back. Let go, it settles on the nearest density, or the next one in the

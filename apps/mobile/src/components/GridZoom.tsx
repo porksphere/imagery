@@ -15,6 +15,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { type Geometry, radiusFor } from '@/lib/grid-levels'
 import { layerTransform, planZoom, positionOf, rubber, weightOf, type ZoomPlan } from '@/lib/grid-zoom-math'
 import type { GridAsset } from '@/lib/library'
+import { GridSnapshot } from '../../modules/imagery-media'
 
 // Measured off Photos: let go, the grid settles on a density without overshooting it.
 const SETTLE = { duration: 380, dampingRatio: 1 }
@@ -50,12 +51,8 @@ interface Zoom {
   holdOpacity: SharedValue<number>
 }
 
-/** A density as a still picture of its tiles, drawn at the offset the plan gave it. */
-function LevelLayer({ level, inputs, plan, zoom }: { level: number; inputs: Inputs; plan: ZoomPlan; zoom: Zoom }) {
-  const geometry = inputs.levels[level]!
-  const offset = plan.offsets[level]!
-  const [first, last] = plan.rows[level]!
-  const style = useAnimatedStyle(() => {
+function useLayerStyle(level: number, zoom: Zoom) {
+  return useAnimatedStyle(() => {
     const tiles = zoom.tiles.value
     const holding = zoom.hold.value
     const shown = holding >= 0 ? (holding === level ? zoom.holdOpacity.value : 0) : weightOf(level, zoom.size.value, tiles)
@@ -67,6 +64,25 @@ function LevelLayer({ level, inputs, plan, zoom }: { level: number; inputs: Inpu
     )
     return { opacity: shown, transform: [{ translateX: t.tx }, { translateY: t.ty }, { scale: t.scale }] }
   })
+}
+
+/** The density the pinch starts on: the list's own picture, taken as the pinch begins. */
+function SnapshotLayer({ level, capture, zoom }: { level: number; capture: number; zoom: Zoom }) {
+  const style = useLayerStyle(level, zoom)
+  if (!GridSnapshot) return null
+  return (
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, style]}>
+      <GridSnapshot capture={capture} style={StyleSheet.absoluteFill} />
+    </Animated.View>
+  )
+}
+
+/** A density as a still picture of its tiles, drawn at the offset the plan gave it. */
+function LevelLayer({ level, inputs, plan, zoom }: { level: number; inputs: Inputs; plan: ZoomPlan; zoom: Zoom }) {
+  const geometry = inputs.levels[level]!
+  const offset = plan.offsets[level]!
+  const [first, last] = plan.rows[level]!
+  const style = useLayerStyle(level, zoom)
   const radius = radiusFor(geometry.columns)
   const tiles = []
   for (let row = first; row <= last; row++) {
@@ -129,6 +145,7 @@ export function useGridZoom(inputs: Inputs) {
   const planRef = useRef<ZoomPlan | null>(null)
   const [mounted, setMounted] = useState<readonly number[]>([])
   const [holding, setHolding] = useState(false)
+  const [capture, setCapture] = useState(0)
   const settling = useRef<{ offset: number; scrolled: boolean } | null>(null)
   const list = useRef<{ getNativeScrollRef(): { scrollTo(o: { x: number; y: number; animated: boolean }): void } } | null>(null)
   const onLevelRef = useRef(inputs.onLevel)
@@ -162,7 +179,9 @@ export function useGridZoom(inputs: Inputs) {
       zoom.qy.value = next.anchors.map((a) => a.y)
       planRef.current = next
       setPlan(next)
-      setMounted([level - 1, level, level + 1].filter((j) => j >= 0 && j < levels.length))
+      setCapture((n) => n + 1)
+      // The density the pinch starts on is the list's picture, where one can be taken.
+      setMounted([level - 1, level + 1, ...(GridSnapshot ? [] : [level])].filter((j) => j >= 0 && j < levels.length))
     },
     [levels, level, height, inputs.assets.length, zoom.qx, zoom.qy],
   )
@@ -224,7 +243,9 @@ export function useGridZoom(inputs: Inputs) {
   const mount = useCallback(
     (i: number) => {
       setMounted((current) => {
-        const want = [i - 1, i, i + 1, i + 2].filter((j) => j >= 0 && j < levels.length)
+        const base = planRef.current?.base
+        const snapshot = GridSnapshot ? base : -1
+        const want = [i - 1, i, i + 1, i + 2].filter((j) => j >= 0 && j < levels.length && j !== snapshot)
         return want.every((j) => current.includes(j)) ? current : [...new Set([...current, ...want])]
       })
     },
@@ -238,49 +259,60 @@ export function useGridZoom(inputs: Inputs) {
     },
   )
 
-  const gesture = usePinchGesture({
-    enabled: inputs.enabled && width > 0,
-    onActivate: (e) => {
-      'worklet'
-      const tiles = zoom.tiles.value
-      zoom.active.value = 1
-      zoom.hold.value = -1
-      zoom.fx.value = e.focalX
-      zoom.fy.value = e.focalY
-      zoom.qx.value = tiles.map(() => e.focalX)
-      zoom.qy.value = tiles.map(() => e.focalY)
-      zoom.size.value = tiles[zoom.base.value]!
-      runOnJS(begin)(e.focalX, e.focalY)
-    },
-    onUpdate: (e) => {
-      'worklet'
-      const tiles = zoom.tiles.value
-      zoom.size.value = rubber(tiles[zoom.base.value]! * e.scale, tiles)
-      zoom.fx.value = e.focalX
-      zoom.fy.value = e.focalY
-    },
-    onDeactivate: (e) => {
-      'worklet'
-      const tiles = zoom.tiles.value
-      const position = positionOf(zoom.size.value, tiles)
-      let target = Math.round(position)
-      // Shrinking is toward the denser grids, the higher densities.
-      if (e.velocity < -FLICK) target = Math.ceil(position - 0.001)
-      if (e.velocity > FLICK) target = Math.floor(position + 0.001)
-      target = Math.min(tiles.length - 1, Math.max(0, target))
-      const finished = (ok?: boolean) => {
+  // Kept between renders: the handler takes a new config as a new gesture, which dropped a pinch
+  // that re-rendered on its way.
+  const config = useMemo(
+    () => ({
+      enabled: inputs.enabled && width > 0,
+      onActivate: (e: { focalX: number; focalY: number }) => {
         'worklet'
-        if (ok) runOnJS(settled)(target)
-      }
-      zoom.fx.value = withSpring(zoom.qx.value[target]!, SETTLE)
-      zoom.fy.value = withSpring(zoom.qy.value[target]!, SETTLE)
-      zoom.size.value = withSpring(tiles[target]!, SETTLE, finished)
-    },
-  })
+        const tiles = zoom.tiles.value
+        zoom.active.value = 1
+        zoom.hold.value = -1
+        zoom.fx.value = e.focalX
+        zoom.fy.value = e.focalY
+        zoom.qx.value = tiles.map(() => e.focalX)
+        zoom.qy.value = tiles.map(() => e.focalY)
+        zoom.size.value = tiles[zoom.base.value]!
+        runOnJS(begin)(e.focalX, e.focalY)
+      },
+      // Scaled about where the pinch began, as Photos does: moving the fingers doesn't move the grid.
+      onUpdate: (e: { scale: number }) => {
+        'worklet'
+        const tiles = zoom.tiles.value
+        zoom.size.value = rubber(tiles[zoom.base.value]! * e.scale, tiles)
+      },
+      onDeactivate: (e: { velocity: number }) => {
+        'worklet'
+        const tiles = zoom.tiles.value
+        const position = positionOf(zoom.size.value, tiles)
+        let target = Math.round(position)
+        // Shrinking is toward the denser grids, the higher densities.
+        if (e.velocity < -FLICK) target = Math.ceil(position - 0.001)
+        if (e.velocity > FLICK) target = Math.floor(position + 0.001)
+        target = Math.min(tiles.length - 1, Math.max(0, target))
+        const finished = (ok?: boolean) => {
+          'worklet'
+          if (ok) runOnJS(settled)(target)
+        }
+        zoom.fx.value = withSpring(zoom.qx.value[target]!, SETTLE)
+        zoom.fy.value = withSpring(zoom.qy.value[target]!, SETTLE)
+        zoom.size.value = withSpring(tiles[target]!, SETTLE, finished)
+      },
+    }),
+    // The shared values never change, so only what the callbacks call into and the switch count.
+    [inputs.enabled, width > 0, begin, settled],
+  )
+  const gesture = usePinchGesture(config)
 
-  const layers =
-    plan &&
-    mounted.map((j) => <LevelLayer key={`${plan.base}:${j}`} level={j} inputs={inputs} plan={plan} zoom={zoom} />)
+  const layers = plan && (
+    <>
+      {GridSnapshot && <SnapshotLayer key={`snapshot:${plan.base}`} level={plan.base} capture={capture} zoom={zoom} />}
+      {mounted.map((j) => (
+        <LevelLayer key={`${plan.base}:${j}`} level={j} inputs={inputs} plan={plan} zoom={zoom} />
+      ))}
+    </>
+  )
 
   return {
     gesture,

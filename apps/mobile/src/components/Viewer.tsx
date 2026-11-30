@@ -3,7 +3,7 @@ import { Image } from 'expo-image'
 import { Asset } from 'expo-media-library'
 import { router, Stack } from 'expo-router'
 import { useVideoPlayer, VideoView } from 'expo-video'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, FlatList, PlatformColor, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler'
 import Animated, { runOnJS, runOnUI, useAnimatedStyle } from 'react-native-reanimated'
@@ -224,33 +224,38 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
     setLeaving(false)
   }, [])
 
-  const pan = usePanGesture({
-    enabled: settled && !zoomed,
-    activeOffsetY: [-10, 10],
-    failOffsetX: [-15, 15],
-    onActivate: () => {
-      'worklet'
-      lift(f)
-      runOnJS(beginDrag)()
-    },
-    onUpdate: (e) => {
-      'worklet'
-      drag(f, e.translationX, e.translationY)
-    },
-    onDeactivate: (e) => {
-      'worklet'
-      const away =
-        !e.canceled &&
-        e.translationY > 0 &&
-        (e.translationY > CLOSE_DISTANCE * f.pageHeight.value || e.velocityY > CLOSE_VELOCITY)
-      if (away) {
-        runOnJS(close)()
-      } else {
-        flyBack(f)
-        runOnJS(endDrag)()
-      }
-    },
-  })
+  // Kept between renders: the handler takes a new config as a new gesture, dropping a drag under way.
+  const panConfig = useMemo(
+    () => ({
+      enabled: settled && !zoomed,
+      activeOffsetY: [-10, 10] as [number, number],
+      failOffsetX: [-15, 15] as [number, number],
+      onActivate: () => {
+        'worklet'
+        lift(f)
+        runOnJS(beginDrag)()
+      },
+      onUpdate: (e: { translationX: number; translationY: number }) => {
+        'worklet'
+        drag(f, e.translationX, e.translationY)
+      },
+      onDeactivate: (e: { canceled: boolean; translationY: number; velocityY: number }) => {
+        'worklet'
+        const away =
+          !e.canceled &&
+          e.translationY > 0 &&
+          (e.translationY > CLOSE_DISTANCE * f.pageHeight.value || e.velocityY > CLOSE_VELOCITY)
+        if (away) {
+          runOnJS(close)()
+        } else {
+          flyBack(f)
+          runOnJS(endDrag)()
+        }
+      },
+    }),
+    [settled, zoomed, f, beginDrag, close, endDrag],
+  )
+  const pan = usePanGesture(panConfig)
 
   const pagesStyle = useAnimatedStyle(() => ({ opacity: f.pages.value }))
 

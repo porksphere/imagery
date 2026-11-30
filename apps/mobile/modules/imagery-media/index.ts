@@ -1,4 +1,6 @@
-import { requireOptionalNativeModule } from 'expo'
+import { requireNativeView, requireOptionalNativeModule } from 'expo'
+import type { ComponentType } from 'react'
+import type { ViewProps } from 'react-native'
 
 export interface ExportedFile {
   role: 'original' | 'paired_video' | 'rendition' | 'adjustments'
@@ -24,3 +26,8 @@ interface ImageryMediaModule {
 
 /** The media kit's library access and transfers. Null where it isn't in the build. */
 export const ImageryMedia = requireOptionalNativeModule<ImageryMediaModule>('ImageryMedia')
+
+/** A still picture of the grid's list beside it, taken each time `capture` changes (0 lets it go). */
+export const GridSnapshot: ComponentType<ViewProps & { capture: number }> | null = ImageryMedia
+  ? requireNativeView<ViewProps & { capture: number }>('ImageryMedia')
+  : null

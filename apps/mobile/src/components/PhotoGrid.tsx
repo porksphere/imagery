@@ -72,11 +72,6 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
     setSelected(new Set())
   }
 
-  const counts = useMemo(() => {
-    const videos = assets.filter((a) => a.video).length
-    return { photos: assets.length - videos, videos }
-  }, [assets])
-
   const renderItem = useCallback(
     ({ item, index }: { item: GridAsset; index: number }) => (
       <GridCell
@@ -198,14 +193,9 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
                 ListFooterComponent={
                   <View style={styles.footer} onLayout={(e) => zoom.onFooterHeight(e.nativeEvent.layout.height)}>
                     <LimitedAccessNote />
-                    {done && (
-                      <Text style={styles.count}>
-                        {[
-                          counts.photos && `${counts.photos.toLocaleString()} ${counts.photos === 1 ? 'Photo' : 'Photos'}`,
-                          counts.videos && `${counts.videos.toLocaleString()} ${counts.videos === 1 ? 'Video' : 'Videos'}`,
-                        ]
-                          .filter(Boolean)
-                          .join(', ') || (filter === 'all' ? 'No photos yet' : 'Nothing matches this filter')}
+                    {done && assets.length === 0 && (
+                      <Text style={styles.empty}>
+                        {filter === 'all' ? 'No photos yet' : 'Nothing matches this filter'}
                       </Text>
                     )}
                   </View>
@@ -234,5 +224,5 @@ const styles = StyleSheet.create({
     backgroundImage: 'linear-gradient(to bottom, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.25) 55%, rgba(0, 0, 0, 0))',
   },
   footer: { paddingTop: 12, paddingBottom: 24, alignItems: 'center' },
-  count: { color: PlatformColor('label'), fontSize: 15, fontWeight: '600' },
+  empty: { color: PlatformColor('label'), fontSize: 15, fontWeight: '600' },
 })
