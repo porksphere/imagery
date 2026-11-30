@@ -149,6 +149,19 @@ const migrations: string[] = [
     value TEXT NOT NULL
   );
   `,
+  `
+  -- Fields changed from Imagery whose sidecar write hasn't happened yet: until it has, the sidecar on
+  -- disk is older than the database, and a metadata read mustn't take those fields from it.
+  ALTER TABLE asset ADD COLUMN sidecar_pending TEXT;
+
+  CREATE TABLE op_log (
+    op_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error TEXT,
+    applied_at INTEGER NOT NULL
+  );
+  `,
 ]
 
 export function openDb(file: string): Db {

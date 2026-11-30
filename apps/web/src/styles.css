@@ -292,3 +292,15 @@ button {
 .nav.next {
   right: 16px;
 }
+
+.tile .favorite {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  color: #fff;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 50%));
+}
+
+.viewer .on {
+  color: #ff5a6e;
+}

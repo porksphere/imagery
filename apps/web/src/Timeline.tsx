@@ -1,6 +1,7 @@
 import type { TimelineBucket } from '@imagery/contracts'
+import { Heart } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { bucket as fetchBucket, buckets as fetchBuckets, thumbnailUrl } from './api.ts'
+import { applyOps, bucket as fetchBucket, buckets as fetchBuckets, thumbnailUrl } from './api.ts'
 import { duration, monthTitle, placeholder } from './format.ts'
 import { estimateHeight, justify } from './justify.ts'
 import { Viewer, type ViewerItem } from './Viewer.tsx'
@@ -63,10 +64,31 @@ export function Timeline() {
     for (const { month } of months ?? []) {
       const b = loaded[month]
       if (!b) continue
-      b.ids.forEach((id, i) => out.push({ id, version: b.versions[i]!, kind: b.kinds[i]!, takenLocal: b.takenLocal[i]! }))
+      b.ids.forEach((id, i) =>
+        out.push({ id, version: b.versions[i]!, kind: b.kinds[i]!, takenLocal: b.takenLocal[i]!, favorite: b.favorites[i]! }),
+      )
     }
     return out
   }, [months, loaded])
+
+  const setFavorite = useCallback((id: string, value: boolean) => {
+    const flip = (to: boolean) =>
+      setLoaded((current) => {
+        const next = { ...current }
+        for (const [month, b] of Object.entries(current)) {
+          const i = b.ids.indexOf(id)
+          if (i === -1) continue
+          const favorites = [...b.favorites]
+          favorites[i] = to
+          next[month] = { ...b, favorites }
+        }
+        return next
+      })
+    flip(value)
+    applyOps([{ type: 'SetFavorite', opId: crypto.randomUUID(), assetId: id, value }])
+      .then(({ results }) => results[0]?.status === 'rejected' && flip(!value))
+      .catch(() => flip(!value))
+  }, [])
 
   return (
     <main className="timeline" ref={ref}>
@@ -89,7 +111,7 @@ export function Timeline() {
             onOpen={setOpen}
           />
         ))}
-      {open && <Viewer items={items} current={open} onNavigate={setOpen} onClose={() => setOpen(null)} />}
+      {open && <Viewer items={items} current={open} onNavigate={setOpen} onClose={() => setOpen(null)} onFavorite={setFavorite} />}
     </main>
   )
 }
@@ -138,6 +160,7 @@ function Month({ month, count, bucket, width, rowHeight, onVisible, onOpen }: Mo
                 <img src={thumbnailUrl(id, bucket.versions[t.index]!)} alt="" loading="lazy" decoding="async" onLoad={(e) => e.currentTarget.classList.add('loaded')} />
                 {kind === 'video' && <span className="badge">{duration(bucket.durations[t.index] ?? null)}</span>}
                 {kind === 'live' && <span className="badge">LIVE</span>}
+                {bucket.favorites[t.index] && <Heart className="favorite" size={18} fill="currentColor" aria-label="Favorite" />}
               </button>
             )
           })}

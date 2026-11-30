@@ -9,6 +9,7 @@ import { createMiddleware } from 'hono/factory'
 import { z, ZodError } from 'zod'
 import {
   api,
+  ApplyOpsRequest,
   AuthStatus,
   CreateUploadRequest,
   Credentials,
@@ -20,6 +21,7 @@ import {
 } from '@imagery/contracts'
 import { feed, loadAsset, timelineBucket, timelineBuckets } from './assets.ts'
 import { createSession, createUser, endSession, HttpError, login, sessionUser, userCount, visibleLibraries } from './auth.ts'
+import { applyOps } from './ops.ts'
 import type { Server } from './server.ts'
 import { toAbs } from './library/paths.ts'
 
@@ -135,6 +137,11 @@ export function createApp(server: Server): Hono<Env> {
       },
     })
     return c.body(stream, 200, { 'content-type': FEED_CONTENT_TYPE, 'cache-control': 'no-store' })
+  })
+
+  app.post(api.ops, authed, async (c) => {
+    const body = ApplyOpsRequest.parse(await c.req.json())
+    return c.json(applyOps(db, c.get('user'), body.ops, (kind, id) => jobs.enqueue(kind, id)))
   })
 
   app.get(api.buckets, authed, (c) => c.json(timelineBuckets(db, visibleLibraries(db, c.get('user')))))

@@ -1,4 +1,14 @@
-import { api, type AuthStatus, type LibraryStatus, type Session, type TimelineBucket, type TimelineBuckets, type User } from '@imagery/contracts'
+import {
+  api,
+  type ApplyOpsResponse,
+  type AuthStatus,
+  type LibraryStatus,
+  type Op,
+  type Session,
+  type TimelineBucket,
+  type TimelineBuckets,
+  type User,
+} from '@imagery/contracts'
 
 export class ApiError extends Error {
   readonly status: number
@@ -31,6 +41,7 @@ export const buckets = () => call<TimelineBuckets>('GET', api.buckets)
 export const bucket = (month: string) => call<TimelineBucket>('GET', api.bucket(month))
 export const libraryStatus = () => call<LibraryStatus>('GET', api.libraryStatus)
 export const confirmMissing = () => call<void>('POST', api.confirmMissing)
+export const applyOps = (ops: Op[]) => call<ApplyOpsResponse>('POST', api.ops, { ops })
 
 export const thumbnailUrl = (id: string, version: string) => `${api.thumbnail(id)}?v=${version}`
 export const previewUrl = (id: string, version: string) => `${api.preview(id)}?v=${version}`

@@ -1,5 +1,5 @@
 import type { AssetKind } from '@imagery/contracts'
-import { ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Heart, X } from 'lucide-react'
 import { useEffect } from 'react'
 import { originalUrl, previewUrl } from './api.ts'
 import { takenTitle } from './format.ts'
@@ -9,9 +9,18 @@ export interface ViewerItem {
   version: string
   kind: AssetKind
   takenLocal: string
+  favorite: boolean
 }
 
-export function Viewer({ items, current, onNavigate, onClose }: { items: ViewerItem[]; current: string; onNavigate: (id: string) => void; onClose: () => void }) {
+interface ViewerProps {
+  items: ViewerItem[]
+  current: string
+  onNavigate: (id: string) => void
+  onClose: () => void
+  onFavorite: (id: string, value: boolean) => void
+}
+
+export function Viewer({ items, current, onNavigate, onClose, onFavorite }: ViewerProps) {
   const index = items.findIndex((i) => i.id === current)
   const item = items[index]
   const prev = items[index - 1]
@@ -22,10 +31,11 @@ export function Viewer({ items, current, onNavigate, onClose }: { items: ViewerI
       if (e.key === 'Escape') onClose()
       else if (e.key === 'ArrowLeft' && prev) onNavigate(prev.id)
       else if (e.key === 'ArrowRight' && next) onNavigate(next.id)
+      else if (e.key === 'f' && item) onFavorite(item.id, !item.favorite)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [prev, next, onNavigate, onClose])
+  }, [item, prev, next, onNavigate, onClose, onFavorite])
 
   if (!item) return null
   return (
@@ -35,6 +45,15 @@ export function Viewer({ items, current, onNavigate, onClose }: { items: ViewerI
           <X size={22} />
         </button>
         <span>{takenTitle(item.takenLocal)}</span>
+        <span className="spacer" />
+        <button
+          className={`quiet icon${item.favorite ? ' on' : ''}`}
+          onClick={() => onFavorite(item.id, !item.favorite)}
+          aria-label={item.favorite ? 'Remove from favorites' : 'Add to favorites'}
+          aria-pressed={item.favorite}
+        >
+          <Heart size={22} fill={item.favorite ? 'currentColor' : 'none'} />
+        </button>
       </div>
       {item.kind === 'video' ? (
         <video key={item.id} src={originalUrl(item.id)} poster={previewUrl(item.id, item.version)} controls autoPlay />

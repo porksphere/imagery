@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { ExifTool } from 'exiftool-vendored'
@@ -12,6 +12,7 @@ import type { FileRow } from '../library/library.ts'
 import { baseOf, classify, dirOf, toAbs } from '../library/paths.ts'
 import { resolveTakenDate } from './dates.ts'
 import { interpretTags } from './metadata.ts'
+import { EXIFTOOL_CONFIG, formatPending, parsePending, writeSidecar } from './sidecar.ts'
 
 interface AssetRow {
   id: string
@@ -21,6 +22,15 @@ interface AssetRow {
   height: number | null
   hint_taken_at: number | null
   hint_taken_offset: number | null
+  favorite: number
+  archived: number
+  rating: number | null
+  description: string | null
+  taken_local: string
+  taken_offset: number | null
+  taken_precision: string
+  date_source: string
+  sidecar_pending: string | null
 }
 
 export const THUMBNAIL_SHORT_SIDE = 400
@@ -28,7 +38,12 @@ export const PREVIEW_LONG_SIDE = 2048
 
 /** Reads what a file says about itself, and draws the thumbnails and previews everything else shows. */
 export class Processing {
-  readonly exiftool = new ExifTool({ maxProcs: 2, taskTimeoutMillis: 60_000 })
+  readonly exiftool = new ExifTool({
+    maxProcs: 2,
+    taskTimeoutMillis: 60_000,
+    // -config has to come first.
+    exiftoolArgs: ['-config', EXIFTOOL_CONFIG, '-stay_open', 'True', '-@', '-'],
+  })
   readonly #db: Db
   readonly #config: Config
   readonly #enqueue: (kind: JobKind, assetId: string) => void
@@ -81,11 +96,14 @@ export class Processing {
     this.#db.transaction(() => {
       const current = this.#asset(assetId)
       if (!current) return
+      // The file wins over the database, except for what was changed here and isn't written yet.
+      const pending = parsePending(current.sidecar_pending)
+      const keepDate = pending.has('date')
       this.#db
         .prepare(
           `UPDATE asset SET mime = coalesce(?, mime), width = ?, height = ?, duration_ms = ?, lat = ?, lon = ?,
              taken_local = ?, taken_offset = ?, taken_precision = ?, date_source = ?,
-             rating = ?, description = ?, ready = 1, updated_at = ?
+             rating = ?, description = ?, favorite = ?, archived = ?, ready = 1, updated_at = ?
            WHERE id = ?`,
         )
         .run(
@@ -95,17 +113,68 @@ export class Processing {
           meta.durationMs,
           side?.lat ?? meta.lat,
           side?.lon ?? meta.lon,
-          date.local,
-          date.offset,
-          date.precision,
-          date.source,
-          side?.rating ?? meta.rating,
-          side?.description ?? meta.description,
+          keepDate ? current.taken_local : date.local,
+          keepDate ? current.taken_offset : date.offset,
+          keepDate ? current.taken_precision : date.precision,
+          keepDate ? current.date_source : date.source,
+          pending.has('rating') ? current.rating : (side?.rating ?? meta.rating),
+          pending.has('description') ? current.description : (side?.description ?? meta.description),
+          pending.has('favorite') ? current.favorite : side?.favorite ? 1 : 0,
+          pending.has('archived') ? current.archived : side?.archived ? 1 : 0,
           Date.now(),
           assetId,
         )
       recordChange(this.#db, current.library_id, assetId, 'upsert')
       this.#enqueue('derivatives', assetId)
+    })()
+  }
+
+  /** Writes what was changed from Imagery into the photo's sidecar, which is where it lives (docs/LIBRARY.md). */
+  readonly sidecar = async (assetId: string): Promise<void> => {
+    const asset = this.#asset(assetId)
+    const original = this.#files(assetId).find((f) => f.role === 'original')
+    if (!asset || !original) return
+    const fields = parsePending(asset.sidecar_pending)
+    if (fields.size === 0) return
+    const existing = this.#files(assetId).find((f) => f.role === 'sidecar')
+    const rel = existing?.path ?? `${original.path}.xmp`
+    const abs = toAbs(this.#config.libraryRoot, rel)
+    const values = {
+      favorite: asset.favorite === 1,
+      archived: asset.archived === 1,
+      rating: asset.rating,
+      description: asset.description,
+      local: asset.taken_local,
+      offset: asset.taken_offset,
+    }
+    await writeSidecar(this.exiftool, abs, fields, values)
+    const st = statSync(abs, { bigint: true })
+
+    this.#db.transaction(() => {
+      const current = this.#asset(assetId)
+      if (!current) return
+      const still = parsePending(current.sidecar_pending)
+      // A field changed again while this write ran is written again; the rest are done.
+      const same: Record<string, boolean> = {
+        favorite: current.favorite === asset.favorite,
+        archived: current.archived === asset.archived,
+        rating: current.rating === asset.rating,
+        description: current.description === asset.description,
+        date: current.taken_local === asset.taken_local && current.taken_offset === asset.taken_offset,
+      }
+      for (const field of fields) if (same[field]) still.delete(field)
+      this.#db.prepare('UPDATE asset SET sidecar_pending = ? WHERE id = ?').run(formatPending(still), assetId)
+      // Recorded as the scanner would see it, so this write never reads as someone else's edit.
+      const stat = { size: Number(st.size), mtime: Math.floor(Number(st.mtimeMs)), fileId: st.ino === 0n ? null : `${st.dev}:${st.ino}` }
+      const row = this.#db.prepare('SELECT id FROM asset_file WHERE path = ?').get(rel) as { id: number } | undefined
+      if (row) {
+        this.#db.prepare('UPDATE asset_file SET size = ?, mtime_ms = ?, file_id = ? WHERE id = ?').run(stat.size, stat.mtime, stat.fileId, row.id)
+      } else {
+        this.#db
+          .prepare("INSERT INTO asset_file (asset_id, role, path, dir, file_id, size, mtime_ms, checksum) VALUES (?, 'sidecar', ?, ?, ?, ?, ?, NULL)")
+          .run(assetId, rel, dirOf(rel), stat.fileId, stat.size, stat.mtime)
+      }
+      if (still.size > 0) this.#enqueue('sidecar', assetId)
     })()
   }
 

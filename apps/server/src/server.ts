@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import type { Config } from './config.ts'
 import { type Db, openDb } from './db.ts'
 import { createApp } from './http.ts'
-import { Jobs } from './jobs.ts'
+import { type JobKind, Jobs } from './jobs.ts'
 import { Library } from './library/library.ts'
 import { Processing } from './media/processing.ts'
 import { Uploads } from './uploads.ts'
@@ -25,10 +25,10 @@ export function createServer(config: Config): Server {
   mkdirSync(config.dataDir, { recursive: true })
   const db = openDb(join(config.dataDir, 'imagery.db'))
   let jobs: Jobs
-  const enqueue = (kind: 'metadata' | 'derivatives', assetId: string) => jobs.enqueue(kind, assetId)
+  const enqueue = (kind: JobKind, assetId: string) => jobs.enqueue(kind, assetId)
   const library = new Library(db, config, enqueue)
   const processing = new Processing(db, config, enqueue)
-  jobs = new Jobs(db, { metadata: processing.metadata, derivatives: processing.derivatives }, config.workers)
+  jobs = new Jobs(db, { metadata: processing.metadata, derivatives: processing.derivatives, sidecar: processing.sidecar }, config.workers)
   const uploads = new Uploads(db, config, library, processing.exiftool)
 
   const server: Server = {

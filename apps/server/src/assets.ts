@@ -16,6 +16,8 @@ interface AssetJoinRow {
   thumbhash: string | null
   favorite: number
   archived: number
+  rating: number | null
+  description: string | null
   deleted_at: number | null
   updated_at: number
   ready: number
@@ -49,6 +51,8 @@ export function loadAsset(db: Db, id: string): (AssetV1 & { ready: boolean }) | 
     thumbhash: row.thumbhash,
     favorite: row.favorite === 1,
     archived: row.archived === 1,
+    rating: row.rating,
+    description: row.description,
     deletedAt: row.deleted_at,
     path: row.path ?? '',
     updatedAt: row.updated_at,
@@ -113,12 +117,22 @@ export function timelineBuckets(db: Db, libraries: string[]): TimelineBuckets {
 }
 
 export function timelineBucket(db: Db, libraries: string[], month: string): TimelineBucket {
-  const bucket: TimelineBucket = { month, ids: [], ratios: [], thumbhashes: [], kinds: [], durations: [], takenLocal: [], versions: [] }
+  const bucket: TimelineBucket = {
+    month,
+    ids: [],
+    ratios: [],
+    thumbhashes: [],
+    kinds: [],
+    durations: [],
+    takenLocal: [],
+    versions: [],
+    favorites: [],
+  }
   if (libraries.length === 0) return bucket
   const marks = libraries.map(() => '?').join(', ')
   const rows = db
     .prepare(
-      `SELECT id, kind, width, height, thumbhash, duration_ms, taken_local, checksum FROM asset
+      `SELECT id, kind, width, height, thumbhash, duration_ms, taken_local, checksum, favorite FROM asset
        WHERE library_id IN (${marks}) AND ${LISTED} AND taken_local >= ? AND taken_local < ?
        ORDER BY taken_local DESC, id DESC`,
     )
@@ -131,6 +145,7 @@ export function timelineBucket(db: Db, libraries: string[], month: string): Time
     duration_ms: number | null
     taken_local: string
     checksum: string
+    favorite: number
   }[]
   for (const r of rows) {
     bucket.ids.push(r.id)
@@ -140,6 +155,7 @@ export function timelineBucket(db: Db, libraries: string[], month: string): Time
     bucket.durations.push(r.duration_ms)
     bucket.takenLocal.push(r.taken_local)
     bucket.versions.push(r.checksum.slice(0, 12))
+    bucket.favorites.push(r.favorite === 1)
   }
   return bucket
 }

@@ -1,6 +1,6 @@
 import type { Db } from './db.ts'
 
-export type JobKind = 'metadata' | 'derivatives'
+export type JobKind = 'metadata' | 'derivatives' | 'sidecar'
 export type JobHandler = (assetId: string) => Promise<void>
 
 interface Claimed {

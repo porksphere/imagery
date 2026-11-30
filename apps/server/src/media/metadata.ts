@@ -13,6 +13,9 @@ export interface FileMetadata {
   date: Pick<TakenDate, 'local' | 'offset'> | null
   rating: number | null
   description: string | null
+  /** Imagery's own flags, which only a sidecar carries. */
+  favorite: boolean | null
+  archived: boolean | null
 }
 
 const PHOTO_DATES = ['DateTimeOriginal', 'SubSecDateTimeOriginal', 'DateTimeCreated', 'CreateDate'] as const
@@ -31,6 +34,13 @@ function text(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const t = value.trim()
   return t === '' ? null : t
+}
+
+function flag(value: unknown): boolean | null {
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'number') return value !== 0
+  if (typeof value === 'string') return /^(true|1|yes)$/i.test(value.trim())
+  return null
 }
 
 function quarterTurns(tags: AnyTags): boolean {
@@ -84,5 +94,7 @@ export function interpretTags(
     date: dateFromTags(tags, name, fallbackOffset),
     rating: rating === null ? null : Math.max(-1, Math.min(5, Math.round(rating))),
     description: text(tags.Description) ?? text(tags.ImageDescription) ?? text(tags.Caption),
+    favorite: flag(tags.Favorite),
+    archived: flag(tags.Archived),
   }
 }

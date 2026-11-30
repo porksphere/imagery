@@ -27,6 +27,8 @@ export const AssetV1 = z.object({
   thumbhash: z.string().nullable(),
   favorite: z.boolean(),
   archived: z.boolean(),
+  rating: z.number().int().nullable(),
+  description: z.string().nullable(),
   deletedAt: z.number().int().nullable(),
   /** The original's path from the library root. */
   path: z.string(),
@@ -133,8 +135,37 @@ export const TimelineBucket = z.object({
   durations: z.array(z.number().int().nullable()),
   takenLocal: z.array(z.string()),
   versions: z.array(z.string()),
+  favorites: z.array(z.boolean()),
 })
 export type TimelineBucket = z.infer<typeof TimelineBucket>
+
+const OpBase = { opId: z.string().min(8).max(64), assetId: z.string() }
+
+/** A change made on a device or the web, sent once and applied once however often it is retried. */
+export const Op = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('SetFavorite'), ...OpBase, value: z.boolean() }),
+  z.object({ type: z.literal('SetArchived'), ...OpBase, value: z.boolean() }),
+  z.object({ type: z.literal('SetRating'), ...OpBase, value: z.number().int().min(0).max(5).nullable() }),
+  z.object({ type: z.literal('SetDescription'), ...OpBase, value: z.string().max(4000).nullable() }),
+  z.object({
+    type: z.literal('SetTakenDate'),
+    ...OpBase,
+    local: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/),
+    offset: z.number().int().min(-14 * 60).max(14 * 60).nullable(),
+  }),
+])
+export type Op = z.infer<typeof Op>
+
+export const ApplyOpsRequest = z.object({ ops: z.array(Op).min(1).max(500) })
+export type ApplyOpsRequest = z.infer<typeof ApplyOpsRequest>
+
+export const OpStatus = z.enum(['applied', 'duplicate', 'rejected'])
+export type OpStatus = z.infer<typeof OpStatus>
+
+export const ApplyOpsResponse = z.object({
+  results: z.array(z.object({ opId: z.string(), status: OpStatus, error: z.string().optional() })),
+})
+export type ApplyOpsResponse = z.infer<typeof ApplyOpsResponse>
 
 export const LibraryState = z.enum(['online', 'offline', 'needs_confirmation'])
 export type LibraryState = z.infer<typeof LibraryState>
@@ -160,6 +191,7 @@ export const api = {
   uploadCheck: '/api/uploads/check',
   uploads: '/api/uploads',
   feed: '/api/sync/feed',
+  ops: '/api/sync/ops',
   buckets: '/api/timeline/buckets',
   bucket: (month: string) => `/api/timeline/buckets/${month}`,
   thumbnail: (id: string) => `/api/assets/${id}/thumbnail`,

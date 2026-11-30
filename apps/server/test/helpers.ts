@@ -17,9 +17,9 @@ import { sha256File } from '../src/library/hash.ts'
 import { createServer, type Server } from '../src/server.ts'
 
 export interface Harness {
-  server: Server
   root: string
   token: string
+  readonly server: Server
   /** Scans the whole folder, then runs every job that scan asked for. */
   settle(): Promise<void>
   request(method: string, path: string, body?: unknown): Promise<Response>
@@ -27,6 +27,8 @@ export interface Harness {
   feed(cursor?: string): Promise<{ events: FeedEvent[]; cursor: string }>
   assets(): Promise<Map<string, AssetV1>>
   upload(abs: string, name: string, extra?: { role: UploadFileRole; abs: string; name: string }[], hints?: { takenAt?: number; takenOffset?: number }): Promise<AssetV1>
+  /** Throws the database away and starts a fresh server on the same folder, as after losing it. */
+  rebuild(): Promise<void>
   close(): Promise<void>
 }
 
@@ -46,7 +48,7 @@ export async function harness(overrides: Partial<Config> = {}): Promise<Harness>
     workers: 1,
     ...overrides,
   }
-  const server = createServer(config)
+  let server = createServer(config)
   await server.start({ watch: false, workers: false })
 
   const raw = async (method: string, path: string, body: unknown, token: string | null) =>
@@ -59,10 +61,13 @@ export async function harness(overrides: Partial<Config> = {}): Promise<Harness>
       body: body === undefined ? undefined : body instanceof Uint8Array ? body : JSON.stringify(body),
     })
 
-  const session = (await (await raw('POST', api.setup, { name: 'Alice', password: 'correct horse' }, null)).json()) as Session
+  const signUp = async () => (await (await raw('POST', api.setup, { name: 'Alice', password: 'correct horse' }, null)).json()) as Session
+  const session = await signUp()
 
   const h: Harness = {
-    server,
+    get server() {
+      return server
+    },
     root: config.libraryRoot,
     token: session.token,
     async settle() {
@@ -108,6 +113,15 @@ export async function harness(overrides: Partial<Config> = {}): Promise<Harness>
         }
       }
       return (await h.json<CompleteUploadResponse>('POST', `${api.uploads}/${created.uploadId}/complete`)).asset
+    },
+    async rebuild() {
+      await server.stop()
+      rmSync(config.dataDir, { recursive: true, force: true })
+      server = createServer(config)
+      await server.start({ watch: false, workers: false })
+      h.token = (await signUp()).token
+      await server.library.settled()
+      await h.settle()
     },
     async close() {
       await server.stop()
