@@ -11,7 +11,6 @@ import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, setFavorite, share
 import { useAlbums } from '@/lib/albums'
 import { dayTitle, duration, timeTitle } from '@/lib/format'
 import { findAsset, type GridAsset, listFromKey, useAssets } from '@/lib/library'
-import { useHidesTabBar } from '@/lib/tab-bar'
 import { hideTile, measureTile, type Rect, takeOrigin, type TileView } from '@/lib/viewer-transition'
 import { Backdrop, drag, fitted, flyBack, flyHome, flyIn, Flyer, lift, settle, useFlight } from './PhotoFlight'
 
@@ -136,7 +135,6 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const [open, setOpen] = useState(false)
   const [settled, setSettled] = useState(false)
   const [leaving, setLeaving] = useState(false)
-  const [holdTabs, setHoldTabs] = useState(true)
   const [zoomed, setZoomed] = useState(false)
   const root = useRef<TileView>(null)
   const started = useRef(false)
@@ -146,8 +144,6 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const closing = useRef(false)
   const home = useRef<Promise<Rect | null> | null>(null)
   const f = useFlight()
-  // Photos gives the viewer the whole screen: its own buttons take the tabs' place.
-  useHidesTabBar(holdTabs)
   const current = assets[index] ?? findAsset(id)
 
   useEffect(() => {
@@ -207,7 +203,6 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
     closing.current = true
     setLeaving(true)
     setSettled(false)
-    setHoldTabs(false)
     runOnUI(lift)(f)
     hideTile(current.id)
     const tile = await (home.current ?? measureTile(current.id))

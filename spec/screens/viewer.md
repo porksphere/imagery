@@ -14,8 +14,9 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   They are native bar items (share and more trailing in the top bar, the rest in the bottom
   toolbar), so UIKit lays them along the top and bottom on a phone and in the side column where
   the tabs are. More holds Copy and Duplicate, then Add to Album.
-- **Tab bar:** hidden while the viewer is on screen; the viewer's buttons take its place, and it
-  comes back as the viewer closes.
+- **Tab bar:** covered by the viewer, whose background fades in over it as the viewer's own buttons
+  come up in its place, never hidden: hiding it would re-lay the grid out underneath where the tabs
+  are a side column.
 - **Gestures:** swipe sideways for the neighbours, pinch or double-tap to zoom, tap to hide and
   show the chrome. Drag down and the photo alone follows the finger, a little smaller the further
   it goes (about 5% at 12% of the screen), the background fading with it (a third gone at 16%) to

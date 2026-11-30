@@ -22,12 +22,14 @@ export default function TabStack({ segment }: { segment: string }) {
     >
       <Stack.Screen name="index" options={{ title: TITLES[segment] ?? 'Library' }} />
       <Stack.Screen name="album/[id]" options={{ title: '' }} />
-      {/* Over the grid with no system animation: the grid stays where it is underneath, and the
-          viewer draws the move itself, the photo flying between its tile and the screen. */}
+      {/* Over the whole window, tabs and all, with no system animation: the grid stays exactly as
+          it is underneath, and the viewer draws the move itself, the photo flying between its tile
+          and the screen. Hiding the tabs instead would re-lay the grid out under the viewer where
+          they are a side column, and leave it scrolled past its end when they came back. */}
       <Stack.Screen
         name="photo"
         options={{
-          presentation: 'containedTransparentModal',
+          presentation: 'transparentModal',
           animation: 'none',
           headerShown: false,
           contentStyle: { backgroundColor: 'transparent' },
