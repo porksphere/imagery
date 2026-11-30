@@ -12,3 +12,4 @@ collections:       { ios: building, android: planned, web: planned }
 search:            { ios: planned, android: planned, web: planned }
 backup:            { ios: building, android: planned, web: never }    # web: uploads instead; iOS: background runner built, untested on a device
 server-connect:    { ios: building, android: planned, web: done }
+free-up-space:     { ios: building, android: planned, web: never }    # web: nothing on the device to free

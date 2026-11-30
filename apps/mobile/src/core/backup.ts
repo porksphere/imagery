@@ -2,6 +2,7 @@ import Constants from 'expo-constants'
 import { addListener, AssetField, MediaType, Query } from 'expo-media-library'
 import { useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
+import { deleteAssets } from '@/lib/actions'
 import { type BackupRunnerStatus, ImageryMedia } from '../../modules/imagery-media'
 import { type Account, loadAccount, serverClient } from './account'
 import { database, getValue, setValue } from './db'
@@ -26,6 +27,8 @@ export interface BackupStatus {
   backedUp: number
   /** Items the server refused or that couldn't be read, after their retries. */
   failed: number
+  /** Items on this iPhone that are safely on the server, and could be removed from it. */
+  freeable: number
   message: string | null
 }
 
@@ -34,7 +37,7 @@ const ATTEMPTS = 3
 /** How long the feed is left between assets finishing before it is read for them. */
 const SETTLE_MS = 1500
 
-let status: BackupStatus = { enabled: false, phase: 'off', total: 0, backedUp: 0, failed: 0, message: null }
+let status: BackupStatus = { enabled: false, phase: 'off', total: 0, backedUp: 0, failed: 0, freeable: 0, message: null }
 const listeners = new Set<() => void>()
 
 function update(change: Partial<BackupStatus>) {
@@ -259,6 +262,29 @@ async function scanLibrary(): Promise<void> {
   }
 }
 
+/**
+ * Items on this iPhone whose originals the server holds: it verified their bytes, they came back
+ * through the feed, and they aren't in its trash. Only these are ever offered to free up space.
+ */
+const FREEABLE = `SELECT DISTINCT l.id FROM local_asset l
+  JOIN remote_checksum c ON c.checksum = l.checksum
+  JOIN remote_asset r ON r.id = c.asset_id
+  WHERE r.deleted_at IS NULL`
+
+/** Removes from this iPhone what is safely on the server; iOS asks first and keeps them in
+ *  Recently Deleted. Resolves with how many went, 0 if the person said no. */
+export async function freeUpSpace(): Promise<number> {
+  const ids = database().getAllSync<{ id: string }>(FREEABLE).map((row) => row.id)
+  if (ids.length === 0) return 0
+  if (!(await deleteAssets(ids.map((id) => `ph://${id}`)))) return 0
+  const db = database()
+  db.withTransactionSync(() => {
+    for (const id of ids) db.runSync('DELETE FROM local_asset WHERE id = ?', id)
+  })
+  refreshCounts()
+  return ids.length
+}
+
 function refreshCounts() {
   const counts = database().getFirstSync<{ total: number; backed: number | null; failed: number | null }>(
     `SELECT count(*) AS total,
@@ -266,7 +292,8 @@ function refreshCounts() {
        sum(CASE WHEN state = 'failed' AND attempts >= ${ATTEMPTS} THEN 1 ELSE 0 END) AS failed
      FROM local_asset l`,
   )
-  update({ total: counts?.total ?? 0, backedUp: counts?.backed ?? 0, failed: counts?.failed ?? 0 })
+  const freeable = database().getFirstSync<{ n: number }>(`SELECT count(*) AS n FROM (${FREEABLE})`)
+  update({ total: counts?.total ?? 0, backedUp: counts?.backed ?? 0, failed: counts?.failed ?? 0, freeable: freeable?.n ?? 0 })
 }
 
 function messageOf(error: unknown): string {

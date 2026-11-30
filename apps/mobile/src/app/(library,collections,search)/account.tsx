@@ -2,7 +2,7 @@ import { router, Stack } from 'expo-router'
 import { type ReactNode, useEffect, useState } from 'react'
 import { ActivityIndicator, PlatformColor, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { setupNeeded, signIn, signOut, useAccount } from '@/core/account'
-import { type BackupStatus, retryFailedBackups, setBackupEnabled, startBackup, useBackup } from '@/core/backup'
+import { type BackupStatus, freeUpSpace, retryFailedBackups, setBackupEnabled, startBackup, useBackup } from '@/core/backup'
 
 function Section({ title, footer, children }: { title?: string; footer?: string; children: ReactNode }) {
   return (
@@ -123,6 +123,18 @@ export default function AccountScreen() {
                 </Pressable>
               )}
             </Section>
+            {backup.freeable > 0 && (
+              <Section
+                title="Free Up Space"
+                footer="Removes photos and videos from this iPhone that are safely on your server. iOS asks first, and keeps them in Recently Deleted for 30 days."
+              >
+                <Pressable style={styles.action} onPress={() => void freeUpSpace()} accessibilityRole="button">
+                  <Text style={styles.tint}>
+                    Remove {backup.freeable.toLocaleString()} {backup.freeable === 1 ? 'Item' : 'Items'} From This iPhone
+                  </Text>
+                </Pressable>
+              </Section>
+            )}
             <Section>
               <Pressable style={styles.action} onPress={() => void signOut()} accessibilityRole="button">
                 <Text style={styles.destructive}>Sign Out</Text>

@@ -14,7 +14,10 @@ profile picture.
   host name, `.local` or `localhost`) and https otherwise. Errors show in red under the fields, in
   the server's words.
 - **Signed in:** Server (Address, Signed in as), then Backup: a "Back Up This iPhone" switch and a
-  status line, then Sign Out in red on its own.
+  status line, then Free Up Space where anything can be freed, then Sign Out in red on its own.
+- **Free Up Space:** "Remove 120 Items From This iPhone", offered only for items whose originals
+  the server has verified, that have come back through the feed and aren't in the server's trash.
+  iOS's own prompt asks first, and the items go to Recently Deleted for 30 days.
 - **Status line:** "Backup is off." · "Getting ready…" · "Backing up · 120 of 340" · "Waiting for
   the server · 120 of 340 backed up" · "Backed up · all 340 items" · "330 of 340 backed up · 2
   couldn't be backed up", with a spinner while getting ready or backing up. Under it, "Try Again"
