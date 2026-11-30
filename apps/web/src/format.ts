@@ -1,0 +1,33 @@
+import { thumbHashToDataURL } from 'thumbhash'
+
+const wall = (local: string) => {
+  const [y, mo, d, h, mi, s] = local.split(/[-T:]/).map(Number) as number[]
+  return Date.UTC(y!, (mo ?? 1) - 1, d ?? 1, h ?? 0, mi ?? 0, s ?? 0)
+}
+
+// Taken times are the wall clock where the photo was taken, so they are shown as is, never shifted
+// into the viewer's zone.
+const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' })
+
+export const monthTitle = (month: string) => monthFormat.format(wall(`${month}-01T00:00:00`))
+export const takenTitle = (local: string) => `${dayFormat.format(wall(local))} · ${timeFormat.format(wall(local))}`
+
+export function duration(ms: number | null): string {
+  if (ms === null) return ''
+  const total = Math.round(ms / 1000)
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+}
+
+const placeholders = new Map<string, string>()
+
+export function placeholder(thumbhash: string | null): string | undefined {
+  if (!thumbhash) return undefined
+  let url = placeholders.get(thumbhash)
+  if (!url) {
+    url = thumbHashToDataURL(Uint8Array.from(atob(thumbhash), (c) => c.charCodeAt(0)))
+    placeholders.set(thumbhash, url)
+  }
+  return url
+}

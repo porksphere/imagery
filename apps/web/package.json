@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@imagery/contracts": "workspace:*",
+    "lucide-react": "^1.84.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "thumbhash": "^0.1.1"

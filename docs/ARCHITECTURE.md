@@ -509,7 +509,9 @@ resource. The server pairs and extracts them. Previews are SDR at first; HDR pre
 
 - **TypeScript on Node 24 LTS**, with **Hono** and **zod** (`@hono/zod-openapi`, which turns the
   contract into OpenAPI 3.1). Comical's server already uses Hono and zod.
-- **SQLite in WAL mode** through `better-sqlite3`, with **Kysely** for typed SQL. Why SQLite and not
+- **SQLite in WAL mode** through `better-sqlite3`, used directly: its transactions are synchronous,
+  which is exactly the one-writer rule below, and a query builder's async transactions would blur it.
+  Why SQLite and not
   Postgres: [LIBRARY.md → The database on a PC](LIBRARY.md#the-database-on-a-pc).
   - **One writer connection** takes every write, which is what keeps the feed in commit order. Reads
     use their own connections, and many can run at once.
@@ -865,6 +867,12 @@ both apps build in CI, even while one leads.
 1. **Foundations.** Contracts, the data model, the folder library (layout, sidecars, the scanner and
    watcher), the server's upload, processing, buckets and feed, a read-only web timeline, and the
    conformance suite skeleton.
+
+   Built: all of that, with scenario tests on real folders. Still to come in this phase: writing
+   sidecars (nothing can be changed from Imagery yet), `.imageryignore`, the shared `Shared/`
+   folder, recognising cloud placeholder files, compacting the change feed, generating OpenAPI from
+   the contracts, and a Docker image with a libvips that decodes HEIC (until then HEIC is decoded
+   by ffmpeg, which needs version 7.1 or later for iPhone photos).
 2. **Backup, iOS first.** The media kit, the device timeline, the viewer, background backup, the
    merged remote timeline, and free up space. Then Android.
 3. **Library.** Albums, favorites, archive, trash, the map, metadata search, web upload and

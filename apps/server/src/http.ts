@@ -73,6 +73,8 @@ export function createApp(server: Server): Hono<Env> {
       if (userCount(db) > 0) throw new HttpError(409, 'this server is already set up')
       return createUser(db, library.root, body.name, body.password, true)
     })()
+    // The folder may already hold photos: an account can be made for an existing collection.
+    void library.scanTree(user.folder)
     return c.json(signIn(c, user, body.deviceName), 201)
   })
 
@@ -93,7 +95,9 @@ export function createApp(server: Server): Hono<Env> {
 
   app.post(api.users, authed, admin, async (c) => {
     const body = Credentials.parse(await c.req.json())
-    return c.json(createUser(db, library.root, body.name, body.password, false), 201)
+    const user = createUser(db, library.root, body.name, body.password, false)
+    void library.scanTree(user.folder)
+    return c.json(user, 201)
   })
 
   app.post(api.uploadCheck, authed, async (c) => {
