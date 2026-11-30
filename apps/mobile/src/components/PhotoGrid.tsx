@@ -3,11 +3,12 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { PlatformColor, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, setFavorite, shareAsset } from '@/lib/actions'
+import { useAccount } from '@/core/account'
 import { useAlbums } from '@/lib/albums'
 import { duration, itemCount } from '@/lib/format'
 import { gapFor, levelsFor, radiusFor, useGridLevel } from '@/lib/grid-levels'
 import { useAspectRatioGrid } from '@/lib/grid-options'
-import { FILTERS, type Filter, listKey, type Scope, useAssets } from '@/lib/library'
+import { FILTERS, type Filter, isRemote, listKey, type Scope, useAssets } from '@/lib/library'
 import { noteOrigin, useHiddenTile } from '@/lib/viewer-transition'
 import { type GridMenuAction, type PhotoGridHandle, PhotoGridView } from '../../modules/imagery-media'
 import { NavBarTitle } from '../../modules/nav-bar-title'
@@ -52,6 +53,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const hidden = useHiddenTile()
+  const account = useAccount()
   const grid = useRef<PhotoGridHandle>(null)
   const overPhotos = assets.length > 0
 
@@ -67,6 +69,8 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   const albumIds = useMemo(() => albums.map((a) => a.id), [albums])
   const albumTitles = useMemo(() => albums.map((a) => a.title), [albums])
   const selectedIds = useMemo(() => [...selected], [selected])
+  // The selection's actions are the photo library's, so they act on the photos on this iPhone.
+  const onPhone = useMemo(() => selectedIds.filter((id) => !isRemote(id)), [selectedIds])
 
   const toggle = useCallback((id: string) => {
     setSelected((current) => {
@@ -135,16 +139,16 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
           <Stack.Toolbar.Button
             icon="square.and.arrow.up"
             accessibilityLabel="Share"
-            disabled={selectedIds.length !== 1}
-            onPress={() => selectedIds[0] && shareAsset(selectedIds[0])}
+            disabled={onPhone.length !== 1}
+            onPress={() => onPhone[0] && shareAsset(onPhone[0])}
           />
           <Stack.Toolbar.Spacer />
           <Stack.Toolbar.Button
             icon="heart"
             accessibilityLabel="Favorite"
-            disabled={selectedIds.length === 0}
+            disabled={onPhone.length === 0}
             onPress={() => {
-              for (const id of selectedIds) void setFavorite(id, true)
+              for (const id of onPhone) void setFavorite(id, true)
               endSelecting()
             }}
           />
@@ -152,9 +156,9 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
           <Stack.Toolbar.Button
             icon="trash"
             accessibilityLabel="Delete"
-            disabled={selectedIds.length === 0}
+            disabled={onPhone.length === 0}
             onPress={async () => {
-              if (await deleteAssets(selectedIds)) endSelecting()
+              if (await deleteAssets(onPhone)) endSelecting()
             }}
           />
         </Stack.Toolbar>
@@ -180,6 +184,8 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
                 albumIds={albumIds}
                 albumTitles={albumTitles}
                 listKey={key}
+                serverUrl={account?.url ?? null}
+                serverToken={account?.token ?? null}
                 onOpen={(e) => open(e.nativeEvent)}
                 onToggle={(e) => toggle(e.nativeEvent.id)}
                 onMenu={(e) => void runMenu(e.nativeEvent.id, e.nativeEvent.action, e.nativeEvent.album)}

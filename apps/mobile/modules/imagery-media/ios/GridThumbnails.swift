@@ -11,9 +11,35 @@ func onMain(_ work: @escaping () -> Void) {
   }
 }
 
+/// A thumbnail on its way: from PhotoKit, or from the server for a photo that isn't on the phone.
+enum GridRequest {
+  case photo(PHImageRequestID)
+  case remote(URLSessionTask)
+}
+
 /// The grid's pictures. Each asset's sharpest thumbnail so far is kept, so a tile drawn again at
 /// another density, or by the pinch's other densities, shows a picture at once and sharpens after.
+/// A photo only on the server (`imagery://<asset id>?v=<version>`) is fetched from it, through a
+/// disk cache, with the session's token.
 final class GridThumbnails {
+  static let remotePrefix = "imagery://"
+
+  static func isRemote(_ identifier: String) -> Bool {
+    identifier.hasPrefix(remotePrefix)
+  }
+
+  /// The server the grid reaches for photos that are only there.
+  var server: (url: String, token: String)?
+  private lazy var remoteSession: URLSession = {
+    let configuration = URLSessionConfiguration.default
+    let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+      .appendingPathComponent("imagery-thumbnails", isDirectory: true)
+    configuration.urlCache = URLCache(memoryCapacity: 16 * 1024 * 1024, diskCapacity: 512 * 1024 * 1024, directory: caches)
+    configuration.requestCachePolicy = .returnCacheDataElseLoad
+    configuration.httpMaximumConnectionsPerHost = 6
+    return URLSession(configuration: configuration)
+  }()
+
   private let manager = PHCachingImageManager()
   private var assets: [String: PHAsset] = [:]
   private let cache = NSCache<NSString, UIImage>()
@@ -32,7 +58,7 @@ final class GridThumbnails {
   /// Looks the identifiers up in PhotoKit off the main thread; tiles drawn before it finishes look
   /// their own asset up as they need it.
   func index(_ identifiers: [String]) {
-    let missing = identifiers.filter { assets[$0] == nil }
+    let missing = identifiers.filter { !Self.isRemote($0) && assets[$0] == nil }
     guard !missing.isEmpty else {
       return
     }
@@ -50,6 +76,9 @@ final class GridThumbnails {
   }
 
   func asset(_ identifier: String) -> PHAsset? {
+    if Self.isRemote(identifier) {
+      return nil
+    }
     if let hit = assets[identifier] {
       return hit
     }
@@ -80,12 +109,24 @@ final class GridThumbnails {
 
   /// Asks PhotoKit for the asset's picture at least `pixels` on its shorter side; each answer, the
   /// quick one first and the sharp one after, is kept and handed to `deliver` on the main thread.
-  func request(_ identifier: String, pixels: CGFloat, _ deliver: @escaping (UIImage?, Bool) -> Void) -> PHImageRequestID? {
+  func request(_ identifier: String, pixels: CGFloat, _ deliver: @escaping (UIImage?, Bool) -> Void) -> GridRequest? {
+    if Self.isRemote(identifier) {
+      guard let url = remoteURL(identifier, kind: "thumbnail") else {
+        return nil
+      }
+      let task = fetchRemote(url) { [weak self] image in
+        if let image {
+          self?.remember(identifier, image)
+        }
+        deliver(image, true)
+      }
+      return task.map { GridRequest.remote($0) }
+    }
     guard let asset = asset(identifier) else {
       return nil
     }
     let size = CGSize(width: pixels, height: pixels)
-    return manager.requestImage(for: asset, targetSize: size, contentMode: .aspectFill, options: options) { [weak self] image, info in
+    let id = manager.requestImage(for: asset, targetSize: size, contentMode: .aspectFill, options: options) { [weak self] image, info in
       let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
       onMain {
         if let image {
@@ -94,10 +135,47 @@ final class GridThumbnails {
         deliver(image, !degraded)
       }
     }
+    return .photo(id)
   }
 
-  func cancel(_ request: PHImageRequestID) {
-    manager.cancelImageRequest(request)
+  func cancel(_ request: GridRequest) {
+    switch request {
+    case .photo(let id):
+      manager.cancelImageRequest(id)
+    case .remote(let task):
+      task.cancel()
+    }
+  }
+
+  /// `imagery://<asset id>?v=<version>` as the URL of one of its derivatives on the server.
+  func remoteURL(_ identifier: String, kind: String) -> URL? {
+    guard let server, Self.isRemote(identifier) else {
+      return nil
+    }
+    let parts = identifier.dropFirst(Self.remotePrefix.count).split(separator: "?", maxSplits: 1)
+    guard let id = parts.first else {
+      return nil
+    }
+    let query = parts.count > 1 ? "?\(parts[1])" : ""
+    return URL(string: "\(server.url)/api/assets/\(id)/\(kind)\(query)")
+  }
+
+  /// Fetches and decodes a picture off the main thread; `deliver` gets it, or nil, on the main thread.
+  private func fetchRemote(_ url: URL, _ deliver: @escaping (UIImage?) -> Void) -> URLSessionTask? {
+    guard let server else {
+      return nil
+    }
+    var request = URLRequest(url: url)
+    request.setValue("Bearer \(server.token)", forHTTPHeaderField: "Authorization")
+    let task = remoteSession.dataTask(with: request) { data, response, _ in
+      let ok = (response as? HTTPURLResponse)?.statusCode == 200
+      let image = ok ? data.flatMap { UIImage(data: $0)?.preparingForDisplay() } : nil
+      DispatchQueue.main.async {
+        deliver(image)
+      }
+    }
+    task.resume()
+    return task
   }
 
   func startCaching(_ identifiers: [String], pixels: CGFloat) {
@@ -118,6 +196,16 @@ final class GridThumbnails {
 
   /// A larger picture for the long-press preview.
   func requestLarge(_ identifier: String, size: CGSize, _ deliver: @escaping (UIImage) -> Void) {
+    if Self.isRemote(identifier) {
+      if let url = remoteURL(identifier, kind: "preview") {
+        _ = fetchRemote(url) { image in
+          if let image {
+            deliver(image)
+          }
+        }
+      }
+      return
+    }
     guard let asset = asset(identifier) else {
       return
     }
@@ -154,7 +242,7 @@ final class TileView: UIView {
   private(set) var content: TileContent?
   private weak var thumbnails: GridThumbnails?
   private var picture: UIImage?
-  private var request: PHImageRequestID?
+  private var request: GridRequest?
   private var requestToken = 0
   private var waiting = false
   private var requestedPixels: CGFloat = 0
@@ -198,7 +286,8 @@ final class TileView: UIView {
       setPicture(thumbnails.cached(next.localID))
     }
     let have = picture.map(GridThumbnails.sharpness) ?? 0
-    let wanted = next.pixels * 0.9
+    // The server has one thumbnail size: once it is up there is nothing sharper to ask for.
+    let wanted = GridThumbnails.isRemote(next.localID) ? 1 : next.pixels * 0.9
     if have < wanted && !(waiting && requestedPixels >= wanted) {
       cancelRequest()
       requestToken += 1

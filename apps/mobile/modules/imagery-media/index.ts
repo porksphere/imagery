@@ -83,6 +83,9 @@ export interface PhotoGridProps extends ViewProps {
   albumTitles: string[]
   /** The list's identity: a new one opens at its newest. */
   listKey: string
+  /** Where `imagery://` tiles, photos only on the server, are fetched from, with the session's token. */
+  serverUrl: string | null
+  serverToken: string | null
   onOpen?: (event: NativeSyntheticEvent<{ id: string } & Partial<TileRect>>) => void
   onToggle?: (event: NativeSyntheticEvent<{ id: string }>) => void
   onMenu?: (event: NativeSyntheticEvent<{ id: string; action: GridMenuAction; album?: string }>) => void

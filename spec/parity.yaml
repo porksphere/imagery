@@ -3,6 +3,7 @@
 # docs/ARCHITECTURE.md → Keeping three clients in step.
 
 library-grid:      { ios: building, android: planned, web: done }
+merged-timeline:   { ios: building, android: planned, web: never }    # web: the server's library is the timeline
 library-pinch-zoom: { ios: building, android: planned, web: never }   # web: a window is resized instead
 long-press-menu:   { ios: building, android: planned, web: planned }
 viewer:            { ios: building, android: planned, web: done }

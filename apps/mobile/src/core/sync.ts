@@ -1,6 +1,7 @@
 import type { AssetV1, FeedEvent } from '@imagery/contracts'
 import { database, getValue, setValue } from './db'
 import type { ServerClient } from './server'
+import { remoteChanged } from '@/lib/library'
 
 /**
  * Brings the phone's copy of the server's library up to date from the change feed. Each page is
@@ -16,6 +17,7 @@ export async function syncFeed(server: ServerClient): Promise<void> {
         db.execSync('DELETE FROM remote_asset; DELETE FROM remote_checksum;')
         setValue('feed.cursor', '0')
       })
+      remoteChanged()
       return syncFeed(server)
     }
     if (event.type === 'CursorV1') {
@@ -39,6 +41,7 @@ function apply(events: FeedEvent[], cursor: string) {
     }
     setValue('feed.cursor', cursor)
   })
+  if (events.length > 0) remoteChanged()
 }
 
 /** An asset as the server has it, known by every checksum its original has had. */
@@ -46,12 +49,13 @@ export function saveRemote(asset: AssetV1): void {
   const db = database()
   db.runSync(
     `INSERT OR REPLACE INTO remote_asset
-       (id, checksum, kind, taken_local, width, height, duration_ms, thumbhash, favorite, archived, deleted_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, checksum, kind, taken_local, taken_offset, width, height, duration_ms, thumbhash, favorite, archived, deleted_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     asset.id,
     asset.checksum,
     asset.kind,
     asset.takenLocal,
+    asset.takenOffset,
     asset.width,
     asset.height,
     asset.durationMs,

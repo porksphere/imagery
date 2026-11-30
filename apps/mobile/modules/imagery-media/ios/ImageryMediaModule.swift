@@ -98,6 +98,12 @@ public class ImageryMediaModule: Module {
       Prop("listKey") { (view: PhotoGridView, value: String) in
         view.listKey = value
       }
+      Prop("serverUrl") { (view: PhotoGridView, value: String?) in
+        view.serverURL = value
+      }
+      Prop("serverToken") { (view: PhotoGridView, value: String?) in
+        view.serverToken = value
+      }
 
       OnViewDidUpdateProps { (view: PhotoGridView) in
         view.apply()

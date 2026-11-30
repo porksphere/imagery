@@ -1,4 +1,5 @@
 import { Image } from 'expo-image'
+import { imageSource } from '@/lib/media-source'
 import { useEffect } from 'react'
 import { PlatformColor, StyleSheet } from 'react-native'
 import Animated, {
@@ -211,7 +212,7 @@ export function Flyer({ f, asset, onReady }: { f: Flight; asset: GridAsset; onRe
   return (
     <Animated.View pointerEvents="none" style={[styles.flyer, frame]}>
       <Animated.View style={[StyleSheet.absoluteFill, picture]}>
-        <Image source={{ uri: asset.id }} style={StyleSheet.absoluteFill} contentFit="cover" onLoad={onReady} />
+        <Image source={imageSource(asset.id)} style={StyleSheet.absoluteFill} contentFit="cover" onLoad={onReady} />
       </Animated.View>
     </Animated.View>
   )

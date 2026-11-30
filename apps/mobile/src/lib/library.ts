@@ -1,8 +1,10 @@
 import { addListener, Album, AssetField, MediaSubtype, MediaType, Query } from 'expo-media-library'
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { database, getValue } from '@/core/db'
 
 export interface GridAsset {
-  /** `ph://<localIdentifier>`, which expo-image loads straight from the photo library. */
+  /** `ph://<localIdentifier>`, which expo-image loads straight from the photo library, or
+   *  `imagery://<asset id>?v=<version>` for a photo only on the server. */
   id: string
   width: number
   height: number
@@ -71,6 +73,93 @@ export function listFromKey(key: string): { scope: Scope; filter: Filter } {
 
 const PAGE = 1000
 
+export function isRemote(id: string): boolean {
+  return id.startsWith('imagery://')
+}
+
+/** The server's asset id in an `imagery://` id. */
+export function remoteAssetId(id: string): string {
+  return id.slice('imagery://'.length).split('?')[0]!
+}
+
+interface RemoteRow {
+  id: string
+  kind: string
+  taken_local: string
+  taken_offset: number | null
+  width: number | null
+  height: number | null
+  duration_ms: number | null
+  favorite: number
+  updated_at: number
+}
+
+/** When a photo was taken, from its wall-clock time and offset; with no offset, the phone's own. */
+function takenAt(local: string, offset: number | null): number | null {
+  const wall = Date.parse(`${local}Z`)
+  if (Number.isNaN(wall)) return null
+  return offset === null ? wall + new Date(wall).getTimezoneOffset() * 60_000 : wall - offset * 60_000
+}
+
+/** A photo by when it was taken, to the second, and its shape, whichever way round. */
+function sameShot(created: number, width: number, height: number): string {
+  return `${Math.round(created / 1000)}:${Math.min(width, height)}x${Math.max(width, height)}`
+}
+
+/**
+ * What the server holds that this phone doesn't, for the scopes that span the library: matched on
+ * the original's checksum, and, for photos not hashed yet, on when they were taken and their shape,
+ * so the phone's own photo is never shown twice. Nothing while signed out.
+ */
+function remoteOnly(scope: Scope, device: GridAsset[]): GridAsset[] {
+  if (scope.kind !== 'library' && scope.kind !== 'favorites' && scope.kind !== 'videos') return []
+  if (!getValue('server.user')) return []
+  let rows: RemoteRow[]
+  try {
+    rows = database().getAllSync<RemoteRow>(
+      `SELECT r.id, r.kind, r.taken_local, r.taken_offset, r.width, r.height, r.duration_ms, r.favorite, r.updated_at
+       FROM remote_asset r
+       WHERE r.deleted_at IS NULL AND r.archived = 0
+         ${scope.kind === 'favorites' ? 'AND r.favorite = 1' : ''}
+         ${scope.kind === 'videos' ? "AND r.kind = 'video'" : ''}
+         AND NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)`,
+    )
+  } catch {
+    return []
+  }
+  const shots = new Set<string>()
+  for (const asset of device) {
+    if (asset.created === null) continue
+    for (const nudge of [-1000, 0, 1000]) shots.add(sameShot(asset.created + nudge, asset.width, asset.height))
+  }
+  const remote: GridAsset[] = []
+  for (const row of rows) {
+    const created = takenAt(row.taken_local, row.taken_offset)
+    const width = row.width ?? 1
+    const height = row.height ?? 1
+    if (created !== null && shots.has(sameShot(created, width, height))) continue
+    remote.push({
+      id: `imagery://${row.id}?v=${row.updated_at}`,
+      width,
+      height,
+      video: row.kind === 'video',
+      live: row.kind === 'live',
+      screenshot: false,
+      duration: row.duration_ms,
+      created,
+      favorite: row.favorite === 1,
+    })
+  }
+  return remote
+}
+
+/** The phone's photos and the server's that aren't on it, oldest first. */
+function merged(scope: Scope, device: GridAsset[]): GridAsset[] {
+  const remote = remoteOnly(scope, device)
+  if (remote.length === 0) return device
+  return [...device, ...remote].sort((a, b) => (a.created ?? 0) - (b.created ?? 0))
+}
+
 function query(scope: Scope): Query {
   const q = new Query().orderBy({ key: AssetField.CREATION_TIME, ascending: true })
   switch (scope.kind) {
@@ -101,6 +190,8 @@ const EMPTY: Entry = { assets: [], done: false, generation: 0 }
  */
 class AssetStore {
   readonly #entries = new Map<string, Entry>()
+  /** Each scope's own photos, before the server's are merged in. */
+  readonly #device = new Map<string, GridAsset[]>()
   readonly #listeners = new Set<() => void>()
   #generation = 0
 
@@ -145,7 +236,8 @@ class AssetStore {
         })
       }
       const done = page.length < PAGE
-      this.#set(key, { assets: [...assets], done, generation })
+      this.#device.set(key, [...assets])
+      this.#set(key, { assets: merged(scopeFromKey(key), assets), done, generation })
       if (done) return
     }
   }
@@ -154,6 +246,14 @@ class AssetStore {
   invalidate(): void {
     this.#generation++
     for (const key of this.#entries.keys()) this.load(key)
+  }
+
+  /** The server's copy changed, or which photos the phone has hashed: each list is merged again. */
+  remerge(): void {
+    for (const [key, entry] of this.#entries) {
+      const device = this.#device.get(key)
+      if (device) this.#set(key, { ...entry, assets: merged(scopeFromKey(key), device) })
+    }
   }
 
   find(id: string): GridAsset | undefined {
@@ -173,6 +273,14 @@ class AssetStore {
       if (change === null) assets.splice(index, 1)
       else assets[index] = { ...assets[index]!, ...change }
       this.#set(key, { ...entry, assets })
+      const device = this.#device.get(key)
+      const at = device?.findIndex((a) => a.id === id) ?? -1
+      if (device && at !== -1) {
+        const next = [...device]
+        if (change === null) next.splice(at, 1)
+        else next[at] = { ...next[at]!, ...change }
+        this.#device.set(key, next)
+      }
     }
   }
 }
@@ -197,6 +305,11 @@ export function useAssets(scope: Scope, filter: Filter = 'all'): Entry {
     () => (filter === 'all' ? entry : { ...entry, assets: entry.assets.filter((a) => matches(a, filter)) }),
     [entry, filter],
   )
+}
+
+/** The server's copy of the library changed, or the phone hashed more of its own photos. */
+export function remoteChanged(): void {
+  assetStore.remerge()
 }
 
 export function findAsset(id: string): GridAsset | undefined {

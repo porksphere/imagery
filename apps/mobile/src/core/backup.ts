@@ -3,6 +3,7 @@ import { addListener, AssetField, MediaType, Query } from 'expo-media-library'
 import { useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
 import { deleteAssets } from '@/lib/actions'
+import { remoteChanged } from '@/lib/library'
 import { type BackupRunnerStatus, ImageryMedia } from '../../modules/imagery-media'
 import { type Account, loadAccount, serverClient } from './account'
 import { database, getValue, setValue } from './db'
@@ -209,6 +210,7 @@ function absorb(): boolean {
     }
   })
   refreshCounts()
+  remoteChanged()
   return results.some((result) => result.state === 'done')
 }
 

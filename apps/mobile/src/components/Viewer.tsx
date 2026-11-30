@@ -10,7 +10,8 @@ import Animated, { runOnJS, runOnUI, useAnimatedStyle } from 'react-native-reani
 import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, setFavorite, shareAsset } from '@/lib/actions'
 import { useAlbums } from '@/lib/albums'
 import { dayTitle, duration, timeTitle } from '@/lib/format'
-import { findAsset, type GridAsset, listFromKey, useAssets } from '@/lib/library'
+import { findAsset, type GridAsset, isRemote, listFromKey, useAssets } from '@/lib/library'
+import { imageSource, remoteVideoSource } from '@/lib/media-source'
 import { hideTile, measureTile, type Rect, takeOrigin } from '@/lib/viewer-transition'
 import { Backdrop, drag, fitted, flyBack, flyHome, flyIn, Flyer, lift, settle, useFlight } from './PhotoFlight'
 
@@ -78,16 +79,19 @@ function PhotoPage({
       showsVerticalScrollIndicator={false}
     >
       <Pressable onPress={onTap} style={[styles.page, { width, height }]}>
-        <Image source={{ uri: asset.id }} style={{ width: w, height: h }} contentFit="contain" onLoad={onReady} />
+        <Image source={imageSource(asset.id)} style={{ width: w, height: h }} contentFit="contain" onLoad={onReady} />
       </Pressable>
     </ScrollView>
   )
 }
 
 function VideoPage({ asset, width, height, onReady, active }: PageProps & { active: boolean }) {
-  // AVPlayer can't read a ph:// URL; the asset's file is asked for once the page is reached.
+  // AVPlayer can't read a ph:// URL; the asset's file is asked for once the page is reached. A
+  // video only on the server streams from it.
+  const remote = useMemo(() => remoteVideoSource(asset.id), [asset.id])
   const [uri, setUri] = useState<string | null>(null)
   useEffect(() => {
+    if (isRemote(asset.id)) return
     let live = true
     new Asset(asset.id)
       .getUri()
@@ -97,18 +101,18 @@ function VideoPage({ asset, width, height, onReady, active }: PageProps & { acti
       live = false
     }
   }, [asset.id])
-  const player = useVideoPlayer(uri)
+  const player = useVideoPlayer(remote ?? uri)
   useEffect(() => {
     if (!active) player.pause()
   }, [active, player])
   useEffect(() => {
-    if (uri) onReady?.()
-  }, [uri, onReady])
-  if (!uri) {
+    if (uri || remote) onReady?.()
+  }, [uri, remote, onReady])
+  if (!uri && !remote) {
     const { width: w, height: h } = fitted(asset, { width, height })
     return (
       <View style={[styles.page, { width, height }]}>
-        <Image source={{ uri: asset.id }} style={{ width: w, height: h }} contentFit="contain" onLoad={onReady} />
+        <Image source={imageSource(asset.id)} style={{ width: w, height: h }} contentFit="contain" onLoad={onReady} />
       </View>
     )
   }
@@ -281,6 +285,8 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   }
 
   const bars = controls && open && !leaving
+  // A photo only on the server is shown, not changed: its actions are the photo library's for now.
+  const onPhone = !isRemote(current.id)
   return (
     <View
       ref={root}
@@ -298,8 +304,13 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
       )}
       {bars && (
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button icon="square.and.arrow.up" accessibilityLabel="Share" onPress={() => shareAsset(current.id)} />
-          <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More">
+          <Stack.Toolbar.Button
+            icon="square.and.arrow.up"
+            accessibilityLabel="Share"
+            disabled={!onPhone}
+            onPress={() => shareAsset(current.id)}
+          />
+          <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More" disabled={!onPhone}>
             <Stack.Toolbar.Menu inline>
               <Stack.Toolbar.MenuAction icon="doc.on.doc" onPress={() => copyAsset(current.id)}>
                 Copy
@@ -326,12 +337,13 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
           <Stack.Toolbar.Button
             icon={current.favorite ? 'heart.fill' : 'heart'}
             accessibilityLabel={current.favorite ? 'Unfavorite' : 'Favorite'}
+            disabled={!onPhone}
             onPress={() => setFavorite(current.id, !current.favorite)}
           />
           <Stack.Toolbar.Button icon="info.circle" accessibilityLabel="Info" onPress={showInfo} />
           <Stack.Toolbar.Button icon="slider.horizontal.3" accessibilityLabel="Edit" disabled />
           <Stack.Toolbar.Spacer />
-          <Stack.Toolbar.Button icon="trash" accessibilityLabel="Delete" onPress={remove} />
+          <Stack.Toolbar.Button icon="trash" accessibilityLabel="Delete" disabled={!onPhone} onPress={remove} />
         </Stack.Toolbar>
       )}
       <Backdrop f={f} chrome={controls} />

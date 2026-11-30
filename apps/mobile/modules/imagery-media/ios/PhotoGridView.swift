@@ -173,6 +173,12 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   }
   var albumIDs: [String] = []
   var albumTitles: [String] = []
+  var serverURL: String? {
+    didSet { serverChanged = true }
+  }
+  var serverToken: String? {
+    didSet { serverChanged = true }
+  }
   /// A new list (another scope or filter) opens at its newest, as a grid does when first shown.
   var listKey = "" {
     didSet {
@@ -207,6 +213,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   private var dataChanged = false
   private var levelsChanged = false
   private var tilesChanged = false
+  private var serverChanged = false
   private var localIDs: [String] = []
   private var indexOf: [String: Int] = [:]
   private var levels: [GridLevel] = []
@@ -232,6 +239,15 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   // MARK: - Props
 
   func apply() {
+    if serverChanged {
+      serverChanged = false
+      if let serverURL, let serverToken {
+        thumbnails.server = (url: serverURL, token: serverToken)
+      } else {
+        thumbnails.server = nil
+      }
+      tilesChanged = true
+    }
     if levelsChanged {
       levelsChanged = false
       levels = columns.indices.map { i in
@@ -501,14 +517,19 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     let id = ids[index]
     let localID = localIDs[index]
     let favorite = index < favorites.count && favorites[index]
+    // The menu's actions are the photo library's; a photo only on the server gets the preview alone.
+    var actions: UIContextMenuActionProvider?
+    if !GridThumbnails.isRemote(localID) {
+      actions = { [weak self] _ in
+        self?.menu(id: id, favorite: favorite)
+      }
+    }
     return UIContextMenuConfiguration(
       identifier: id as NSString,
       previewProvider: { [weak self] in
         self?.preview(localID)
       },
-      actionProvider: { [weak self] _ in
-        self?.menu(id: id, favorite: favorite)
-      }
+      actionProvider: actions
     )
   }
 
@@ -528,13 +549,18 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
 
   /// The whole photo at its own shape, as large as fits above the menu.
   private func preview(_ localID: String) -> UIViewController? {
-    guard let asset = thumbnails.asset(localID) else {
+    let ratio: CGFloat
+    if let asset = thumbnails.asset(localID) {
+      ratio = CGFloat(max(1, asset.pixelWidth)) / CGFloat(max(1, asset.pixelHeight))
+    } else if let thumbnail = thumbnails.cached(localID), thumbnail.size.height > 0 {
+      // A photo only on the server: its thumbnail has its shape.
+      ratio = thumbnail.size.width / thumbnail.size.height
+    } else {
       return nil
     }
     let screen = window?.bounds.size ?? bounds.size
     let maxWidth = screen.width - 32
     let maxHeight = screen.height * 0.55
-    let ratio = CGFloat(max(1, asset.pixelWidth)) / CGFloat(max(1, asset.pixelHeight))
     let size = ratio > maxWidth / maxHeight
       ? CGSize(width: maxWidth, height: maxWidth / ratio)
       : CGSize(width: maxHeight * ratio, height: maxHeight)

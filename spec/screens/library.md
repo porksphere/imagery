@@ -16,6 +16,13 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
 - **Filter menu:** All Items, Favorites, Photos, Videos, Screenshots (one checked), then Aspect
   Ratio Grid, which shows each picture whole in its square. A filter fills the icon in, narrows
   the count, and holds for the viewer the grid opens.
+- **What it holds:** the phone's photos and, once signed in to a server, the server's photos that
+  aren't on the phone (freed up, or from another device), in one timeline by when they were taken.
+  A server photo is matched to the phone's own by its original's checksum, and before the phone
+  has hashed it, by when it was taken (to the second) and its shape, so nothing shows twice. Server
+  photos come from its thumbnails and previews; their long press is the preview alone, and the
+  viewer shows them without the photo library's actions (share, favorite, delete), which wait for
+  the server's own (phase 3).
 - **Grid:** square crops, edge to edge, five device pixels between columns and between rows alike
   (1.67pt on a 3x screen), each cell barely rounded: seven device pixels, continuous. Three columns
   at rest on a phone. It opens at the newest, the last row resting on the bottom inset with nothing

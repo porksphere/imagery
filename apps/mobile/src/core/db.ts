@@ -35,6 +35,8 @@ const MIGRATIONS = [
    );
    CREATE TABLE remote_checksum (checksum TEXT PRIMARY KEY, asset_id TEXT NOT NULL);
    CREATE INDEX remote_checksum_asset ON remote_checksum (asset_id);`,
+  // Where on the clock a photo only on the server was taken, to place it among the phone's.
+  `ALTER TABLE remote_asset ADD COLUMN taken_offset INTEGER;`,
 ]
 
 let db: SQLiteDatabase | null = null

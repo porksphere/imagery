@@ -394,6 +394,12 @@ transaction as the layers go. TypeScript still owns the list (ids and badges as 
 densities, the menu's actions and opening the viewer, which asks the grid where a tile is
 (`tileRect`) to fly the photo home.
 
+The timeline is merged in TypeScript (`src/lib/library.ts`): the phone's photos, and the server's
+copy from the feed less what the phone has, matched on the original's checksum and, before a
+photo is hashed, on its capture second and shape. A server photo's grid id is
+`imagery://<asset id>?v=<version>`; the grid fetches its thumbnail from the server with the
+session's token through a disk cache, and the viewer its preview, or a video's original.
+
 Backup runs in the media kit's background runner (`BackupEngine` in `modules/imagery-media`), as
 the media kit section above has it. TypeScript (`src/core/backup.ts`) reads the feed, scans the
 library, and hands the runner every item the server doesn't have, newest first, with the server's

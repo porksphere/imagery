@@ -2,6 +2,7 @@ import type { User } from '@imagery/contracts'
 import Constants from 'expo-constants'
 import * as SecureStore from 'expo-secure-store'
 import { useSyncExternalStore } from 'react'
+import { remoteChanged } from '@/lib/library'
 import { ImageryMedia } from '../../modules/imagery-media'
 import { database, getValue, setValue } from './db'
 import { normalizeUrl, ServerClient } from './server'
@@ -35,6 +36,11 @@ export function loadAccount(): Promise<Account | null> {
   return loaded
 }
 
+/** The signed-in account as last loaded, for code outside React. */
+export function currentAccount(): Account | null {
+  return account
+}
+
 export function serverClient(): ServerClient | null {
   return account ? new ServerClient(account.url, account.token) : null
 }
@@ -55,6 +61,7 @@ export async function signIn(address: string, name: string, password: string): P
   setValue('server.user', JSON.stringify(session.user))
   account = { url, user: session.user, token: session.token }
   notify()
+  remoteChanged()
   return account
 }
 
@@ -69,6 +76,7 @@ export async function signOut(): Promise<void> {
   ImageryMedia?.configureBackup?.(null, null, false, null)
   account = null
   notify()
+  remoteChanged()
 }
 
 /** Another server's copy and progress mean nothing to this one; the phone's own hashes still do. */
