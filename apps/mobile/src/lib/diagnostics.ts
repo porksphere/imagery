@@ -1,0 +1,47 @@
+import Constants from 'expo-constants'
+import { Dimensions, Platform } from 'react-native'
+import { initialWindowMetrics } from 'react-native-safe-area-context'
+import { database } from '@/core/db'
+import { type PhotoGridHandle, ImageryMedia } from '../../modules/imagery-media'
+
+/** The grids on screen, by what they show, so a report can ask each for its geometry. */
+const grids = new Map<string, PhotoGridHandle>()
+
+export function registerGrid(name: string, grid: PhotoGridHandle): () => void {
+  grids.set(name, grid)
+  return () => {
+    if (grids.get(name) === grid) grids.delete(name)
+  }
+}
+
+/**
+ * A report of what a screen recording can't show, to paste into a bug report: the grids' insets,
+ * bounds and offsets as UIKit has them, the last pinch's plan, and where backup stands. It holds
+ * no photos, names or addresses.
+ */
+export async function diagnosticsReport(): Promise<string> {
+  const window = Dimensions.get('window')
+  const report: Record<string, unknown> = {
+    app: Constants.expoConfig?.version ?? null,
+    build: Constants.nativeBuildVersion ?? null,
+    os: `${Platform.OS} ${String(Platform.Version)}`,
+    window: [window.width, window.height, window.scale],
+    safeArea: initialWindowMetrics?.insets ?? null,
+    grids: {},
+  }
+  for (const [name, grid] of grids) {
+    try {
+      ;(report.grids as Record<string, unknown>)[name] = await grid.diagnostics()
+    } catch (error) {
+      ;(report.grids as Record<string, unknown>)[name] = { error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+  try {
+    report.backupRunner = ImageryMedia?.backupStatus?.() ?? null
+    report.localAssets = database().getAllSync('SELECT state, count(*) AS n FROM local_asset GROUP BY state')
+    report.remoteAssets = database().getFirstSync('SELECT count(*) AS n FROM remote_asset')
+  } catch (error) {
+    report.backupError = error instanceof Error ? error.message : String(error)
+  }
+  return JSON.stringify(report, null, 2)
+}

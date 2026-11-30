@@ -60,6 +60,8 @@ export type GridMenuAction = 'copy' | 'duplicate' | 'share' | 'favorite' | 'unfa
 export interface PhotoGridHandle {
   /** The tile's rect in the window, scrolled into view first if it is out of sight. */
   tileRect(id: string): Promise<TileRect | null>
+  /** The grid's geometry as UIKit has it, and what the last pinch planned. */
+  diagnostics(): Promise<Record<string, unknown>>
 }
 
 export interface PhotoGridProps extends ViewProps {

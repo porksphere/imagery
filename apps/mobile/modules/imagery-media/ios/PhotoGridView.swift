@@ -226,6 +226,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   private var settleStart: CFTimeInterval = 0
   private var settleFrom: (size: CGFloat, point: CGPoint) = (0, .zero)
   private var settleTarget = 0
+  /// What the last pinch planned and where it ended, for the diagnostics report.
+  private var lastPinch: [String: Any] = [:]
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -483,6 +485,32 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     return cell.convert(cell.bounds, to: nil)
   }
 
+  /// The grid's geometry as UIKit has it, for a diagnostics report: what a recording can't show.
+  func diagnostics() -> [String: Any] {
+    func insets(_ value: UIEdgeInsets) -> [Double] {
+      [Double(value.top), Double(value.left), Double(value.bottom), Double(value.right)]
+    }
+    let frame = convert(bounds, to: nil)
+    return [
+      "bounds": [Double(bounds.width), Double(bounds.height)],
+      "frameInWindow": [Double(frame.minX), Double(frame.minY), Double(frame.width), Double(frame.height)],
+      "window": [Double(window?.bounds.width ?? 0), Double(window?.bounds.height ?? 0)],
+      "safeArea": insets(safeAreaInsets),
+      "adjustedContentInset": insets(collectionView.adjustedContentInset),
+      "contentInset": insets(collectionView.contentInset),
+      "contentSize": [Double(collectionView.contentSize.width), Double(collectionView.contentSize.height)],
+      "contentOffset": Double(collectionView.contentOffset.y),
+      "bottomBound": Double(bottomBound),
+      "pinnedToEnd": pinnedToEnd,
+      "count": ids.count,
+      "level": levelIndex,
+      "columns": layout.level.columns,
+      "tile": Double(geometry.tile),
+      "pitch": Double(geometry.pitch),
+      "lastPinch": lastPinch,
+    ]
+  }
+
   /// Where a photo's tile is in the window, for the viewer to fly it home; a tile out of sight is
   /// scrolled into the middle first, as Photos keeps the grid on the photo being viewed.
   func tileRect(_ id: String) -> [String: Double]? {
@@ -669,6 +697,15 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       size: ZoomMath.rubberBanded(pitches[levelIndex] * scale, pitches),
       point: focal
     )
+    lastPinch = [
+      "focal": [Double(focal.x), Double(focal.y)],
+      "base": levelIndex,
+      "offset": Double(offset),
+      "insets": [Double(inset.top), Double(inset.bottom)],
+      "offsets": plan.offsets.map { Double($0) },
+      "anchors": plan.anchors.map { [Double($0.x), Double($0.y)] },
+      "pitches": pitches.map { Double($0) },
+    ]
     ensureGhost(levelIndex - 1)
     ensureGhost(levelIndex + 1)
     render()
@@ -698,6 +735,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       target = Int(floor(position + 0.001))
     }
     settleTarget = min(last, max(0, target))
+    lastPinch["released"] = ["position": Double(position), "velocity": Double(velocity), "target": settleTarget]
     settleFrom = (zoom.size, zoom.point)
     settleStart = CACurrentMediaTime()
     let link = CADisplayLink(target: self, selector: #selector(settleStep))

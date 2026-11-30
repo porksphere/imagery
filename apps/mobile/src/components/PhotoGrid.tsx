@@ -1,5 +1,5 @@
 import { router, Stack } from 'expo-router'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PlatformColor, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, setFavorite, shareAsset } from '@/lib/actions'
@@ -9,6 +9,7 @@ import { duration, itemCount } from '@/lib/format'
 import { gapFor, levelsFor, radiusFor, useGridLevel } from '@/lib/grid-levels'
 import { useAspectRatioGrid } from '@/lib/grid-options'
 import { FILTERS, type Filter, isRemote, listKey, type Scope, useAssets } from '@/lib/library'
+import { registerGrid } from '@/lib/diagnostics'
 import { noteOrigin, useHiddenTile } from '@/lib/viewer-transition'
 import { type GridMenuAction, type PhotoGridHandle, PhotoGridView } from '../../modules/imagery-media'
 import { NavBarTitle } from '../../modules/nav-bar-title'
@@ -55,6 +56,14 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   const hidden = useHiddenTile()
   const account = useAccount()
   const grid = useRef<PhotoGridHandle>(null)
+  useEffect(
+    () =>
+      registerGrid(title || key, {
+        tileRect: (id) => grid.current?.tileRect(id) ?? Promise.resolve(null),
+        diagnostics: () => grid.current?.diagnostics() ?? Promise.resolve({ mounted: false }),
+      }),
+    [title, key],
+  )
   const overPhotos = assets.length > 0
 
   const items = useMemo(

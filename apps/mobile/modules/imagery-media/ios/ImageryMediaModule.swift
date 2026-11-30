@@ -112,6 +112,10 @@ public class ImageryMediaModule: Module {
       AsyncFunction("tileRect") { (view: PhotoGridView, id: String) -> [String: Double]? in
         view.tileRect(id)
       }
+
+      AsyncFunction("diagnostics") { (view: PhotoGridView) -> [String: Any] in
+        view.diagnostics()
+      }
     }
   }
 }

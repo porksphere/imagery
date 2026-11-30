@@ -1,7 +1,9 @@
 import { router, Stack } from 'expo-router'
 import { type ReactNode, useEffect, useState } from 'react'
-import { ActivityIndicator, PlatformColor, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
+import { ActivityIndicator, Alert, PlatformColor, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { setupNeeded, signIn, signOut, useAccount } from '@/core/account'
+import { diagnosticsReport } from '@/lib/diagnostics'
+import * as Clipboard from 'expo-clipboard'
 import { type BackupStatus, freeUpSpace, retryFailedBackups, setBackupEnabled, startBackup, useBackup } from '@/core/backup'
 
 function Section({ title, footer, children }: { title?: string; footer?: string; children: ReactNode }) {
@@ -200,9 +202,19 @@ export default function AccountScreen() {
             </Section>
           </>
         )}
+        <Section footer="Copies the grid's geometry and where backup stands, to paste into a bug report. It holds no photos, names or addresses.">
+          <Pressable style={styles.action} onPress={() => void copyDiagnostics()} accessibilityRole="button">
+            <Text style={styles.tint}>Copy Diagnostics</Text>
+          </Pressable>
+        </Section>
       </ScrollView>
     </>
   )
+}
+
+async function copyDiagnostics() {
+  await Clipboard.setStringAsync(await diagnosticsReport())
+  Alert.alert('Diagnostics copied', 'Paste them wherever you report the problem.')
 }
 
 const styles = StyleSheet.create({

@@ -15,6 +15,9 @@ profile picture.
   the server's words.
 - **Signed in:** Server (Address, Signed in as), then Backup: a "Back Up This iPhone" switch and a
   status line, then Free Up Space where anything can be freed, then Sign Out in red on its own.
+- **Copy Diagnostics:** in its own group at the bottom, signed in or not: copies a report of what a
+  recording can't show (each grid's bounds, insets, content size and offset as UIKit has them, the
+  last pinch's plan, where backup stands), with no photos, names or addresses in it.
 - **Free Up Space:** "Remove 120 Items From This iPhone", offered only for items whose originals
   the server has verified, that have come back through the feed and aren't in the server's trash.
   iOS's own prompt asks first, and the items go to Recently Deleted for 30 days.
