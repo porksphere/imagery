@@ -375,7 +375,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
 
   private func content(at index: Int, pixels: CGFloat, radius: CGFloat) -> TileContent {
     TileContent(
-      id: ids[index],
+      id: index < ids.count ? ids[index] : "",
       localID: localIDs[index],
       favorite: index < favorites.count && favorites[index],
       duration: index < durations.count ? durations[index] : "",
@@ -386,7 +386,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   }
 
   private func configure(_ cell: GridCell, at index: Int) {
-    guard index < ids.count else {
+    guard index < localIDs.count, index < ids.count else {
       return
     }
     cell.tile.show(content(at: index, pixels: geometry.tile * scale, radius: layout.level.radius), thumbnails: thumbnails)
@@ -409,8 +409,9 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     1
   }
 
+  // The list as last applied: `ids` can be newer for the moment between a prop and `apply`.
   func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
-    ids.count
+    localIDs.count
   }
 
   func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
