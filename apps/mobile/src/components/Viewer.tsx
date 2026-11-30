@@ -142,6 +142,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const started = useRef(false)
   const flown = useRef(false)
   const pageReady = useRef(false)
+  const handedOver = useRef(false)
   const closing = useRef(false)
   const home = useRef<Promise<Rect | null> | null>(null)
   const f = useFlight()
@@ -159,7 +160,8 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   useEffect(() => () => hideTile(null), [])
 
   const handOver = useCallback(() => {
-    if (!flown.current || !pageReady.current || closing.current) return
+    if (!flown.current || !pageReady.current || closing.current || handedOver.current) return
+    handedOver.current = true
     runOnUI(settle)(f)
     setSettled(true)
   }, [f])
@@ -167,6 +169,11 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const onFlown = useCallback(() => {
     flown.current = true
     handOver()
+    // A page whose picture never says it loaded still takes over.
+    setTimeout(() => {
+      pageReady.current = true
+      handOver()
+    }, 400)
   }, [handOver])
 
   const onPageReady = useCallback(() => {
