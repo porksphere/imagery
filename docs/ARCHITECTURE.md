@@ -1,7 +1,7 @@
 # Imagery architecture (proposal)
 
-Status: proposal, 2026-11-30. Nothing here is built yet. Sections marked **Decide** need an answer
-before the code they shape is written; all of them are collected in [Open decisions](#open-decisions).
+Status: proposal, 2026-11-30. Nothing here is built yet. What is decided and what is still
+open is collected in [Open decisions](#open-decisions).
 
 Imagery is a self-hosted photo library: what Google Photos and Apple Photos do, run on a server you
 own, with the clutter left out. It has three parts:
@@ -40,9 +40,12 @@ themselves, and sells a few extras to people who do.
   Redis: jobs run from a queue in Postgres. Media processing uses libvips, ffmpeg and exiftool.
 - **Machine learning runs in both places.** The server indexes everything it holds. The phone
   indexes its own photos with the same model, so search works with no server and the vectors match.
-- **No end-to-end encryption for the main library** (**Decide**). Features at Google Photos' level
-  need the server to see pixels. End-to-end encryption is kept for a Locked Folder and for offsite
-  backups, where it costs little.
+- **Everything travels over TLS, and the main library is not end-to-end encrypted.** Features at
+  Google Photos' level need the server to see pixels, and a self-hosted server is the owner's own.
+  End-to-end encryption is kept for a Locked Folder and for offsite backups, where it costs little.
+- **Sharing is one grant model** for people on the same server, on other servers, and with no
+  account at all, including collect links that let guests upload
+  (see [SHARING.md](SHARING.md)).
 - **Hosting means one instance per customer**, running the same image as self-hosting, on shared
   Postgres, object storage and ML pools. A separate control plane handles accounts, billing,
   provisioning, the relay and push notifications.
@@ -115,9 +118,10 @@ platforms. Plan the backup engine as the hardest part of the product, because it
 
 These get settled first. Everything else can move.
 
-1. **End-to-end encryption or not** (**Decide**). This decides where thumbnails, search, faces,
-   transcoding and share-link previews can be computed. Retrofitting it means rewriting the server.
-   Recommendation: no for the main library; see [Security and privacy](#security-and-privacy).
+1. **End-to-end encryption or not.** Decided: no for the main library, with TLS on every
+   connection. This decides where thumbnails, search, faces, transcoding and share-link previews can
+   be computed, and retrofitting it would mean rewriting the server. See
+   [Security and privacy](#security-and-privacy).
 2. **Asset identity.** A server asset id (UUIDv7) plus a content checksum: SHA-256 of the original
    file's bytes. SHA-256 is built into CryptoKit, `MessageDigest`, Node and WebCrypto, and ARM
    phones accelerate it in hardware. The checksum is how a device photo and a server photo are known
@@ -132,9 +136,14 @@ These get settled first. Everything else can move.
 6. **Instance identity and tenancy.** Each server has an instance id and a key pair from its first
    start. That is what lets it later register with the relay, the push gateway and offsite backup
    without being reinstalled.
-7. **Licence** (**Decide**). Immich and Ente are both AGPL-3.0. AGPL plus a contributor licence
-   agreement keeps you able to dual-license and stops a competitor from hosting your code closed.
-   MIT or Apache gives that away.
+7. **Licence.** Deferred, which is fine while all the code is yours: an unlicensed public repo can be
+   read but not legally used. Choose before the first outside contribution (afterwards, relicensing
+   needs every contributor's agreement) and before the first release people are meant to install.
+   Immich and Ente are both AGPL-3.0. AGPL with a contributor licence agreement keeps dual licensing
+   open and stops a competitor hosting the code closed; MIT or Apache gives that away.
+8. **Grants and identities.** Sharing with a local user, a user on another server, and a guest with
+   a link are one model (see [SHARING.md](SHARING.md)). It goes in the first schema, even though
+   sharing between servers ships later.
 
 ---
 
@@ -167,8 +176,9 @@ taken at 11pm in Tokyo belongs to that day in Tokyo.
 
 ### Server tables (Postgres)
 
-`user`, `library`, `library_member` (partner sharing), `asset`, `asset_file`, `album`,
-`album_asset`, `album_member`, `share_link`, `person`, `face` (bounding box, embedding, person),
+`user`, `library`, `asset`, `asset_file`, `album`, `album_asset` (with `added_by`), `identity`
+(local, remote or guest), `grant` (who may do what to an album or a library, partner sharing
+included; see [SHARING.md](SHARING.md)), `remote_server`, `remote_scope`, `person`, `face` (bounding box, embedding, person),
 `asset_embedding` (model id, vector), `asset_text` (OCR text and `tsvector`), `place` (offline
 reverse geocoding from GeoNames), `device`, `upload`, `upload_part`, `tombstone` (checksums the user
 deleted), `change_log`, `op_log` (operation ids already applied), and the job queue's tables.
@@ -365,7 +375,25 @@ minutes are free on a public repository and billed at a premium on a private one
 grows anyway, a used Apple-silicon Mac mini is the cheapest real fix. Rented cloud Macs work, but
 some bill by the day, and none can reach a phone on your desk over USB.
 
-### iOS (target iOS 18+, designed for 26/27 and Liquid Glass)
+### Distribution: sideloading for now
+
+The iOS app ships through SideStore and AltStore, as comical does, and the Android APK directly.
+What that costs:
+
+- **No push on iOS.** A free Apple ID can't be given the push entitlement. Shared-album activity and
+  "backup paused" come from a background refresh that checks the server and posts a local
+  notification. Android's sideloaded APK can still use FCM. The push gateway waits for the App
+  Store.
+- **Slots and app ids.** A free account runs three sideloaded apps, SideStore included, so Imagery
+  and comical together fill it. Each app extension uses another of the account's ten app ids a week.
+  Keep extensions to the share extension and one widget extension.
+- **The signature expires every seven days.** A backup app that silently stops is the worst
+  failure there is. The app reads its provisioning profile's expiry date (comical's widget code
+  already reads the embedded profile) and warns ahead of time. The server flags a device that
+  stopped checking in, on the web and in the other apps.
+- Nothing else in the design changes when the app moves to the stores.
+
+### iOS (target iOS 26+, Liquid Glass throughout)
 
 - **Tabs:** Library, Collections and Search (the system search tab), as Photos has had again since
   iOS 26, through expo-router's native tabs over the real `UITabBarController`.
@@ -383,7 +411,7 @@ some bill by the day, and none can reach a phone on your desk over USB.
 - **Extensions:** a share extension ("Save to Imagery"), WidgetKit widgets (memories, a featured
   photo) and App Intents, in Swift through `@bacons/apple-targets`, as comical's widgets are.
 
-### Android (target API 30+, designed for 36 and Material 3 Expressive)
+### Android (target API 34+, Android 14; designed for 36 and Material 3 Expressive)
 
 - **Shell:** expo-router's native tabs (Material bottom navigation), edge to edge, with predictive
   back. A rail on wide screens may need a custom bar, as comical has.
@@ -536,7 +564,7 @@ embedding. Results are ranked together, so "beach Lisbon 2023" works.
   there. Ente runs CLIP on phones already, so this is proven.
 - **Face clustering runs on the server**, over the whole library. Device-only mode clusters on the
   phone over the device's photos.
-- **Check model licences before choosing** (**Decide**). SigLIP 2 is Apache-2.0 and multilingual.
+- **Check model licences before choosing** (still open). SigLIP 2 is Apache-2.0 and multilingual.
   MobileCLIP2 is small and fast but ships under Apple's ML research licence (`apple-amlr`); read it
   before using it in a paid service. InsightFace's pretrained face models, the common default, are
   licensed for non-commercial research only. Use permissively licensed detection and recognition
@@ -621,6 +649,8 @@ flowchart TB
 - **One instance per customer, running the self-host image.** One code path; per-customer
   rollouts and rollback; and "take it home" in either direction, since a pg_dump plus a storage
   copy moves a library between hosted and self-hosted.
+- **Two customers sharing an album is sharing between servers**, between two instances in the same
+  cell, over the same protocol a self-hosted server uses ([SHARING.md](SHARING.md)).
 - **Instances are stateless** (all state is in Postgres and object storage), so they can be
   scheduled anywhere and stop when idle (Fly Machines autostop, or Kubernetes with KEDA). Phones
   upload at random times, and a cold start of a second or two is fine for a background upload.
@@ -640,7 +670,15 @@ flowchart TB
 
 ## Security and privacy
 
-- **The main library is not end-to-end encrypted** (**Decide**). On your own server it guards you
+- **Every connection is encrypted in transit,** whether or not the library is end-to-end encrypted.
+  The two are different things. TLS stops anyone between a phone and the server from reading or
+  changing anything, and that is what remote access to a home server needs. End-to-end encryption
+  would also hide the photos from the server itself, which on your own server guards you from
+  yourself. Off the LAN the app speaks only HTTPS, and plain HTTP is allowed only to local and
+  private addresses. A server gets its certificate in one of four ways: a reverse proxy with Let's
+  Encrypt (Caddy does it unattended), Tailscale's certificates, Connect, or a self-signed one whose
+  fingerprint the pairing QR code carries, so the app pins it and nothing else.
+- **The main library is not end-to-end encrypted.** On your own server it guards you
   from yourself. Hosted, it would cost server-side search, faces, transcoding, share-link previews
   and ML on the web, which is the feature set this product is copying. Ente shows full end-to-end
   encryption can be built, and also that every feature then costs more and some go away (no ML on
@@ -804,70 +842,62 @@ both apps build in CI, even while one leads.
    read-only web timeline, and the conformance suite skeleton.
 2. **Backup.** The media kit, Android first, then Swift. Device timeline, viewer, background
    backup, merged remote timeline, free up space.
-3. **Library.** Albums, favorites, archive, trash, partner sharing, shared albums and links, web
-   upload and management, the map, metadata search, the push gateway (shared albums need it).
-4. **Intelligence.** The ML service, CLIP search, people, OCR, memories, on-device indexing.
-5. **Breadth.** Editing, external libraries, the Google Takeout importer, a desktop folder backup,
+3. **Library.** Albums, favorites, archive, trash, the map, metadata search, web upload and
+   management. Sharing on grants: same-server albums and partner sharing, view links, collect links,
+   and the app joining by link. Notifications from background refresh while iOS is sideloaded.
+4. **Sharing between servers** ([SHARING.md](SHARING.md) → Phasing, step 5).
+5. **Intelligence.** The ML service, CLIP search, people, OCR, memories, on-device indexing.
+6. **Breadth.** Editing, external libraries, the Google Takeout importer, a desktop folder backup,
    Locked Folder.
-6. **Hosted.** The control plane, cells, billing, Connect, offsite backup.
+7. **Hosted.** The control plane, cells, billing, Connect, offsite backup, and the push gateway
+   once the iOS app is in the App Store.
 
 ---
 
 ## Open decisions
 
-Grouped by what each one blocks. Each has a recommendation.
+### Decided
 
-### Before the first commit
+- **End-to-end encryption:** none for the main library; TLS on every connection; a Locked Folder
+  and offsite backups are end-to-end encrypted.
+- **Licence:** deferred until the first outside contribution or the first release meant to be
+  installed, whichever comes first.
+- **Name, bundle id and domain:** "Imagery" and `com.porksphere.imagery` for now. With
+  sideloading, a later rename costs a sign-in and a re-scan, since the phone's database is rebuilt
+  from the photo library and the server.
+- **Distribution:** sideloading for now (see [Distribution](#distribution-sideloading-for-now)).
+- **Delete:** delete means everywhere, to a 30-day trash, with undo. Free up space is the
+  separate "this device only" action. A delete made on another device asks before removing the
+  local copy.
+- **Albums:** Imagery keeps its own. The iPhone's albums show read-only under "On this device".
+- **What backs up:** the whole library by default, as Google Photos does on iOS.
+- **Minimum versions:** iOS 26 and Android 14 (API 34). That means no fallbacks for Liquid Glass,
+  `BGContinuedProcessingTask`, user-initiated data transfer jobs or partial photo access.
+- **Accounts:** a server has many accounts (a family, friends), each with its own library. The app
+  signs in to one at a time, with its database kept per server and account so an account switcher
+  can come later.
 
-1. **End-to-end encryption.** Server-side processing with a Locked Folder (recommended), or full
-   end-to-end encryption like Ente? This shapes the server's whole design.
-2. **Licence, and whether the repo is public.** AGPL-3.0 with a CLA (recommended for a hosting
-   business), or permissive? A public repo also gets free macOS runner minutes, and without a Mac
-   every iOS build runs on one.
-3. **Name, bundle id and domain.** "Imagery" is a common word, so check store listings and
-   trademarks before it goes into `com.porksphere.imagery`. A bundle id can't change once the app
-   ships, and the domain goes into every Connect hostname.
-4. **Distribution.** App Store and Play (recommended), or sideloading only, as comical does? A free
-   Apple ID can't get the push entitlement, so sideloaded installs get no shared-album or "backup
-   paused" notifications. Each extension also uses one of a free account's few app ids. A paid
-   subscription business won't reach many people through sideloading. Recommended: a paid Apple
-   developer account from the start, TestFlight for testing, and SideStore as an extra channel.
+### Still open
 
-### Before backup (phase 2)
-
-5. **Delete semantics.** Recommended: Google Photos' rule. Delete means everywhere (device, server
-   and every other device), to a 30-day trash, with undo. Free up space is the separate "this
-   device only" action. A delete made on another device asks before removing the local copy,
-   because iOS always shows its own prompt.
-6. **Living beside the system Photos app.** Imagery keeps its own albums (recommended, as Google
-   Photos does on iOS), or mirrors the iPhone's albums into PhotoKit? Also, what backs up by
-   default: everything (recommended on iOS), or only the camera folder (Google Photos' Android
-   default)?
-7. **Which app leads.** Android, where the media kit's loop is fast and background backup is less
-   constrained, or iOS, for comical's SideStore audience? The TypeScript side lands on both at once
-   either way.
-8. **Minimum versions.** Recommended: iOS 18 (the zoom transition) and Android 11, API 30
-   (MediaStore generations and trash requests; Android 10 would need fallbacks for both).
-
-### Later
-
-9. **Models (phase 4).** SigLIP 2, or MobileCLIP2 once its licence is checked; and which face
+1. **Which app leads** in phase 2: Android, where the media kit's loop is fast, or iOS, for comical's
+   audience? The TypeScript side lands on both at once either way.
+2. **Sharing** ([SHARING.md](SHARING.md) → Open decisions): guest identity, collect links on the
+   hosted service, default caps, and when sharing between servers ships.
+3. **Models (phase 5).** SigLIP 2, or MobileCLIP2 once its licence is checked; and which face
    models. The phone and the server must use the same image model, so this is chosen once.
-10. **The first hosted product (phase 6).** Managed instances, or Connect and offsite backup for
-    self-hosters? The second needs much less infrastructure and doesn't compete with the free
-    product. Pricing (storage tiers, or a price per instance) shapes how usage is metered.
-11. **A Mac.** It would make the media kit's Swift loop cheap. Nothing else in this design depends
-    on it.
+4. **The first hosted product.** Managed instances, or Connect and offsite backup for self-hosters?
+   The second needs much less infrastructure and doesn't compete with the free product. Pricing
+   (storage tiers, or a price per instance) shapes how usage is metered.
+5. **A Mac.** It would make the media kit's Swift loop cheap. Nothing else in this design depends
+   on it.
 
 ### Defaults taken unless you say otherwise
 
-- One server and one account per app install.
 - Originals only. No "storage saver" recompression.
 - Crash reports opt-in, no analytics. A self-hosted server makes no outbound calls unless its admin
   turns them on.
 - Maps: MapKit on iOS. MapLibre with OpenFreeMap tiles on Android and the web, with the tile source
   configurable.
-- No federation in v1. Share links cover people on other servers.
 - Self-hosted servers have local accounts and OIDC. Hosted instances sign in through the control
   plane, which acts as their OIDC provider.
 - Stable Expo and React Native releases. A beta only where comical has already proven it.

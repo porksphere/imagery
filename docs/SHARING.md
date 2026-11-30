@@ -1,0 +1,229 @@
+# Sharing: on one server, between servers, and with people who have no account
+
+Status: investigation, 2026-11-30. It extends [ARCHITECTURE.md](ARCHITECTURE.md). Nothing here is
+built.
+
+## What people want to do
+
+1. **Share an album with someone on the same server**, such as family, so they can view it or add
+   to it.
+2. **Share with someone on another Imagery server.** Hosting runs one instance per customer, so any
+   two hosted customers are on different servers. This is the common case, not an edge case.
+3. **Share with someone who has no Imagery at all**, who views it in a browser.
+4. **Collect photos from people who have no Imagery,** such as wedding guests uploading from a
+   browser. Immich has this ("Allow public user to upload" on a shared link), and so does Ente
+   ("Collect photos").
+5. **Join from the app with no server:** someone using the app in device-only mode opens a link,
+   sees the album in the app, and adds photos from their camera roll.
+6. **Partner sharing,** where a whole library is shared. Same server only at first. Across servers
+   it uses the same machinery with a library in place of an album.
+
+## The model: an album lives on its owner's server, and everyone else holds a grant
+
+One concept covers all six cases. A **grant** gives an identity some permissions on a scope (an
+album, or a library for partner sharing):
+
+```
+grant
+  scope_id         album or library
+  grantee          local user | remote user (bob@photos.bob.net) | guest | anyone with the link
+  can              a set of: view, contribute, comment, manage
+  token_hash       for link grants and guests
+  password_hash, expires_at, upload_cap, needs_approval
+  revoked_at
+
+identity
+  kind             local | remote | guest
+  handle           alice, or bob@photos.bob.net
+  server_id        for remote identities
+  display_name, email (verified or not)
+```
+
+Every request that touches a shared album resolves to an identity and a grant, and is checked
+against `can`. Sharing on one server is the same code with no network hop, so there is one path to
+build and test. The sync feed already filters by scope, and a grant is what puts a scope in front of
+someone.
+
+Every album item records `added_by`, an identity. The UI shows it ("Added by Bob"), and it is what
+lets a contributor remove their own items.
+
+## Five ways in
+
+| Who | What holds the grant | What they get |
+|---|---|---|
+| A user on the same server | Their session | Whatever the grant allows, in the app and on the web |
+| A browser with no account | The link's secret. For contributing, a name and a guest token kept in the browser | View; add photos if the link allows; remove what they added, for as long as their token lasts |
+| The app with no server | The app redeems the link and keeps a guest token for that album | The album in the app beside their device photos; add from the camera roll with the same part uploads |
+| A user on another server | Their server redeems the link or accepts an invite, and holds a grant bound to its key | The album in Collections like a local one, on all their devices and their web app |
+| A guest who verifies an email (later) | A magic link that proves the address | Uploads attributed across devices and browsers |
+
+## Collect links: uploads from people with no account
+
+**How it behaves**
+
+- The link has an "Allow adding photos" switch. A visitor sees the album, taps Add, enters a name
+  once, and uploads from the browser. Files are hashed in a Web Worker and sent with the same
+  resumable part uploads the apps use.
+- Contributions belong to the album owner's library and count against the owner's storage, as with
+  Immich and Ente. They are attributed to the name the guest gave.
+- A guest can remove their own uploads for as long as their token lasts. Immich's links don't allow
+  this, and it is worth doing.
+- Per link, the owner sets an expiry, a password, caps per guest and in total, and whether items
+  need approval before they appear. The owner is notified of new uploads.
+
+**Keeping it safe.** This is a public upload endpoint, often on someone's home server.
+
+- **Only photos and videos are accepted,** checked by their content, not their filename. SVG and
+  HTML are never accepted.
+- **Nothing a guest uploads is shown before it is processed.** Viewers see the re-encoded preview.
+  Originals download as attachments, with `X-Content-Type-Options: nosniff` and a sandboxing CSP.
+- **Caps and expiry are on by default.** The owner can raise them.
+- **Rate limits** per address and per link. Uploads stop before the owner's storage runs out.
+- **Hosted (Decide):** anonymous uploads make the hosted service a host of content from unknown
+  people, with the legal duties that brings (takedowns, reporting obligations). Recommended: collect
+  links on hosted instances require a verified email, and self-hosters choose for themselves.
+
+## Between servers
+
+### Why not ActivityPub
+
+ActivityPub is built for public posts sent to followers. Private collections and per-person access
+are bolted on, deletes are best-effort, and it has no notion of syncing large originals. JSON-LD,
+inboxes and actor documents are a lot of machinery for a private family album. Pixelfed builds a
+photo social network on it, which is a different product. Imagery borrows the parts that fit:
+`name@domain` addresses, well-known discovery, and signed HTTP requests. Publishing a public album
+to the fediverse could come later as an export.
+
+Also considered: replicating the album onto every member's server, as Matrix replicates rooms. That
+needs a conflict-resolution layer (an event graph or CRDTs) for little gain over one home for each
+album.
+
+### The shape
+
+The album stays on its owner's server. A member's server is one more subscriber to that album's
+scope. It uses the same change feed and the same part uploads that phones use, over a signed
+channel between servers.
+
+```mermaid
+sequenceDiagram
+  participant Bob as Bob's app
+  participant B as Bob's server
+  participant A as Alice's server
+  Note over A: Alice shares "Lisbon 2026" with bob@photos.bob.net
+  A->>B: AlbumInvite (signed)
+  B->>Bob: invitation
+  Bob->>B: accept
+  B->>A: redeem (signed), grant bound to B's key
+  loop whenever the album changes
+    A->>B: ScopeChanged ping (signed, no data)
+    B->>A: GET the album's feed since the cursor (signed)
+    A-->>B: JSON Lines: items, deletes, members, comments
+  end
+  B-->>Bob: the album, through Bob's own feed
+  Bob->>B: add 12 photos
+  B->>A: part uploads (signed), added_by bob@photos.bob.net
+```
+
+- **Addresses and discovery.** A user is `name@domain`.
+  `GET https://<domain>/.well-known/imagery` returns the instance id, its public keys, and the API
+  and federation versions it speaks. A server with no public address can't federate. It can still
+  hand out links to anyone who can reach it. Connect gives a home server a public address, which
+  makes federation one of Connect's selling points.
+- **Server identity.** Every request between servers is signed with the instance's Ed25519 key
+  (the key pair every server makes on first start), using HTTP Message Signatures (RFC 9421). Keys
+  come from `.well-known`, are cached, and are rotated by listing the old key and the new one
+  together for a while.
+- **Two ways in, one result.** Alice can invite a handle: her server sends a signed `AlbumInvite`,
+  and Bob's server shows it to Bob. Or Alice sends a link, Bob opens it in his app, and his server
+  redeems it. Either way Alice's server ends up holding a grant for `bob@photos.bob.net`, bound to
+  Bob's server's key, which she can revoke on its own. A link made for one person stops working
+  once it is redeemed. A link for anyone keeps working.
+- **Pull, prompted by pings.** Bob's server pulls the album's feed from a cursor, exactly as a phone
+  pulls its own. When something changes, Alice's server sends a signed `ScopeChanged` ping, and
+  Bob's server pulls on the ping or on a timer. Pings carry no data, so a lost or forged one costs
+  nothing. Either server can be offline for days and catch up from the cursor.
+- **Media.** Bob's server fetches thumbnails and previews from Alice's server on demand and caches
+  them. Bob's phones only ever talk to Bob's server, so Alice's server sees one server, not every
+  member's devices and addresses. Originals are fetched only when someone views full resolution,
+  downloads, or saves to their library.
+- **Contributions are copied in.** When Bob adds photos, Bob's server uploads them to Alice's
+  server, signed, with `added_by` set to Bob. All of an album's photos live on the album's server.
+  The alternative, leaving them on Bob's server and pointing at them, makes the album depend on every
+  contributor's server being up. Home servers sleep, lose power and sit on slow upload links. The
+  cost is storage on the owner's side, which the grant's caps bound.
+- **Save to my library.** Bob can copy an album photo into his own library, as Google Photos'
+  "Save" does. His server fetches the original and adds it like any upload, so it stays his if the
+  album goes away.
+- **Comments and likes** live on the album's server and arrive through the feed.
+- **Revoking and leaving.** A revoked grant stops working at once on Alice's side, and Bob's server
+  gets a `GrantRevoked` ping and drops its cached copies. The UI is honest about the limit: a server
+  that has received photos can keep them, just as anyone who was sent a photo can. Removal can't be
+  enforced on a server you don't run.
+- **Deletes.** The owner's deletes flow through the feed. A contributor deleting their own item is a
+  signed request.
+- **Reachability.** Pulling needs Bob's server to reach Alice's. Pings need the reverse. If Alice's
+  pings can't reach Bob's server, it polls instead. If Bob's server can't reach Alice's, nothing
+  federates.
+- **Versions.** Servers upgrade independently. The federation protocol has its own version,
+  advertised in `.well-known`, and two servers use the highest version they share. Feed event types
+  are versioned already, for phones.
+- **Abuse.** Federation is invite-only. There is no follow and no public directory, so a server
+  only hears from servers its own users have shared with. Admins can block a server or turn
+  federation off. Requests from each remote server are rate-limited, and contributions are capped
+  per grant.
+
+### On the subscribing server
+
+Bob's server records a `remote_scope` (origin server, origin scope id, its grant, its cursor) and
+caches the album's items as remote assets, each keyed by origin server and origin id. To Bob's own
+devices it is just another scope in their feed, so the apps need nothing new beyond the "from
+alice@…" label.
+
+## "Some other kind of account"
+
+| Identity for a guest | Cost | Verdict |
+|---|---|---|
+| A name, as Immich and Ente do | None. Attribution is whatever name they type | Yes, first |
+| A verified email (magic link) | The server must send mail: SMTP settings when self-hosted, or a mail relay run by the cloud service, like the push gateway | Yes, when the server can send mail |
+| Their own Imagery server | Covered by federation | Yes |
+| Sign in with Google or Apple | Every self-hosted server would have to register as a Google and an Apple OAuth client. Almost nobody would. It only works through a broker you run ("Imagery ID", an OIDC provider every server trusts), which puts a central service in a self-hosted product | Not unless names and emails prove too open |
+
+## The hosted service
+
+With one instance per customer, two hosted customers sharing an album is federation between two
+instances in the same cell. It uses the same protocol. The cell can shorten the network path, and
+nothing else changes. That is why grants and identities belong in the first schema, even though
+federation ships later.
+
+## Phasing
+
+1. **Grants and identities in the first schema.** Same-server sharing and partner sharing are built
+   on them.
+2. **View links** in the browser.
+3. **Collect links:** uploads from a browser, with caps, approval, and removal of your own uploads.
+4. **The app joins by link** with no server (guests in device-only mode).
+5. **Between servers:** discovery, signatures, invites and link redemption, pull with pings, the
+   media cache, contributions copied in.
+6. **Later:** partner sharing across servers, verified-email guests, publishing public albums to the
+   fediverse.
+
+Steps 1 to 4 need no trust between servers and cover most real use. Step 5 is the large one. The
+conformance suite gets a second server in Docker to test it: an invite, a contribution while one
+server is offline, a revocation, a version mismatch.
+
+## Open decisions
+
+1. **Guest identity:** a name only, or a name with an optional verified email? Recommended: a name,
+   plus email wherever the server can send mail.
+2. **Collect links on the hosted service:** open to anonymous guests, or verified email only?
+   Recommended: verified email on hosted; self-hosters choose.
+3. **Default caps for collect links:** expiry, items per guest, total size.
+4. **When federation ships:** with the first version of sharing, or after links? Recommended: after.
+   Links cover most of what people do, and federation is the largest piece of work here.
+
+## Sources
+
+- Immich: [sharing](https://docs.immich.app/features/sharing/),
+  [shared albums (v1.106 docs, on who can delete uploads)](https://v1.106.1.archive.immich.app/docs/features/shared-albums)
+- Ente: [public links](https://help.ente.io/photos/features/sharing-and-collaboration/public-links),
+  [collect photos](https://help.ente.io/photos/features/collect)
