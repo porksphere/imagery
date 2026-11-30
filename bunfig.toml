@@ -1,0 +1,4 @@
+# A flat node_modules: React Native's CocoaPods autolinking and native build paths expect packages at
+# node_modules/<pkg>, and Bun's isolated store nests them past the path lengths Windows builds allow.
+[install]
+linker = "hoisted"

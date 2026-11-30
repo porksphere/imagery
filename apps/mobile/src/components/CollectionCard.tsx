@@ -1,0 +1,71 @@
+import { Image } from 'expo-image'
+import { SymbolView, type SFSymbol } from 'expo-symbols'
+import { PlatformColor, Pressable, StyleSheet, Text, View } from 'react-native'
+
+/** Photos' pinned cards: the newest picture, rounded with continuous corners, its name over it. */
+export function PinnedCard({ title, cover, badge, size, onPress }: {
+  title: string
+  cover: string | undefined
+  badge?: SFSymbol
+  size: number
+  onPress: () => void
+}) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title}>
+      <View style={[styles.card, { width: size, height: size }]}>
+        {cover ? <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
+        {badge && <SymbolView name={badge} tintColor="white" size={22} style={styles.badge} />}
+        <Text style={styles.overlayTitle} numberOfLines={2}>
+          {title}
+        </Text>
+      </View>
+    </Pressable>
+  )
+}
+
+/** Album cards: the picture, then the album's name and how many it holds beneath. */
+export function AlbumCard({ title, count, cover, size, onPress }: {
+  title: string
+  count: number
+  cover: string | undefined
+  size: number
+  onPress: () => void
+}) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title} style={{ width: size }}>
+      <View style={[styles.card, { width: size, height: size }]}>
+        {cover ? (
+          <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" />
+        ) : (
+          <SymbolView name="photo.on.rectangle" tintColor={PlatformColor('tertiaryLabel')} size={40} style={styles.empty} />
+        )}
+      </View>
+      <Text style={styles.title} numberOfLines={1}>
+        {title}
+      </Text>
+      <Text style={styles.count}>{count.toLocaleString()}</Text>
+    </Pressable>
+  )
+}
+
+const styles = StyleSheet.create({
+  card: {
+    borderRadius: 20,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+    backgroundColor: PlatformColor('secondarySystemBackground'),
+    justifyContent: 'flex-end',
+  },
+  badge: { position: 'absolute', top: 10, right: 10, width: 22, height: 22 },
+  overlayTitle: {
+    color: 'white',
+    fontSize: 17,
+    fontWeight: '600',
+    padding: 12,
+    textShadowColor: 'rgba(0,0,0,0.45)',
+    textShadowRadius: 6,
+  },
+  empty: { alignSelf: 'center', marginBottom: 'auto', marginTop: 'auto', width: 40, height: 40 },
+  title: { marginTop: 6, fontSize: 15, fontWeight: '500', color: PlatformColor('label') },
+  count: { fontSize: 15, color: PlatformColor('secondaryLabel') },
+})

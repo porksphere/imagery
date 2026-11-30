@@ -1,0 +1,83 @@
+import { router } from 'expo-router'
+import { SymbolView } from 'expo-symbols'
+import type { ReactNode } from 'react'
+import { PlatformColor, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { AccessGate } from '@/components/AccessGate'
+import { AlbumCard, PinnedCard } from '@/components/CollectionCard'
+import { type AlbumInfo, useAlbums } from '@/lib/albums'
+import { type Scope, scopeKey, useAssets } from '@/lib/library'
+
+const SIDE = 16
+const SPACING = 12
+
+function open(scope: Scope, title: string) {
+  router.push({ pathname: '/album/[id]', params: { id: scopeKey(scope), title } })
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <View style={styles.section}>
+      <View style={styles.heading}>
+        <Text style={styles.headingText}>{title}</Text>
+        <SymbolView name="chevron.right" tintColor={PlatformColor('tertiaryLabel')} size={17} style={styles.chevron} />
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+        {children}
+      </ScrollView>
+    </View>
+  )
+}
+
+function Pinned({ scope, title, size, badge }: { scope: Scope; title: string; size: number; badge?: 'heart.fill' }) {
+  const { assets } = useAssets(scope)
+  return <PinnedCard title={title} cover={assets.at(-1)?.id} badge={badge} size={size} onPress={() => open(scope, title)} />
+}
+
+function AlbumTile({ album, size }: { album: AlbumInfo; size: number }) {
+  const scope: Scope = { kind: 'album', id: album.id }
+  const { assets } = useAssets(scope)
+  return (
+    <AlbumCard title={album.title} count={assets.length} cover={assets.at(-1)?.id} size={size} onPress={() => open(scope, album.title)} />
+  )
+}
+
+function CollectionsBody() {
+  const { width } = useWindowDimensions()
+  const albums = useAlbums()
+  // Three cards across a phone, as in Photos, and more as the window widens.
+  const across = Math.max(3, Math.floor((width - SIDE * 2 + SPACING) / 170))
+  const size = (width - SIDE * 2 - SPACING * (across - 1)) / across
+  return (
+    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+      <Section title="Pinned">
+        <Pinned scope={{ kind: 'favorites' }} title="Favorites" size={size} badge="heart.fill" />
+        <Pinned scope={{ kind: 'videos' }} title="Videos" size={size} />
+        <Pinned scope={{ kind: 'screenshots' }} title="Screenshots" size={size} />
+      </Section>
+      {albums.length > 0 && (
+        <Section title="Albums">
+          {albums.map((album) => (
+            <AlbumTile key={album.id} album={album} size={size} />
+          ))}
+        </Section>
+      )}
+    </ScrollView>
+  )
+}
+
+export default function Collections() {
+  return (
+    <AccessGate>
+      <CollectionsBody />
+    </AccessGate>
+  )
+}
+
+const styles = StyleSheet.create({
+  content: { paddingBottom: 32 },
+  section: { marginTop: 18 },
+  heading: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: SIDE, marginBottom: 10, gap: 4 },
+  headingText: { fontSize: 22, fontWeight: '700', color: PlatformColor('label') },
+  chevron: { width: 17, height: 17 },
+  row: { paddingHorizontal: SIDE, gap: SPACING },
+})

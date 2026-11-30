@@ -1,0 +1,45 @@
+{
+  "expo": {
+    "name": "Imagery",
+    "slug": "imagery",
+    "version": "0.1.0",
+    "scheme": "imagery",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
+    "ios": {
+      "bundleIdentifier": "com.porksphere.imagery",
+      "supportsTablet": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.porksphere.imagery"
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Imagery shows the photos on this iPhone, and backs them up to your own server when you connect one.",
+          "savePhotosPermission": "Imagery saves photos you duplicate or download to your library.",
+          "isAccessMediaLocationEnabled": true
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "26.0",
+            "ccacheEnabled": true
+          }
+        }
+      ],
+      "expo-video"
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

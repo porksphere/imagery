@@ -1,0 +1,14 @@
+# Every screen and feature, with its status on each platform: done, building (written, not yet
+# checked on a device), planned, or never (with why).
+# docs/ARCHITECTURE.md → Keeping three clients in step.
+
+library-grid:      { ios: building, android: planned, web: done }
+library-pinch-zoom: { ios: planned, android: planned, web: never }   # web: a window is resized instead
+long-press-menu:   { ios: building, android: planned, web: planned }
+viewer:            { ios: building, android: planned, web: done }
+viewer-filmstrip:  { ios: planned, android: planned, web: planned }
+favorites:         { ios: building, android: planned, web: done }
+collections:       { ios: building, android: planned, web: planned }
+search:            { ios: planned, android: planned, web: planned }
+backup:            { ios: planned, android: planned, web: never }    # web: uploads instead
+server-connect:    { ios: planned, android: planned, web: done }

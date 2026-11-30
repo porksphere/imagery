@@ -1,0 +1,183 @@
+name: ios
+
+# Builds the iOS app on macOS, unsigned, and publishes each build as a SideStore/AltStore source that
+# re-signs it on the phone with a free Apple ID (docs/ARCHITECTURE.md → Distribution).
+#
+#   ios-app        Release, with its JavaScript inside: the app as it is.
+#   ios-devclient  Debug with expo-dev-client: loads JavaScript from `bun run dev:mobile` on your
+#                  computer, so only native changes need a new build.
+#
+# Both carry the same bundle id, so installing one replaces the other.
+
+on:
+  push:
+    paths:
+      - apps/mobile/**
+      - packages/contracts/**
+      - bun.lock
+      - .github/workflows/ios.yml
+  workflow_dispatch: {}
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+env:
+  VERSION: 0.1.${{ github.run_number }}
+
+jobs:
+  build:
+    name: build (${{ matrix.channel }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - channel: ios-app
+            configuration: Release
+          - channel: ios-devclient
+            configuration: Debug
+    # Xcode 27 and the iOS 27 SDK: without it, what the app asks of iOS 27 compiles away.
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+
+      - run: bun install --frozen-lockfile
+
+      - name: Generate the native project
+        working-directory: apps/mobile
+        run: bunx expo prebuild --platform ios --no-install
+
+      - uses: actions/cache@v4
+        with:
+          path: apps/mobile/ios/Pods
+          key: pods-${{ hashFiles('bun.lock', 'apps/mobile/app.json') }}
+
+      - name: Install pods
+        working-directory: apps/mobile/ios
+        run: pod install
+
+      - name: Stamp the version
+        working-directory: apps/mobile/ios
+        run: |
+          set -euo pipefail
+          PLIST=$(ls */Info.plist | grep -v '^Pods/' | head -1)
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" "$PLIST"
+
+      - name: Build an unsigned archive
+        working-directory: apps/mobile/ios
+        run: |
+          set -euo pipefail
+          WORKSPACE=$(ls -d *.xcworkspace | head -1)
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$(basename "$WORKSPACE" .xcworkspace)" \
+            -configuration ${{ matrix.configuration }} \
+            -sdk iphoneos \
+            -archivePath "$RUNNER_TEMP/imagery.xcarchive" \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            DEBUG_INFORMATION_FORMAT=dwarf \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            > "$RUNNER_TEMP/xcodebuild.log" 2>&1 \
+            || { grep -E "error:|\*\* ARCHIVE FAILED" "$RUNNER_TEMP/xcodebuild.log" | head -50; exit 1; }
+          tail -3 "$RUNNER_TEMP/xcodebuild.log"
+
+      - name: Package the IPA
+        run: |
+          set -euo pipefail
+          APP=$(ls -d "$RUNNER_TEMP/imagery.xcarchive/Products/Applications/"*.app | head -1)
+          mkdir -p "$RUNNER_TEMP/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/Payload/"
+          (cd "$RUNNER_TEMP" && zip -qry "${{ matrix.channel }}.ipa" Payload)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.channel }}
+          path: ${{ runner.temp }}/${{ matrix.channel }}.ipa
+
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.channel }}-xcodebuild-log
+          path: ${{ runner.temp }}/xcodebuild.log
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - channel: ios-app
+            name: Imagery
+            notes: The app as it is, with its JavaScript inside.
+          - channel: ios-devclient
+            name: Imagery (dev client)
+            notes: Loads its JavaScript from `bun run dev:mobile` on your computer. Rebuild only for native changes.
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.channel }}
+          path: ${{ runner.temp }}/ipa
+
+      - name: Publish the IPA and its SideStore source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          CHANNEL=${{ matrix.channel }}
+          IPA="$RUNNER_TEMP/ipa/$CHANNEL.ipa"
+          BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/$CHANNEL"
+          cp apps/mobile/assets/icon.png "$RUNNER_TEMP/icon.png"
+          jq -n \
+            --arg name "${{ matrix.name }}" \
+            --arg channel "$CHANNEL" \
+            --arg version "$VERSION" \
+            --arg date "$(date -u +%Y-%m-%d)" \
+            --arg notes "${{ matrix.notes }}" \
+            --arg url "$BASE/$CHANNEL.ipa" \
+            --arg icon "$BASE/icon.png" \
+            --argjson size "$(stat -c%s "$IPA")" \
+            '{
+              name: $name,
+              identifier: ("com.porksphere.imagery.source." + $channel),
+              apps: [{
+                name: $name,
+                bundleIdentifier: "com.porksphere.imagery",
+                developerName: "porksphere",
+                localizedDescription: "A self-hosted photo library. Unsigned; SideStore or AltStore re-signs it on the phone.",
+                iconURL: $icon,
+                tintColor: "FF6F7D",
+                versions: [{ version: $version, date: $date, localizedDescription: $notes, downloadURL: $url, size: $size }],
+                version: $version,
+                versionDate: $date,
+                versionDescription: $notes,
+                downloadURL: $url,
+                size: $size
+              }]
+            }' > "$RUNNER_TEMP/apps.json"
+          gh release delete "$CHANNEL" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          gh release create "$CHANNEL" "$IPA" "$RUNNER_TEMP/apps.json" "$RUNNER_TEMP/icon.png" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "${{ matrix.name }} $VERSION" \
+            --notes "${{ matrix.notes }} Add this source in SideStore or AltStore: $BASE/apps.json"

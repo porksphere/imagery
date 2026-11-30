@@ -11,7 +11,10 @@ moves away from it.
   erasable syntax: no enums, no namespaces, no parameter properties, and relative imports name
   their `.ts` file. SQLite through `better-sqlite3`.
 - `apps/web`: the web app, React and Vite, served by the server in production.
-- `packages/contracts`: the API and sync event types as zod schemas, imported by both.
+- `apps/mobile`: the iOS and Android app, Expo SDK 58 with expo-router. Built in CI on macOS; it
+  hot-reloads from any OS through the dev client (docs/ARCHITECTURE.md → Iterating without a Mac).
+- `packages/contracts`: the API and sync event types as zod schemas, imported by all of them.
+- `spec/`: a spec per screen, and the parity list.
 
 # Rules the code depends on
 
@@ -31,7 +34,14 @@ bug the shape is defending against, a decision that looks wrong until you know w
 
 # Icons
 
-lucide everywhere (`lucide-react` on the web).
+lucide on the web (`lucide-react`). On iOS, SF Symbols: the system bars and menus draw only SF
+Symbols, and the app's own badges match them, as Apple Photos does.
+
+# The iOS app looks like Apple Photos
+
+Apple Photos (iOS 26/27) is the reference for the iOS app's tabs, bars, menus, card corners, the
+long-press preview and the viewer. Each screen's spec is in `spec/screens/`, and `spec/parity.yaml`
+says what each platform has.
 
 # Testing
 
