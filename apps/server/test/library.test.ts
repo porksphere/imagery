@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { existsSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
@@ -291,5 +292,33 @@ describe('watching', () => {
       found = [...(await h.assets()).values()].some((a) => a.path === 'Alice/Dropped/IMG_20250101_120000.jpg')
     }
     assert.ok(found)
+  })
+})
+
+describe('iPhone photos', () => {
+  let h: Harness
+  before(async () => {
+    h = await harness()
+  })
+  after(() => h.close())
+
+  const hasHeifEnc = (() => {
+    try {
+      execFileSync('heif-enc', ['--version'], { stdio: 'ignore' })
+      return true
+    } catch {
+      return false
+    }
+  })()
+
+  it('draws thumbnails for HEVC-coded HEIC, which sharp alone cannot decode', { skip: !hasHeifEnc && 'needs heif-enc' }, async () => {
+    const jpg = await makePhoto(h.server, outside('src.jpg'), { width: 600, height: 400, color: { r: 30, g: 120, b: 200 } })
+    execFileSync('heif-enc', ['-q', '70', jpg, '-o', join(h.root, 'Alice', 'IMG_5000.HEIC')], { stdio: 'ignore' })
+    await h.settle()
+    const asset = [...(await h.assets()).values()].find((a) => a.path === 'Alice/IMG_5000.HEIC')!
+    assert.ok(asset.thumbhash)
+    assert.equal(asset.width, 600)
+    assert.equal(asset.height, 400)
+    assert.equal((await h.request('GET', api.thumbnail(asset.id))).status, 200)
   })
 })

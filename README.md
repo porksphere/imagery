@@ -9,7 +9,8 @@ The design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
 
 ## Running it
 
-Needs Node 22.18 or later, [Bun](https://bun.sh), and `ffmpeg` on the PATH.
+Needs Node 22.18 or later, [Bun](https://bun.sh), and `ffmpeg` on the PATH. For iPhone photos
+(HEIC), libheif's `heif-dec` (or `heif-convert`) on the PATH, or ffmpeg 7.1 or later.
 
 ```bash
 bun install
@@ -33,6 +34,19 @@ IMAGERY_LIBRARY=/path/to/photos IMAGERY_WEB_DIST=apps/web/dist bun run start
 | `IMAGERY_PORT` | Defaults to 4100. |
 | `IMAGERY_WEB_DIST` | The built web app to serve at `/`. |
 | `IMAGERY_FFMPEG` | ffmpeg's path, when it isn't on the PATH. |
+| `IMAGERY_HEIF_DEC` | libheif's decoder, when it isn't on the PATH. |
+
+## Docker
+
+On a NAS or a Linux server:
+
+```bash
+docker compose up -d
+```
+
+`./library` is your photos, as ordinary files; `./data` is the database and thumbnails, which can
+be rebuilt from the library. On a Windows or macOS PC, run it natively instead: Docker Desktop
+doesn't pass file changes in a mounted folder through to the container.
 
 ## Checks
 

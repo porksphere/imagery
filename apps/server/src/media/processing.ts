@@ -266,9 +266,32 @@ export class Processing {
       await sharp(abs, { failOn: 'none' }).metadata()
       await sharp(abs, { failOn: 'none' }).resize(8).toBuffer()
       return abs
-    } catch {
-      // sharp's own libvips can't decode HEVC-coded HEIC, which is what iPhones shoot; ffmpeg can.
-      return this.#frame(abs, false)
+    } catch (err) {
+      // sharp's own libvips can't decode HEVC-coded HEIC, which is what iPhones shoot. libheif's tool
+      // can, applying the file's rotation as it decodes; ffmpeg 7.1 and later can too, as a last resort.
+      if (!/\.(heic|heif)$/i.test(abs)) throw err
+      return this.#heif(abs, assetId).catch(() => this.#frame(abs, false))
+    }
+  }
+
+  async #heif(abs: string, assetId: string): Promise<Buffer> {
+    mkdirSync(join(this.#config.dataDir, 'tmp'), { recursive: true })
+    const out = join(this.#config.dataDir, 'tmp', `${assetId}.png`)
+    // heif-dec since libheif 1.18; heif-convert before it.
+    const tools = process.env.IMAGERY_HEIF_DEC ? [process.env.IMAGERY_HEIF_DEC] : ['heif-dec', 'heif-convert']
+    try {
+      for (const tool of tools) {
+        const ran = await run(tool, [abs, out])
+        if (ran === 'missing') continue
+        // A file holding several images is written as out-1.png, out-2.png…; the first is the primary.
+        for (const candidate of [out, out.replace(/\.png$/, '-1.png')]) {
+          if (existsSync(candidate)) return await readFile(candidate)
+        }
+      }
+      throw new Error('no libheif decoder')
+    } finally {
+      await rm(out, { force: true })
+      await rm(out.replace(/\.png$/, '-1.png'), { force: true })
     }
   }
 
@@ -289,4 +312,12 @@ export class Processing {
       })
     })
   }
+}
+
+function run(command: string, args: string[]): Promise<'ok' | 'failed' | 'missing'> {
+  return new Promise((resolve) => {
+    const child = spawn(command, args, { stdio: 'ignore' })
+    child.on('error', (err: NodeJS.ErrnoException) => resolve(err.code === 'ENOENT' ? 'missing' : 'failed'))
+    child.on('close', (code) => resolve(code === 0 ? 'ok' : 'failed'))
+  })
 }

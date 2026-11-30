@@ -1,0 +1,12 @@
+# Imagery on a NAS or a Linux server. On a Windows or macOS PC, use the desktop host instead
+# (docs/LIBRARY.md): Docker Desktop doesn't pass file changes in a mounted folder through.
+services:
+  imagery:
+    image: ghcr.io/porksphere/imagery:latest
+    build: .
+    ports:
+      - 4100:4100
+    volumes:
+      - ./library:/library   # your photos, as ordinary files
+      - ./data:/data         # the database and thumbnails; rebuildable from the library
+    restart: unless-stopped
