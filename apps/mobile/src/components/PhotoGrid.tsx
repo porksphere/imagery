@@ -3,7 +3,6 @@ import { Stack } from 'expo-router'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { PlatformColor, StyleSheet, Text, View } from 'react-native'
 import { GestureDetector } from 'react-native-gesture-handler'
-import Animated from 'react-native-reanimated'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { deleteAssets, setFavorite, shareAsset } from '@/lib/actions'
 import { useAlbums } from '@/lib/albums'
@@ -174,46 +173,44 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
         <GestureDetector gesture={zoom.gesture}>
           <View style={styles.root} onLayout={(e) => setBox(e.nativeEvent.layout)}>
             {width > 0 && (
-              <Animated.View style={[StyleSheet.absoluteFill, styles.live, zoom.liveStyle]}>
-                <LegendList
-                  ref={zoom.list as never}
-                  key={columns}
-                  data={assets}
-                  numColumns={columns}
-                  keyExtractor={(a) => a.id}
-                  renderItem={renderItem}
-                  extraData={`${size}:${aspectRatio}:${selecting}:${selected.size}:${albums.length}`}
-                  getFixedItemSize={() => size + gap}
-                  estimatedItemSize={size + gap}
-                  recycleItems
-                  initialScrollAtEnd={!opened.current}
-                  drawDistance={size * 6}
-                  contentInsetAdjustmentBehavior="automatic"
-                  scrollEnabled={!zoom.zooming}
-                  scrollEventThrottle={16}
-                  onScroll={(e) => zoom.onListScroll(e.nativeEvent.contentOffset.y)}
-                  onLoad={() => {
-                    opened.current = true
-                    zoom.onListLoad()
-                  }}
-                  style={styles.root}
-                  ListFooterComponent={
-                    <View style={styles.footer} onLayout={(e) => zoom.onFooterHeight(e.nativeEvent.layout.height)}>
-                      <LimitedAccessNote />
-                      {done && (
-                        <Text style={styles.count}>
-                          {[
-                            counts.photos && `${counts.photos.toLocaleString()} ${counts.photos === 1 ? 'Photo' : 'Photos'}`,
-                            counts.videos && `${counts.videos.toLocaleString()} ${counts.videos === 1 ? 'Video' : 'Videos'}`,
-                          ]
-                            .filter(Boolean)
-                            .join(', ') || (filter === 'all' ? 'No photos yet' : 'Nothing matches this filter')}
-                        </Text>
-                      )}
-                    </View>
-                  }
-                />
-              </Animated.View>
+              <LegendList
+                ref={zoom.list as never}
+                key={columns}
+                data={assets}
+                numColumns={columns}
+                keyExtractor={(a) => a.id}
+                renderItem={renderItem}
+                extraData={`${size}:${aspectRatio}:${selecting}:${selected.size}:${albums.length}`}
+                getFixedItemSize={() => size + gap}
+                estimatedItemSize={size + gap}
+                recycleItems
+                initialScrollAtEnd={!opened.current}
+                drawDistance={size * 6}
+                contentInsetAdjustmentBehavior="automatic"
+                scrollEnabled={!zoom.zooming}
+                scrollEventThrottle={16}
+                onScroll={(e) => zoom.onListScroll(e.nativeEvent.contentOffset.y)}
+                onLoad={() => {
+                  opened.current = true
+                  zoom.onListLoad()
+                }}
+                style={[styles.root, zoom.zooming && styles.away]}
+                ListFooterComponent={
+                  <View style={styles.footer} onLayout={(e) => zoom.onFooterHeight(e.nativeEvent.layout.height)}>
+                    <LimitedAccessNote />
+                    {done && (
+                      <Text style={styles.count}>
+                        {[
+                          counts.photos && `${counts.photos.toLocaleString()} ${counts.photos === 1 ? 'Photo' : 'Photos'}`,
+                          counts.videos && `${counts.videos.toLocaleString()} ${counts.videos === 1 ? 'Video' : 'Videos'}`,
+                        ]
+                          .filter(Boolean)
+                          .join(', ') || (filter === 'all' ? 'No photos yet' : 'Nothing matches this filter')}
+                      </Text>
+                    )}
+                  </View>
+                }
+              />
             )}
             {zoom.layers}
             <InsetsProbe onInsets={zoom.onInsets} />
@@ -228,7 +225,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: PlatformColor('systemBackground') },
   marker: { position: 'absolute', width: 0, height: 0 },
-  live: { transformOrigin: 'left top' },
+  away: { opacity: 0 },
   shade: {
     position: 'absolute',
     top: 0,
