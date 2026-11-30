@@ -2,21 +2,32 @@ import { Image } from 'expo-image'
 import { Link } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import { memo, useEffect, useRef } from 'react'
-import { PixelRatio, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, setFavorite, shareAsset } from '@/lib/actions'
 import type { AlbumInfo } from '@/lib/albums'
 import { duration } from '@/lib/format'
 import type { GridAsset } from '@/lib/library'
 import { noteOrigin, registerTile, type TileView, useTileHidden } from '@/lib/viewer-transition'
 
-/** Seven device pixels: Photos' cells are barely rounded, measured off its grid on a 3x screen. */
-const RADIUS = PixelRatio.roundToNearestPixel(7 / PixelRatio.get())
+// One style object per corner and state, never an array: the Link's Slot spreads its child's style
+// as an object, and spread from an array the square lost its shape and drew 0 tall.
+const squares = new Map<string, object>()
+function squareStyle(radius: number, hidden: boolean): object {
+  const key = `${radius}:${hidden}`
+  let style = squares.get(key)
+  if (!style) {
+    style = { aspectRatio: 1, borderRadius: radius, borderCurve: 'continuous', overflow: 'hidden', opacity: hidden ? 0 : 1 }
+    squares.set(key, style)
+  }
+  return style
+}
 
 interface Props {
   asset: GridAsset
   column: number
   columns: number
   gap: number
+  radius: number
   scopeKey: string
   albums: AlbumInfo[]
   /** The whole picture in its square, not cropped to fill it. */
@@ -39,6 +50,7 @@ export const GridCell = memo(function GridCell({
   column,
   columns,
   gap,
+  radius,
   scopeKey,
   albums,
   aspectRatio,
@@ -89,7 +101,7 @@ export const GridCell = memo(function GridCell({
       <View style={slot}>
         <Pressable
           ref={square}
-          style={hidden ? styles.squareHidden : styles.square}
+          style={squareStyle(radius, hidden)}
           onPress={() => onToggle(asset.id)}
           accessibilityState={{ selected }}
           accessibilityRole="button"
@@ -107,7 +119,7 @@ export const GridCell = memo(function GridCell({
         <Link.Trigger>
           <Pressable
             ref={square}
-            style={hidden ? styles.squareHidden : styles.square}
+            style={squareStyle(radius, hidden)}
             onPressIn={() => noteOrigin(asset.id)}
             accessibilityRole="imagebutton"
             accessibilityLabel={asset.video ? 'Video' : 'Photo'}
@@ -148,10 +160,6 @@ export const GridCell = memo(function GridCell({
 })
 
 const styles = StyleSheet.create({
-  // One style object each, never an array: the Link's Slot spreads its child's style as an object,
-  // and spread from an array the square lost its shape and drew 0 tall.
-  square: { aspectRatio: 1, borderRadius: RADIUS, borderCurve: 'continuous', overflow: 'hidden' },
-  squareHidden: { aspectRatio: 1, borderRadius: RADIUS, borderCurve: 'continuous', overflow: 'hidden', opacity: 0 },
   fill: { flex: 1 },
   heart: {
     position: 'absolute',

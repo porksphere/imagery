@@ -18,7 +18,17 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   the count, and holds for the viewer the grid opens.
 - **Grid:** square crops, edge to edge, five device pixels between columns and between rows alike
   (1.67pt on a 3x screen), each cell barely rounded: seven device pixels, continuous. Three columns
-  at rest on a phone; pinching moves between densities (later, with the native grid).
+  at rest on a phone.
+- **Pinch:** moves between densities, 3, 5, 9 and 17 across on a phone (counted off Photos):
+  gaps of five, five, three and no device pixels, corners of seven, seven, four and none. Mid-pinch
+  the density under the fingers and the next one are both on screen, each scaled so the photo
+  under the fingers stays under them and its tiles the same size in both, crossfading between 20%
+  and 80% of the way; tiles that sit elsewhere in the other density show double for a moment, as
+  in Photos. One pinch carries on through the densities; past the first and last the grid gives up
+  to a quarter and springs back. Let go, it settles on the nearest density, or the next one in the
+  pinch's direction when flicked. The density holds across grids for the session. Not yet: the
+  month label over the densest grid and the date under the title at three across, with Years,
+  Months and All at the bottom.
 - **Cell badges:** a white filled heart at the bottom-left of a favorite; a video's duration at the
   bottom-right.
 - **Tap:** the photo alone flies out of its tile onto the screen, the tile's square crop opening

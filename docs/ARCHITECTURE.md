@@ -380,9 +380,10 @@ The first cut (phase 2's start) is TypeScript over Expo's own modules, with no n
 own yet: the system tab bar and stacks, expo-media-library for the device's photos, link previews
 and menus for the long press, expo-image, expo-video and Liquid Glass through expo-glass-effect. The
 move between grid and viewer is its own, on Reanimated and Gesture Handler, in the viewer, which a
-tab presents as a transparent modal over its grid. The grid is a React Native list until the media kit's native grid
-replaces it, which is also when pinching between densities arrives. Each screen's spec, after Apple
-Photos, is in `spec/screens/`.
+tab presents as a transparent modal over its grid. The grid is a React Native list until the media
+kit's native grid replaces it; its pinch between densities draws the other densities as still
+layers over the list while the pinch runs. Each screen's spec, after Apple Photos, is in
+`spec/screens/`.
 
 ### Iterating without a Mac
 

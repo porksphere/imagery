@@ -1,24 +1,19 @@
 import { LegendList } from '@legendapp/list/react-native'
 import { Stack } from 'expo-router'
-import { useCallback, useMemo, useState } from 'react'
-import { PixelRatio, PlatformColor, StyleSheet, Text, View } from 'react-native'
+import { useCallback, useMemo, useRef, useState } from 'react'
+import { PlatformColor, StyleSheet, Text, View } from 'react-native'
+import { GestureDetector } from 'react-native-gesture-handler'
+import Animated from 'react-native-reanimated'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { deleteAssets, setFavorite, shareAsset } from '@/lib/actions'
 import { useAlbums } from '@/lib/albums'
+import { geometry, levelsFor, radiusFor, useGridLevel } from '@/lib/grid-levels'
 import { useAspectRatioGrid } from '@/lib/grid-options'
 import { FILTERS, type Filter, type GridAsset, listKey, type Scope, useAssets } from '@/lib/library'
 import { NavBarTitle } from '../../modules/nav-bar-title'
 import { GridCell } from './GridCell'
+import { InsetsProbe, useGridZoom } from './GridZoom'
 import { LimitedAccessNote } from './AccessGate'
-
-/** Five device pixels, between columns and between rows alike, as Photos spaces its grid. */
-const GAP = PixelRatio.roundToNearestPixel(5 / PixelRatio.get())
-
-function columnsFor(width: number): number {
-  if (width >= 1000) return 7
-  if (width >= 700) return 5
-  return 3
-}
 
 function itemCount(n: number): string {
   return `${n.toLocaleString()} ${n === 1 ? 'Item' : 'Items'}`
@@ -26,8 +21,9 @@ function itemCount(n: number): string {
 
 /**
  * Photos' grid: square cells edge to edge, oldest at the top and opening at the newest, running up
- * under a title drawn white over a dark shade and the soft edge. It stays inside the safe area at the sides, so where
- * the tab bar is a column beside it, the column has the edge to itself.
+ * under a title drawn white over a dark shade and the soft edge, and pinched between densities. It
+ * stays inside the safe area at the sides, so where the tab bar is a column beside it, the column
+ * has the edge to itself.
  */
 export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   const [filter, setFilter] = useState<Filter>('all')
@@ -35,13 +31,33 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   const albums = useAlbums()
   const [aspectRatio, setAspectRatio] = useAspectRatioGrid()
   const insets = useSafeAreaInsets()
-  const [width, setWidth] = useState(0)
-  const columns = columnsFor(width)
-  const size = (width - GAP * (columns - 1)) / columns
+  const [box, setBox] = useState({ width: 0, height: 0 })
+  const width = box.width
+  const [storedLevel, setLevel] = useGridLevel()
+  const densities = useMemo(() => levelsFor(width), [width])
+  const level = Math.min(storedLevel, densities.length - 1)
+  const levels = useMemo(
+    () => densities.map((columns) => geometry(width, columns, assets.length)),
+    [densities, width, assets.length],
+  )
+  const { columns, gap, tile: size } = levels[level]!
+  const radius = radiusFor(columns)
+  // The list opens on the newest once; after a pinch it is put where the pinch left it instead.
+  const opened = useRef(false)
   const key = listKey(scope, filter)
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const overPhotos = assets.length > 0
+  const zoom = useGridZoom({
+    assets,
+    levels,
+    level,
+    width,
+    height: box.height,
+    aspectRatio,
+    enabled: !selecting && overPhotos,
+    onLevel: setLevel,
+  })
 
   const toggle = useCallback((id: string) => {
     setSelected((current) => {
@@ -68,7 +84,8 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
         asset={item}
         column={index % columns}
         columns={columns}
-        gap={GAP}
+        gap={gap}
+        radius={radius}
         scopeKey={key}
         albums={albums}
         aspectRatio={aspectRatio}
@@ -77,7 +94,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
         onToggle={toggle}
       />
     ),
-    [columns, key, albums, aspectRatio, selecting, selected, toggle],
+    [columns, gap, radius, key, albums, aspectRatio, selecting, selected, toggle],
   )
 
   const chosen = [...selected]
@@ -154,41 +171,55 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
         </Stack.Toolbar>
       )}
       <SafeAreaView edges={['left', 'right']} style={styles.root}>
-        <View style={styles.root} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-          {width > 0 && (
-            <LegendList
-              key={columns}
-              data={assets}
-              numColumns={columns}
-              keyExtractor={(a) => a.id}
-              renderItem={renderItem}
-              extraData={`${size}:${aspectRatio}:${selecting}:${selected.size}:${albums.length}`}
-              getFixedItemSize={() => size + GAP}
-              estimatedItemSize={size + GAP}
-              recycleItems
-              initialScrollAtEnd
-              drawDistance={size * 6}
-              contentInsetAdjustmentBehavior="automatic"
-              style={styles.root}
-              ListFooterComponent={
-                <View style={styles.footer}>
-                  <LimitedAccessNote />
-                  {done && (
-                    <Text style={styles.count}>
-                      {[
-                        counts.photos && `${counts.photos.toLocaleString()} ${counts.photos === 1 ? 'Photo' : 'Photos'}`,
-                        counts.videos && `${counts.videos.toLocaleString()} ${counts.videos === 1 ? 'Video' : 'Videos'}`,
-                      ]
-                        .filter(Boolean)
-                        .join(', ') || (filter === 'all' ? 'No photos yet' : 'Nothing matches this filter')}
-                    </Text>
-                  )}
-                </View>
-              }
-            />
-          )}
-          {overPhotos && <View pointerEvents="none" style={[styles.shade, { height: insets.top + 110 }]} />}
-        </View>
+        <GestureDetector gesture={zoom.gesture}>
+          <View style={styles.root} onLayout={(e) => setBox(e.nativeEvent.layout)}>
+            {width > 0 && (
+              <Animated.View style={[StyleSheet.absoluteFill, styles.live, zoom.liveStyle]}>
+                <LegendList
+                  ref={zoom.list as never}
+                  key={columns}
+                  data={assets}
+                  numColumns={columns}
+                  keyExtractor={(a) => a.id}
+                  renderItem={renderItem}
+                  extraData={`${size}:${aspectRatio}:${selecting}:${selected.size}:${albums.length}`}
+                  getFixedItemSize={() => size + gap}
+                  estimatedItemSize={size + gap}
+                  recycleItems
+                  initialScrollAtEnd={!opened.current}
+                  drawDistance={size * 6}
+                  contentInsetAdjustmentBehavior="automatic"
+                  scrollEnabled={!zoom.zooming}
+                  scrollEventThrottle={16}
+                  onScroll={(e) => zoom.onListScroll(e.nativeEvent.contentOffset.y)}
+                  onLoad={() => {
+                    opened.current = true
+                    zoom.onListLoad()
+                  }}
+                  style={styles.root}
+                  ListFooterComponent={
+                    <View style={styles.footer} onLayout={(e) => zoom.onFooterHeight(e.nativeEvent.layout.height)}>
+                      <LimitedAccessNote />
+                      {done && (
+                        <Text style={styles.count}>
+                          {[
+                            counts.photos && `${counts.photos.toLocaleString()} ${counts.photos === 1 ? 'Photo' : 'Photos'}`,
+                            counts.videos && `${counts.videos.toLocaleString()} ${counts.videos === 1 ? 'Video' : 'Videos'}`,
+                          ]
+                            .filter(Boolean)
+                            .join(', ') || (filter === 'all' ? 'No photos yet' : 'Nothing matches this filter')}
+                        </Text>
+                      )}
+                    </View>
+                  }
+                />
+              </Animated.View>
+            )}
+            {zoom.layers}
+            <InsetsProbe onInsets={zoom.onInsets} />
+            {overPhotos && <View pointerEvents="none" style={[styles.shade, { height: insets.top + 110 }]} />}
+          </View>
+        </GestureDetector>
       </SafeAreaView>
     </>
   )
@@ -197,6 +228,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: PlatformColor('systemBackground') },
   marker: { position: 'absolute', width: 0, height: 0 },
+  live: { transformOrigin: 'left top' },
   shade: {
     position: 'absolute',
     top: 0,
