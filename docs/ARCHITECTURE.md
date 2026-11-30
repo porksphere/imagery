@@ -34,8 +34,10 @@ themselves, and sells a few extras to people who do.
 - **Sync is a gapless change feed plus an outbox.** The server streams changes as JSON Lines from a
   cursor. The device sends its edits as idempotent operations. Uploads go in parts that map onto
   each OS's background transfer APIs and onto S3 multipart uploads.
-- **Originals are immutable.** Edits are non-destructive. Thumbnails, previews and transcodes are
-  disposable and can be rebuilt.
+- **Self-hosted, the library is a folder of ordinary files.** Browse it in Explorer, edit photos in
+  any program, drop files in, and Imagery follows. It never rewrites a photo, writes what it knows to
+  XMP sidecars, and could rebuild itself from the folder alone (see [LIBRARY.md](LIBRARY.md)).
+  Thumbnails, previews and transcodes are disposable and live elsewhere.
 - **The server is one image, plus Postgres with pgvector, plus an optional ML service.** There is no
   Redis: jobs run from a queue in Postgres. Media processing uses libvips, ffmpeg and exiftool.
 - **Machine learning runs in both places.** The server indexes everything it holds. The phone
@@ -125,10 +127,13 @@ These get settled first. Everything else can move.
 2. **Asset identity.** A server asset id (UUIDv7) plus a content checksum: SHA-256 of the original
    file's bytes. SHA-256 is built into CryptoKit, `MessageDigest`, Node and WebCrypto, and ARM
    phones accelerate it in hardware. The checksum is how a device photo and a server photo are known
-   to be the same photo, so the algorithm can never quietly change.
+   to be the same photo, so the algorithm can never quietly change. An asset keeps every checksum it
+   has had, so a phone's copy still matches after the file is edited on the PC.
 3. **The sync cursor's meaning.** Clients store it. If it can skip a change, data silently goes
    missing. See [Sync](#sync).
-4. **Originals are immutable, and an asset is a set of files.** A Live Photo is a HEIC and a MOV.
+4. **Imagery never rewrites a photo, and an asset is a set of files.** Other programs may change a
+   file, and Imagery follows ([LIBRARY.md](LIBRARY.md)). Its own edits are new files beside the
+   original. A Live Photo is a HEIC and a MOV.
    An edited iPhone photo is the original, the rendered version and the adjustment data. A Motion
    Photo is a JPEG with an MP4 inside it. A model of one file per asset breaks on day one.
 5. **Each embedding is stored with its `model_id`.** Vectors from different models never mix.
@@ -167,8 +172,13 @@ asset                         one thing in the timeline
 asset_file                    every file that makes up or derives from an asset
   asset_id
   role          original | rendition | paired_video | sidecar | thumbnail | preview | transcode | motion_video
-  storage_key, mime, bytes, checksum, width, height
+  path          from the library root (an object key on the hosted service)
+  file_id       the inode or NTFS file id, to follow renames
+  mime, bytes, checksum, width, height
   generator     which pipeline version made it (null for originals)
+
+asset_version                 every checksum an asset's original has had
+  asset_id, checksum, seen_at
 ```
 
 The timeline groups by the photo's **local** date (`taken_at + taken_offset`), not by UTC. A photo
@@ -181,7 +191,7 @@ taken at 11pm in Tokyo belongs to that day in Tokyo.
 included; see [SHARING.md](SHARING.md)), `remote_server`, `remote_scope`, `person`, `face` (bounding box, embedding, person),
 `asset_embedding` (model id, vector), `asset_text` (OCR text and `tsvector`), `place` (offline
 reverse geocoding from GeoNames), `device`, `upload`, `upload_part`, `tombstone` (checksums the user
-deleted), `change_log`, `op_log` (operation ids already applied), and the job queue's tables.
+deleted), `asset_version`, `change_log`, `op_log` (operation ids already applied), and the job queue's tables.
 
 ### Device tables (SQLite, owned by the core)
 
@@ -350,9 +360,9 @@ Every change to it is a CI round trip on iOS, so it is designed to change rarely
   full-screen overlay with a shared-element transition. Its actions (share, delete, add to album,
   info) are callbacks into TypeScript. This keeps the bars-and-navigation seam behind comical's
   `docs/NATIVE-HACKS.md` away from the place it would hurt most.
-- **Android first.** Android Studio runs on Windows and Linux, with an emulator, a phone over USB
-  and Compose previews. Shape a module there, where the loop is fast, then port it to Swift, where
-  the loop is slow.
+- **Try ideas where the loop is fast.** iOS ships first, but a module's shape (its props, its
+  events, its slice of the database) can be tried out in Kotlin first. Android Studio runs on
+  Windows with an emulator, a phone over USB and Compose previews, so iterating there is quick.
 - **The background runner is native and dumb.** It is woken with no JavaScript running, by a
   `URLSession` event, a WorkManager job or a `BGProcessingTask`, and it does one thing: hash what
   the scan found, ask the server what is missing, queue the parts, and record the results in
@@ -530,19 +540,21 @@ servers and for hosting costs.
 
 ### Storage
 
-A storage driver interface with two implementations: local filesystem and S3-compatible.
+Two modes behind one storage driver interface:
 
-- **Self-hosted originals use a readable layout**, from a template
-  (`library/<user>/<yyyy>/<mm>/<filename>`), with metadata edits written to XMP sidecars. A
-  self-hoster's files stay useful outside Imagery. That is a selling point.
-- **Hosted originals use opaque keys** under each instance's prefix.
-- **Derivatives live apart from originals**, can sit on faster or cheaper storage, and are never
-  backed up, since they can be rebuilt.
-- **External libraries:** read-only folders (an existing NAS photo share), scanned periodically,
-  since inotify is unreliable on network shares.
-- **Importers:** Google Takeout first (its JSON sidecars carry the real dates and places). The
-  biggest wall around switching is getting out of Google.
-- **Export:** everything, with metadata, at any time.
+- **Self-hosted, the library is a folder of ordinary files** ([LIBRARY.md](LIBRARY.md)). It can be
+  browsed and edited in any program. Imagery places what it receives by a readable template, never
+  moves what you put there yourself, and writes what it knows to XMP sidecars. It follows edits,
+  moves and new files made by anything else, and the folder alone can rebuild the library. An
+  account can be pointed at an existing folder, a NAS share included, which network shares get by
+  periodic scans.
+- **Hosted, storage is managed:** opaque keys under each instance's prefix in object storage, with
+  the database as the source of truth. Its export writes the folder layout.
+- **Derivatives live apart from the photos,** in the app's data folder or a storage prefix of their
+  own. They can sit on faster or cheaper storage and are never backed up, since they can be rebuilt.
+- **Importers:** Google Takeout first, since its JSON sidecars carry the real dates and places.
+  The biggest wall around switching is getting out of Google.
+- **Export:** everything, with metadata, at any time. A folder library is its own export.
 
 ### Search
 
@@ -590,6 +602,9 @@ services:
 
 - That is three containers, one of them optional. Immich's default setup runs four, including
   Redis/Valkey.
+- **On a PC, use the desktop host** ([LIBRARY.md](LIBRARY.md) → Where the server runs): a tray app
+  that runs the server natively against a folder. Docker Desktop on Windows and macOS gets no
+  file-change events from a mounted host folder, so Docker is for NAS boxes and Linux servers.
 - **Getting to the server:** the app stores a home URL and an away URL and switches by network.
   Tailscale works without setup. **Connect** (paid, below) works with no port forwarding.
 - **Finding the server:** Bonjour/mDNS (`_imagery._tcp`) on the LAN, or scanning a QR code from the
@@ -612,8 +627,8 @@ services:
    TLS, so it can't read traffic. The home server gets its certificate through ACME DNS-01, with
    the control plane writing the DNS record.
 3. **Offsite backup** for self-hosters: an encrypted, incremental copy of the originals and a
-   database dump, with the key held only by the owner. Originals are immutable and content-hashed,
-   so it is incremental by construction.
+   database dump, with the key held only by the owner. Files are content-hashed and their versions
+   kept, so it is incremental by construction.
 4. **Push gateway**, free: a self-hosted server can't hold the app's APNs and FCM credentials, so
    notifications (shared album activity, "backup paused") go through a relay. Payloads are encrypted
    to the device, as Matrix push gateways do it.
@@ -791,7 +806,8 @@ stale.
   `planned` line in `parity.yaml`.
 - **Most features are TypeScript only:** a model, a presenter, and a renderer per platform. The
   renderers are the mechanical part, and the part an agent is good at.
-- **Media kit changes go Android first**, locally, then to Swift through CI.
+- **Media kit changes ship on iOS first.** They can be tried out in Kotlin first, where the loop is
+  fast.
 - **The web is not a third copy of the phone app.** It is a desktop surface: bulk management,
   uploads from a computer, server admin, sharing. It shares the core, so it uses the same names,
   rules and wording, but its screens are its own, and backup and on-device features have no web
@@ -838,16 +854,19 @@ are most at home there.
 Each phase ends with something usable. The core targets both platforms from the first commit, and
 both apps build in CI, even while one leads.
 
-1. **Foundations.** Contracts, data model, the server's upload, processing, buckets and feed, a
-   read-only web timeline, and the conformance suite skeleton.
-2. **Backup.** The media kit, Android first, then Swift. Device timeline, viewer, background
-   backup, merged remote timeline, free up space.
+1. **Foundations.** Contracts, the data model, the folder library (layout, sidecars, the scanner and
+   watcher), the server's upload, processing, buckets and feed, a read-only web timeline, and the
+   conformance suite skeleton.
+2. **Backup, iOS first.** The media kit, the device timeline, the viewer, background backup, the
+   merged remote timeline, and free up space. Then Android.
 3. **Library.** Albums, favorites, archive, trash, the map, metadata search, web upload and
    management. Sharing on grants: same-server albums and partner sharing, view links, collect links,
-   and the app joining by link. Notifications from background refresh while iOS is sideloaded.
+   and the app joining by link. Notifications from background refresh while iOS is sideloaded. The
+   desktop host, Windows first.
 4. **Sharing between servers** ([SHARING.md](SHARING.md) → Phasing, step 5).
 5. **Intelligence.** The ML service, CLIP search, people, OCR, memories, on-device indexing.
-6. **Breadth.** Editing, external libraries, the Google Takeout importer, a desktop folder backup,
+6. **Breadth.** Editing, the Google Takeout importer, folder backup from computers that aren't the
+   server,
    Locked Folder.
 7. **Hosted.** The control plane, cells, billing, Connect, offsite backup, and the push gateway
    once the iOS app is in the App Store.
@@ -873,22 +892,24 @@ both apps build in CI, even while one leads.
 - **What backs up:** the whole library by default, as Google Photos does on iOS.
 - **Minimum versions:** iOS 26 and Android 14 (API 34). That means no fallbacks for Liquid Glass,
   `BGContinuedProcessingTask`, user-initiated data transfer jobs or partial photo access.
+- **The lead app:** iOS.
+- **Sharing:** see [SHARING.md](SHARING.md) → Decided.
 - **Accounts:** a server has many accounts (a family, friends), each with its own library. The app
   signs in to one at a time, with its database kept per server and account so an account switcher
   can come later.
 
 ### Still open
 
-1. **Which app leads** in phase 2: Android, where the media kit's loop is fast, or iOS, for comical's
-   audience? The TypeScript side lands on both at once either way.
-2. **Sharing** ([SHARING.md](SHARING.md) → Open decisions): guest identity, collect links on the
-   hosted service, default caps, and when sharing between servers ships.
-3. **Models (phase 5).** SigLIP 2, or MobileCLIP2 once its licence is checked; and which face
-   models. The phone and the server must use the same image model, so this is chosen once.
-4. **The first hosted product.** Managed instances, or Connect and offsite backup for self-hosters?
-   The second needs much less infrastructure and doesn't compete with the free product. Pricing
-   (storage tiers, or a price per instance) shapes how usage is metered.
-5. **A Mac.** It would make the media kit's Swift loop cheap. Nothing else in this design depends
+1. **The library folder** ([LIBRARY.md](LIBRARY.md) → Open decisions): month or day folders,
+   writing metadata into files, and embedded Postgres or PGlite on the desktop host.
+2. **Models:** later, before phase 5. SigLIP 2, or MobileCLIP2 once its licence is checked, and which
+   face models. The phone and the server must use the same image model, so this is chosen once.
+3. **What to sell first:** later, before phase 7. Either run people's servers for them (managed
+   hosting, the way Google Photos sells storage), or sell add-ons to people who run their own:
+   Connect, an address that reaches a home server from anywhere with no router setup, and offsite
+   backup, an encrypted copy of a home server's photos in case the PC dies. The add-ons need much
+   less infrastructure and make the free self-hosted version better, not a competitor.
+4. **A Mac.** It would make the media kit's Swift loop cheap. Nothing else in this design depends
    on it.
 
 ### Defaults taken unless you say otherwise

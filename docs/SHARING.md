@@ -65,7 +65,9 @@ lets a contributor remove their own items.
   once, and uploads from the browser. Files are hashed in a Web Worker and sent with the same
   resumable part uploads the apps use.
 - Contributions belong to the album owner's library and count against the owner's storage, as with
-  Immich and Ente. They are attributed to the name the guest gave.
+  Immich and Ente. They are attributed to the name the guest gave, or their email once verified, and
+  stored under the owner's folder (`Alice/Contributions/Lisbon 2026/`, see
+  [LIBRARY.md](LIBRARY.md)).
 - A guest can remove their own uploads for as long as their token lasts. Immich's links don't allow
   this, and it is worth doing.
 - Per link, the owner sets an expiry, a password, caps per guest and in total, and whether items
@@ -77,11 +79,25 @@ lets a contributor remove their own items.
   HTML are never accepted.
 - **Nothing a guest uploads is shown before it is processed.** Viewers see the re-encoded preview.
   Originals download as attachments, with `X-Content-Type-Options: nosniff` and a sandboxing CSP.
-- **Caps and expiry are on by default.** The owner can raise them.
+- **Caps and expiry are on by default,** set in one place in code. A server setting overrides them,
+  and each link can override the server:
+
+  ```ts
+  // apps/server/src/sharing/collect-defaults.ts
+  export const COLLECT_LINK_DEFAULTS = {
+    expiresAfterDays: 30,
+    maxItemsPerGuest: 500,
+    maxBytesPerGuest: 10 * GiB,
+    maxBytesPerLink: 50 * GiB,
+    maxFileBytes: 4 * GiB,
+    needsApproval: false,
+    requireVerifiedEmail: false, // true on hosted instances
+  } as const
+  ```
 - **Rate limits** per address and per link. Uploads stop before the owner's storage runs out.
-- **Hosted (Decide):** anonymous uploads make the hosted service a host of content from unknown
-  people, with the legal duties that brings (takedowns, reporting obligations). Recommended: collect
-  links on hosted instances require a verified email, and self-hosters choose for themselves.
+- **Hosted:** anonymous uploads would make the hosted service a host of content from unknown
+  people, with the legal duties that brings (takedowns, reporting obligations). So collect links on
+  hosted instances require a verified email. Self-hosters choose for themselves.
 
 ## Between servers
 
@@ -211,15 +227,13 @@ Steps 1 to 4 need no trust between servers and cover most real use. Step 5 is th
 conformance suite gets a second server in Docker to test it: an invite, a contribution while one
 server is offline, a revocation, a version mismatch.
 
-## Open decisions
+## Decided
 
-1. **Guest identity:** a name only, or a name with an optional verified email? Recommended: a name,
-   plus email wherever the server can send mail.
-2. **Collect links on the hosted service:** open to anonymous guests, or verified email only?
-   Recommended: verified email on hosted; self-hosters choose.
-3. **Default caps for collect links:** expiry, items per guest, total size.
-4. **When federation ships:** with the first version of sharing, or after links? Recommended: after.
-   Links cover most of what people do, and federation is the largest piece of work here.
+1. **Guest identity:** a name, plus an optional verified email wherever the server can send mail.
+2. **Collect links on the hosted service:** verified email only. Self-hosters choose.
+3. **Default caps:** the values in `COLLECT_LINK_DEFAULTS` above for now, kept in one place so they
+   are easy to change.
+4. **When federation ships:** after links (phasing step 5).
 
 ## Sources
 
