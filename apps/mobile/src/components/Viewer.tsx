@@ -285,7 +285,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   }
 
   const bars = controls && open && !leaving
-  // A photo only on the server is shown, not changed: its actions are the photo library's for now.
+  // A photo only on the server can be favorited there; the other actions are the photo library's.
   const onPhone = !isRemote(current.id)
   return (
     <View
@@ -337,7 +337,6 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
           <Stack.Toolbar.Button
             icon={current.favorite ? 'heart.fill' : 'heart'}
             accessibilityLabel={current.favorite ? 'Unfavorite' : 'Favorite'}
-            disabled={!onPhone}
             onPress={() => setFavorite(current.id, !current.favorite)}
           />
           <Stack.Toolbar.Button icon="info.circle" accessibilityLabel="Info" onPress={showInfo} />

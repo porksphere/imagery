@@ -4,7 +4,9 @@ import * as Haptics from 'expo-haptics'
 import { Album, Asset } from 'expo-media-library'
 import * as Sharing from 'expo-sharing'
 import { Alert } from 'react-native'
-import { assetStore } from './library'
+import { serverClient } from '@/core/account'
+import { database } from '@/core/db'
+import { assetStore, isRemote, remoteAssetId } from './library'
 
 async function attempt(what: string, work: () => Promise<void>): Promise<boolean> {
   try {
@@ -16,10 +18,26 @@ async function attempt(what: string, work: () => Promise<void>): Promise<boolean
   }
 }
 
+/** An op's id: unique enough that a retry is known for the same change. */
+function opId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
+}
+
+/** On the phone, in the photo library; for a photo only on the server, on the server. */
 export async function setFavorite(id: string, value: boolean): Promise<void> {
   assetStore.patch(id, { favorite: value })
   void Haptics.selectionAsync()
-  const ok = await attempt(value ? 'favorite this photo' : 'unfavorite this photo', () => new Asset(id).setFavorite(value))
+  const what = value ? 'favorite this photo' : 'unfavorite this photo'
+  const ok = await attempt(what, async () => {
+    if (!isRemote(id)) return new Asset(id).setFavorite(value)
+    const server = serverClient()
+    if (!server) throw new Error('Sign in to your server to change its photos.')
+    const assetId = remoteAssetId(id)
+    const [result] = (await server.applyOps([{ type: 'SetFavorite', opId: opId(), assetId, value }])).results
+    if (result?.status === 'rejected') throw new Error(result.error ?? 'The server refused the change.')
+    // The feed brings the server's word on it; until then the copy here says what was asked.
+    database().runSync('UPDATE remote_asset SET favorite = ? WHERE id = ?', value ? 1 : 0, assetId)
+  })
   if (!ok) assetStore.patch(id, { favorite: !value })
 }
 

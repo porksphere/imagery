@@ -545,12 +545,11 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     let id = ids[index]
     let localID = localIDs[index]
     let favorite = index < favorites.count && favorites[index]
-    // The menu's actions are the photo library's; a photo only on the server gets the preview alone.
-    var actions: UIContextMenuActionProvider?
-    if !GridThumbnails.isRemote(localID) {
-      actions = { [weak self] _ in
-        self?.menu(id: id, favorite: favorite)
-      }
+    // Most of the menu's actions are the photo library's; a photo only on the server can be
+    // favorited there, and nothing else yet.
+    let remote = GridThumbnails.isRemote(localID)
+    let actions: UIContextMenuActionProvider = { [weak self] _ in
+      self?.menu(id: id, favorite: favorite, remote: remote)
     }
     return UIContextMenuConfiguration(
       identifier: id as NSString,
@@ -599,7 +598,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     return controller
   }
 
-  private func menu(id: String, favorite: Bool) -> UIMenu {
+  private func menu(id: String, favorite: Bool, remote: Bool) -> UIMenu {
     func action(_ title: String, _ symbol: String?, _ name: String, destructive: Bool = false, album: String? = nil) -> UIAction {
       UIAction(
         title: title,
@@ -613,13 +612,17 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
         self?.onMenu(payload)
       }
     }
+    let favoriting = favorite ? action("Unfavorite", "heart.slash", "unfavorite") : action("Favorite", "heart", "favorite")
+    if remote {
+      return UIMenu(children: [favoriting])
+    }
     let copies = UIMenu(options: .displayInline, preferredElementSize: .medium, children: [
       action("Copy", "doc.on.doc", "copy"),
       action("Duplicate", "plus.square.on.square", "duplicate"),
     ])
     let sharing = UIMenu(options: .displayInline, children: [
       action("Share", "square.and.arrow.up", "share"),
-      favorite ? action("Unfavorite", "heart.slash", "unfavorite") : action("Favorite", "heart", "favorite"),
+      favoriting,
     ])
     let albums = albumIDs.indices.map { i in
       action(i < albumTitles.count ? albumTitles[i] : "", nil, "album", album: albumIDs[i])

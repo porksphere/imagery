@@ -1,5 +1,6 @@
 import {
   api,
+  ApplyOpsResponse,
   type AssetV1,
   AuthStatus,
   CompleteUploadResponse,
@@ -7,6 +8,7 @@ import {
   CreateUploadResponse,
   type Credentials,
   FeedEvent,
+  type Op,
   Session,
   UploadCheckResponse,
 } from '@imagery/contracts'
@@ -96,6 +98,11 @@ export class ServerClient {
   async complete(uploadId: string): Promise<AssetV1> {
     const response = await this.#request(`${api.uploads}/${uploadId}/complete`, { method: 'POST' })
     return CompleteUploadResponse.parse(await response.json()).asset
+  }
+
+  /** Changes to assets, each applied once however often it is sent (its `opId` says which). */
+  async applyOps(ops: Op[]): Promise<ApplyOpsResponse> {
+    return ApplyOpsResponse.parse(await (await this.#request(api.ops, { json: { ops } })).json())
   }
 
   /** The change feed from a cursor, every page of it, as the server streams it. */
