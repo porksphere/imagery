@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { extname } from 'node:path'
 import watcher from '@parcel/watcher'
@@ -11,6 +11,7 @@ import { dateFromFileTime, dateFromFilename, dateFromFolder, type TakenDate } fr
 import { mimeFor } from '../media/mime.ts'
 import { type DiskFile, type FileGroup, groupFolder, secondaries } from './groups.ts'
 import { sha256File } from './hash.ts'
+import { IGNORE_FILE, type IgnoreRules, parseIgnore } from './ignore.ts'
 import { createMarker, LibraryLock, readMarker } from './marker.ts'
 import { baseOf, classify, dirOf, isIgnoredName, isIgnoredRel, joinRel, META_DIR, toAbs, toRel } from './paths.ts'
 
@@ -47,6 +48,9 @@ export interface ReceivedFile {
   checksum: string
 }
 
+/** Everyone on the server sees what is in this folder. */
+export const SHARED_FOLDER = 'Shared'
+
 const NEEDS_CONFIRMATION = 'missing_needs_confirmation'
 const CONFIRMED_AT = 'missing_confirmed_at'
 const LAST_SCAN = 'last_scan_at'
@@ -68,6 +72,7 @@ export class Library {
   #chain: Promise<void> = Promise.resolve()
   readonly #unassigned = new Map<string, number>()
   readonly #intervals: NodeJS.Timeout[] = []
+  #rules: IgnoreRules = parseIgnore('')
 
   constructor(db: Db, config: Config, enqueue: (kind: JobKind, assetId: string) => void) {
     this.root = config.libraryRoot
@@ -91,7 +96,26 @@ export class Library {
       this.#expectedId = stored ?? marker!.id
       if (!stored) setState(this.#db, 'library_id', this.#expectedId)
     }
-    if (this.online()) this.#lock.acquire()
+    if (!this.#db.prepare('SELECT 1 FROM library WHERE folder = ?').get(SHARED_FOLDER)) {
+      this.#db.prepare('INSERT INTO library (id, owner_id, folder, created_at) VALUES (?, NULL, ?, ?)').run(uuidv7(), SHARED_FOLDER, Date.now())
+    }
+    if (this.online()) {
+      this.#lock.acquire()
+      mkdirSync(toAbs(this.root, SHARED_FOLDER), { recursive: true })
+      this.#loadRules()
+    }
+  }
+
+  #loadRules(): void {
+    try {
+      this.#rules = parseIgnore(readFileSync(toAbs(this.root, IGNORE_FILE), 'utf8'))
+    } catch {
+      this.#rules = parseIgnore('')
+    }
+  }
+
+  #excluded(rel: string, isDir: boolean): boolean {
+    return isIgnoredRel(rel) || this.#rules.ignores(rel, isDir)
   }
 
   async close(): Promise<void> {
@@ -158,6 +182,7 @@ export class Library {
   async scanAll(): Promise<void> {
     await this.#serial(async () => {
       if (!this.online()) return
+      this.#loadRules()
       const visited = new Set<string>()
       const queue = ['']
       while (queue.length) {
@@ -203,7 +228,11 @@ export class Library {
         }
         for (const event of events) {
           const rel = toRel(this.root, event.path)
-          if (rel.startsWith('..') || isIgnoredRel(rel)) continue
+          if (rel === IGNORE_FILE) {
+            void this.scanAll()
+            continue
+          }
+          if (rel.startsWith('..') || this.#excluded(rel, false)) continue
           this.#schedule(dirOf(rel))
           if (event.type === 'delete') this.#schedule(rel)
           else if (classify(baseOf(rel)) === 'other') {
@@ -242,11 +271,14 @@ export class Library {
     if (!this.online()) return []
     const abs = toAbs(this.root, dir)
     let entries: import('node:fs').Dirent[] = []
-    try {
-      entries = await readdir(abs, { withFileTypes: true })
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code
-      if (code !== 'ENOENT' && code !== 'ENOTDIR') throw err
+    // A folder the ignore rules exclude reads as empty, so what it held leaves the library.
+    if (dir === '' || !this.#excluded(dir, true)) {
+      try {
+        entries = await readdir(abs, { withFileTypes: true })
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code
+        if (code !== 'ENOENT' && code !== 'ENOTDIR') throw err
+      }
     }
 
     const now = Date.now()
@@ -257,6 +289,7 @@ export class Library {
       const name = entry.name.normalize('NFC')
       if (isIgnoredName(name) || (dir === '' && name === META_DIR)) continue
       const rel = joinRel(dir, name)
+      if (this.#rules.ignores(rel, entry.isDirectory())) continue
       if (entry.isDirectory()) {
         subdirs.push(rel)
         continue
@@ -316,6 +349,13 @@ export class Library {
       }
       for (const row of this.#db.prepare('SELECT * FROM asset_file WHERE dir = ?').all(dir) as FileRow[]) {
         if (present.has(row.path) || unsettled.has(row.path)) continue
+        if (!this.#db.prepare('SELECT 1 FROM asset_file WHERE id = ?').get(row.id)) continue
+        if (existsSync(toAbs(this.root, row.path)) && this.#excluded(row.path, false)) {
+          // Ignored now: out of the library, and its file left exactly where it is.
+          if (row.role === 'original') this.#remove(row.asset_id)
+          else this.#dropSecondary(row)
+          continue
+        }
         if (existsSync(toAbs(this.root, row.path)) && row.role !== 'original') {
           // Still on disk but no longer grouped with this asset: it is reconciled as its own group.
           this.#dropSecondary(row)
@@ -485,7 +525,7 @@ export class Library {
         }
         continue
       }
-      if (row?.role === 'original') this.#absorb(row.asset_id)
+      if (row?.role === 'original') this.#remove(row.asset_id)
       else if (row) this.#db.prepare('DELETE FROM asset_file WHERE id = ?').run(row.id)
       this.#insertFile(assetId, role, file, checksum)
       dirty = true
@@ -510,8 +550,11 @@ export class Library {
     if (dirty) this.#enqueue('metadata', assetId)
   }
 
-  /** A file that was a photo of its own and now belongs to another, like a Live Photo's video found before its still. */
-  #absorb(assetId: string): void {
+  /**
+   * Takes an asset out of the library without touching its file: a Live Photo's video found before
+   * its still, which now belongs to the still, or a file the ignore rules now exclude.
+   */
+  #remove(assetId: string): void {
     const asset = this.#asset(assetId)
     this.#db.prepare('DELETE FROM asset WHERE id = ?').run(assetId)
     recordChange(this.#db, asset.library_id, assetId, 'delete')

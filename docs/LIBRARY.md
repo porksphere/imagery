@@ -60,7 +60,8 @@ D:\Pictures\Imagery\                 the root: you choose it
   managing the same library at once. Nothing else of Imagery's goes in the folder: thumbnails,
   previews and transcodes live in the app's data folder, which can be on another disk.
 - **Each account has a top-level folder,** and a file belongs to the account whose folder it is
-  under. `Shared/` belongs to everyone. Someone with an existing collection can instead point an
+  under. `Shared/` belongs to everyone: every account sees it, and until each person has favorites
+  of their own, nobody changes its photos from Imagery. Someone with an existing collection can instead point an
   account at any folder (`D:\Photos` for Alice).
 - **Imagery places only files it receives:** phone uploads, web uploads, and photos others add
   to a shared album. They follow a template (see [Where received files go](#where-received-files-go)).
@@ -208,7 +209,10 @@ first place. The sidecar is written either way.
   - temporary and partial files (`.tmp`, `.part`, `.crdownload`, `~$…`);
   - system clutter (`Thumbs.db`, `desktop.ini`, `.DS_Store`, `._…`);
   - NAS thumbnail folders (`@eaDir`, `.@__thumb`);
-  - anything listed in a `.imageryignore` file, in gitignore syntax.
+  - anything a `.imageryignore` file at the root names, in gitignore syntax (`#` comments, `!` to
+    re-include, a trailing `/` for folders only, `**`, case-insensitive). A rule added later takes
+    the photos it names out of the library without trashing them or touching their files, and
+    removing the rule brings them back, with whatever their sidecars hold.
 - **Cloud placeholders are left alone.** OneDrive, iCloud for Windows and Dropbox leave files on
   disk that only download when read, so hashing one downloads it. Imagery recognises placeholders by
   their file attributes and skips them until they are local, and says so. Otherwise it would pull

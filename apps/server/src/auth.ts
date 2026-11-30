@@ -96,9 +96,9 @@ export function endSession(db: Db, token: string): void {
   db.prepare('DELETE FROM session WHERE token_hash = ?').run(sha256(token))
 }
 
-/** The libraries a user can see. Grants (docs/SHARING.md) add to this later. */
+/** The libraries a user can see: their own and Shared/. Grants (docs/SHARING.md) add to this later. */
 export function visibleLibraries(db: Db, user: User): string[] {
-  return (db.prepare('SELECT id FROM library WHERE owner_id = ?').all(user.id) as { id: string }[]).map((r) => r.id)
+  return (db.prepare('SELECT id FROM library WHERE owner_id = ? OR owner_id IS NULL').all(user.id) as { id: string }[]).map((r) => r.id)
 }
 
 export function ownLibrary(db: Db, user: User): string {
