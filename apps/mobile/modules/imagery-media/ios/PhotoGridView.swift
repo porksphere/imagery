@@ -754,10 +754,12 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     CATransaction.commit()
   }
 
-  /// Draws a density at the pinch's scale with its point under the pinch's. Up and down, the point
-  /// gives way where it would pull the content away from the top or the bottom, as a scroll view
-  /// never lets it: at the newest photos the last row stays at the bottom however the grid scales.
-  /// Also says which of the density's content the screen then shows, top to bottom.
+  /// Draws a density at the pinch's scale with its point under the pinch's. The point gives way
+  /// where it would pull the content away from an edge of the screen, as a scroll view never lets
+  /// it: at the newest photos the last row stays at the bottom however the grid scales, and a
+  /// density larger than the screen always fills it from side to side. One smaller than the screen
+  /// stays inside it, which the density the pinch began on always does, so it scales about the
+  /// pinch's point untouched. Also says which of its content the screen shows, top to bottom.
   private func placement(_ level: Int, zoom: Zoom) -> (transform: CGAffineTransform, scale: CGFloat, top: CGFloat, bottom: CGFloat) {
     let k = max(0.01, zoom.size / zoom.tiles[level])
     let anchor = zoom.plan.anchors[level]
@@ -768,10 +770,13 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     let upper = zoom.insetTop + k * (offset + anchor.y)
     let lower = height - zoom.insetBottom - k * (content - offset - anchor.y)
     let y = lower <= upper ? min(upper, max(lower, zoom.point.y)) : upper
+    let leftEdge = k * anchor.x
+    let rightEdge = bounds.width - k * (bounds.width - anchor.x)
+    let x = min(max(zoom.point.x, min(leftEdge, rightEdge)), max(leftEdge, rightEdge))
     // A view scales about its centre, so the translation carries the centre's share.
     let transform = CGAffineTransform(
       a: k, b: 0, c: 0, d: k,
-      tx: zoom.point.x - center.x - k * (anchor.x - center.x),
+      tx: x - center.x - k * (anchor.x - center.x),
       ty: y - center.y - k * (anchor.y - center.y)
     )
     // A screen point s shows the layer's point anchor + (s - y) / k, which is content at + offset.
