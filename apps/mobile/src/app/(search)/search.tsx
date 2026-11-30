@@ -1,3 +1,6 @@
+import { useFocusEffect } from 'expo-router'
+import { useCallback } from 'react'
+import { note } from '@/lib/diagnostics'
 import { router, Stack } from 'expo-router'
 import { SymbolView, type SFSymbol } from 'expo-symbols'
 import { useState } from 'react'
@@ -31,6 +34,12 @@ function Row({ item }: { item: Destination }) {
 }
 
 export default function Search() {
+  useFocusEffect(
+    useCallback(() => {
+      note('focus Search tab')
+      return () => note('blur Search tab')
+    }, []),
+  )
   const [text, setText] = useState('')
   const albums = useAlbums()
   const needle = text.trim().toLowerCase()

@@ -1,15 +1,26 @@
 import { Stack } from 'expo-router'
 import { PlatformColor } from 'react-native'
 
-export const unstable_settings = { initialRouteName: 'index' }
+// Only Library's first page is at "/": the app opens on the tab "/" resolves to, and with all three
+// there the router broke the tie by file order, on Collections.
+export const unstable_settings = {
+  library: { anchor: 'index' },
+  collections: { anchor: 'collections' },
+  search: { anchor: 'search' },
+}
 
-const TITLES: Record<string, string> = { '(library)': 'Library', '(collections)': 'Collections', '(search)': 'Search' }
+const HOME: Record<string, { name: string; title: string }> = {
+  '(library)': { name: 'index', title: 'Library' },
+  '(collections)': { name: 'collections', title: 'Collections' },
+  '(search)': { name: 'search', title: 'Search' },
+}
 
 /**
  * Each tab is its own native stack, so an album opens inside the tab it was opened from, under the
  * same bar, as it does in Photos.
  */
 export default function TabStack({ segment }: { segment: string }) {
+  const home = HOME[segment] ?? HOME['(library)']!
   return (
     <Stack
       screenOptions={{
@@ -20,7 +31,7 @@ export default function TabStack({ segment }: { segment: string }) {
         contentStyle: { backgroundColor: PlatformColor('systemBackground') },
       }}
     >
-      <Stack.Screen name="index" options={{ title: TITLES[segment] ?? 'Library' }} />
+      <Stack.Screen name={home.name} options={{ title: home.title }} />
       <Stack.Screen name="album/[id]" options={{ title: '' }} />
       {/* Over the whole window, tabs and all, with no system animation: the grid stays exactly as
           it is underneath, and the viewer draws the move itself, the photo flying between its tile

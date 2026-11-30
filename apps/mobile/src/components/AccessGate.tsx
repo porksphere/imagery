@@ -1,10 +1,14 @@
 import { presentPermissionsPicker, usePermissions } from 'expo-media-library'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
 import { Linking, PlatformColor, Pressable, StyleSheet, Text, View } from 'react-native'
+import { note } from '@/lib/diagnostics'
 
 /** Shows its children once the photo library may be read, and says why it can't be otherwise. */
 export function AccessGate({ children }: { children: ReactNode }) {
   const [permission, request] = usePermissions()
+  useEffect(() => {
+    note(`access ${permission ? `${permission.status} ${permission.accessPrivileges ?? ''}` : 'unknown'}`)
+  }, [permission])
   if (!permission) return null
   if (permission.granted) return <>{children}</>
   return (

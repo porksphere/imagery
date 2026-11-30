@@ -1,3 +1,6 @@
+import { useFocusEffect } from 'expo-router'
+import { useCallback } from 'react'
+import { note } from '@/lib/diagnostics'
 import { router } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import type { ReactNode } from 'react'
@@ -66,6 +69,12 @@ function CollectionsBody() {
 }
 
 export default function Collections() {
+  useFocusEffect(
+    useCallback(() => {
+      note('focus Collections tab')
+      return () => note('blur Collections tab')
+    }, []),
+  )
   return (
     <AccessGate>
       <CollectionsBody />

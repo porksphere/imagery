@@ -1,9 +1,10 @@
 import { Stack } from 'expo-router'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, PixelRatio, PlatformColor, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { deleteAssets, setFavorite, shareAsset } from '@/lib/actions'
 import { useAlbums } from '@/lib/albums'
+import { note, showDiagnostics } from '@/lib/diagnostics'
 import { useAspectRatioGrid } from '@/lib/grid-options'
 import { FILTERS, type Filter, type GridAsset, listKey, type Scope, useAssets } from '@/lib/library'
 import { NavBarTitle } from '../../modules/nav-bar-title'
@@ -25,8 +26,8 @@ function itemCount(n: number): string {
 
 /**
  * Photos' grid: square cells edge to edge, oldest at the top and opening at the newest, running up
- * under a title drawn white over a dark shade and the soft edge. It stays inside the safe area at the sides, so where
- * the tab bar is a column beside it, the column has the edge to itself.
+ * under a title drawn white over a dark shade and the soft edge. It stays inside the safe area at
+ * the sides, so where the tab bar is a column beside it, the column has the edge to itself.
  */
 export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   const [filter, setFilter] = useState<Filter>('all')
@@ -47,6 +48,24 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const overPhotos = assets.length > 0
+  const cellsDrawn = useRef(0)
+  const scrolled = useRef(false)
+
+  useEffect(() => {
+    note(`grid ${title || scope.kind}: box ${Math.round(box.width)}x${Math.round(box.height)}`)
+  }, [box.width, box.height, title, scope.kind])
+  useEffect(() => {
+    note(`grid ${title || scope.kind}: ${assets.length} assets, done ${done}`)
+  }, [assets.length, done, title, scope.kind])
+  useEffect(() => {
+    if (!done) return
+    const timer = setTimeout(() => {
+      if (cellsDrawn.current > 0) return
+      note(`grid ${title || scope.kind}: no cell drawn 4s after loading`)
+      showDiagnostics(true)
+    }, 4000)
+    return () => clearTimeout(timer)
+  }, [done, title, scope.kind])
 
   const toggle = useCallback((id: string) => {
     setSelected((current) => {
@@ -68,21 +87,24 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   }, [assets])
 
   const renderItem = useCallback(
-    ({ item, index }: { item: GridAsset; index: number }) => (
-      <GridCell
-        asset={item}
-        slotWidth={width / columns}
-        column={index % columns}
-        columns={columns}
-        gap={GAP}
-        scopeKey={key}
-        albums={albums}
-        aspectRatio={aspectRatio}
-        selecting={selecting}
-        selected={selected.has(item.id)}
-        onToggle={toggle}
-      />
-    ),
+    ({ item, index }: { item: GridAsset; index: number }) => {
+      if (cellsDrawn.current++ === 0) note(`grid: first cell drawn, index ${index}`)
+      return (
+        <GridCell
+          asset={item}
+          slotWidth={width / columns}
+          column={index % columns}
+          columns={columns}
+          gap={GAP}
+          scopeKey={key}
+          albums={albums}
+          aspectRatio={aspectRatio}
+          selecting={selecting}
+          selected={selected.has(item.id)}
+          onToggle={toggle}
+        />
+      )
+    },
     [width, columns, key, albums, aspectRatio, selecting, selected, toggle],
   )
 
@@ -115,6 +137,11 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
                 {f.title}
               </Stack.Toolbar.MenuAction>
             ))}
+          </Stack.Toolbar.Menu>
+          <Stack.Toolbar.Menu inline>
+            <Stack.Toolbar.MenuAction icon="ladybug" onPress={() => showDiagnostics(true)}>
+              Diagnostics
+            </Stack.Toolbar.MenuAction>
           </Stack.Toolbar.Menu>
           <Stack.Toolbar.Menu inline>
             <Stack.Toolbar.MenuAction
@@ -180,7 +207,17 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
               windowSize={9}
               removeClippedSubviews
               contentInsetAdjustmentBehavior="automatic"
-              onContentSizeChange={() => {
+              onLayout={(e) =>
+                note(`list layout ${Math.round(e.nativeEvent.layout.width)}x${Math.round(e.nativeEvent.layout.height)}`)
+              }
+              scrollEventThrottle={100}
+              onScroll={(e) => {
+                if (scrolled.current) return
+                scrolled.current = true
+                note(`list first scroll y ${Math.round(e.nativeEvent.contentOffset.y)}`)
+              }}
+              onContentSizeChange={(w, h) => {
+                note(`list content ${Math.round(w)}x${Math.round(h)}, rows ${rows}, start row ${Math.max(0, rows - visibleRows)}`)
                 if (landedAt.current === columns) return
                 landedAt.current = columns
                 list.current?.scrollToEnd({ animated: false })
