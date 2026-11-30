@@ -168,6 +168,7 @@ jobs:
     needs: [plan, build]
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.builds) }}
     steps:
@@ -184,6 +185,7 @@ jobs:
           CHANNEL: ${{ matrix.channel }}
           NAME: ${{ matrix.name }}
           NOTES: ${{ matrix.notes }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
         run: |
           set -euo pipefail
           IPA="$RUNNER_TEMP/ipa/$CHANNEL.ipa"
@@ -217,9 +219,13 @@ jobs:
               }]
             }' > "$RUNNER_TEMP/apps.json"
           gh release delete "$CHANNEL" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || true
+          # The tag only holds the release's place, so it sits on the default branch: a tag on a commit
+          # whose workflow files the default branch doesn't have yet is a ref the Actions token may
+          # not create (it can never hold the workflows permission), and the release fails with 403.
+          # The notes name the commit that was built.
           gh release create "$CHANNEL" "$IPA" "$RUNNER_TEMP/apps.json" "$RUNNER_TEMP/icon.png" \
             --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
+            --target "$DEFAULT_BRANCH" \
             --prerelease \
             --title "$NAME $VERSION" \
             --notes "$NOTES Add this source in SideStore or AltStore: $BASE/apps.json"
