@@ -1,13 +1,14 @@
 import { GlassView } from 'expo-glass-effect'
 import { Image } from 'expo-image'
 import { Asset } from 'expo-media-library'
-import { Link, type NativeStackNavigationProp, router, Stack, useNavigation } from 'expo-router'
+import { Link, router, Stack } from 'expo-router'
 import { useVideoPlayer, VideoView } from 'expo-video'
-import { type ReactElement, useEffect, useRef, useState } from 'react'
+import { type ReactElement, useEffect, useState } from 'react'
 import {
   Alert,
   Animated,
   FlatList,
+  PlatformColor,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,9 +16,11 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native'
-import { deleteAssets, setFavorite, shareAsset } from '@/lib/actions'
+import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, setFavorite, shareAsset } from '@/lib/actions'
+import { useAlbums } from '@/lib/albums'
 import { dayTitle, duration, timeTitle } from '@/lib/format'
 import { findAsset, type GridAsset, listFromKey, useAssets } from '@/lib/library'
+import { useHidesTabBar, useShown } from '@/lib/tab-bar'
 import { NavBarTitle } from '../../modules/nav-bar-title'
 
 /** Photos' title capsule: the day over the time, on glass. */
@@ -102,30 +105,24 @@ function VideoPage({ asset, width, height, zoomTarget, active }: PageProps & { a
 }
 
 /**
- * The page is clear and this black fades in and out under it, the way Photos' backdrop does: inside
- * UIKit's zoom an opaque page's black would be uncovered by the growing frame instead.
+ * The page is clear and its background fades in and out under the photo, as Photos' does: inside
+ * UIKit's zoom an opaque page's background would be uncovered by the growing frame instead. It is
+ * the system's background while the controls are up and black while they are hidden, as in Photos.
  */
-function Backdrop() {
-  const navigation = useNavigation<NativeStackNavigationProp<Record<string, object | undefined>>>()
+function Backdrop({ shown, chrome }: { shown: boolean; chrome: boolean }) {
   const [opacity] = useState(() => new Animated.Value(0))
-  const shown = useRef(false)
+  const [dark] = useState(() => new Animated.Value(chrome ? 0 : 1))
   useEffect(() => {
-    const fade = (to: number) => {
-      shown.current = to === 1
-      Animated.timing(opacity, { toValue: to, duration: to ? 250 : 200, useNativeDriver: true }).start()
-    }
-    fade(1)
-    const starts = navigation.addListener('transitionStart', (e) => fade(e.data.closing ? 0 : 1))
-    // A swipe away that's let go of comes back without a new start on every path.
-    const ends = navigation.addListener('transitionEnd', (e) => {
-      if (!e.data.closing && !shown.current) fade(1)
-    })
-    return () => {
-      starts()
-      ends()
-    }
-  }, [navigation, opacity])
-  return <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backdrop, { opacity }]} />
+    Animated.timing(opacity, { toValue: shown ? 1 : 0, duration: shown ? 250 : 200, useNativeDriver: true }).start()
+  }, [opacity, shown])
+  useEffect(() => {
+    Animated.timing(dark, { toValue: chrome ? 0 : 1, duration: 200, useNativeDriver: true }).start()
+  }, [dark, chrome])
+  return (
+    <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.backdrop, { opacity }]}>
+      <Animated.View style={[StyleSheet.absoluteFill, styles.black, { opacity: dark }]} />
+    </Animated.View>
+  )
 }
 
 export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
@@ -136,6 +133,10 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const [start] = useState(() => Math.max(0, assets.findIndex((a) => a.id === id)))
   const [index, setIndex] = useState(start)
   const [chrome, setChrome] = useState(true)
+  const shown = useShown()
+  // Photos gives the viewer the whole screen: its own buttons take the tabs' place.
+  useHidesTabBar(shown)
+  const albums = useAlbums()
   const current = assets[index] ?? findAsset(id)
 
   if (!current) return null
@@ -165,8 +166,31 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
         }}
       />
       {chrome && (
-        <Stack.Toolbar>
+        <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button icon="square.and.arrow.up" accessibilityLabel="Share" onPress={() => shareAsset(current.id)} />
+          <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More">
+            <Stack.Toolbar.Menu inline>
+              <Stack.Toolbar.MenuAction icon="doc.on.doc" onPress={() => copyAsset(current.id)}>
+                Copy
+              </Stack.Toolbar.MenuAction>
+              <Stack.Toolbar.MenuAction icon="plus.square.on.square" onPress={() => duplicateAsset(current.id)}>
+                Duplicate
+              </Stack.Toolbar.MenuAction>
+            </Stack.Toolbar.Menu>
+            <Stack.Toolbar.Menu inline>
+              <Stack.Toolbar.Menu title="Add to Album" icon="rectangle.stack.badge.plus">
+                {albums.map((album) => (
+                  <Stack.Toolbar.MenuAction key={album.id} onPress={() => addToAlbum(current.id, album.id)}>
+                    {album.title}
+                  </Stack.Toolbar.MenuAction>
+                ))}
+              </Stack.Toolbar.Menu>
+            </Stack.Toolbar.Menu>
+          </Stack.Toolbar.Menu>
+        </Stack.Toolbar>
+      )}
+      {chrome && (
+        <Stack.Toolbar>
           <Stack.Toolbar.Spacer />
           <Stack.Toolbar.Button
             icon={current.favorite ? 'heart.fill' : 'heart'}
@@ -179,8 +203,9 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
           <Stack.Toolbar.Button icon="trash" accessibilityLabel="Delete" onPress={remove} />
         </Stack.Toolbar>
       )}
-      {NavBarTitle && <NavBarTitle dark inline={false} style={styles.marker} />}
-      <Backdrop />
+      {/* Claims the bar's own appearance back from the dark grid under it. */}
+      {NavBarTitle && <NavBarTitle inline={false} style={styles.marker} />}
+      <Backdrop shown={shown} chrome={chrome} />
       <FlatList
         data={assets}
         horizontal
@@ -217,10 +242,11 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  backdrop: { backgroundColor: 'black' },
+  backdrop: { backgroundColor: PlatformColor('systemBackground') },
+  black: { backgroundColor: 'black' },
   page: { alignItems: 'center', justifyContent: 'center' },
   marker: { position: 'absolute', width: 0, height: 0 },
-  capsule: { paddingHorizontal: 18, paddingVertical: 6, borderRadius: 999, alignItems: 'center' },
-  day: { color: 'white', fontSize: 15, fontWeight: '600' },
-  time: { color: 'white', fontSize: 12 },
+  capsule: { paddingHorizontal: 46, paddingVertical: 6, borderRadius: 999, alignItems: 'center' },
+  day: { color: PlatformColor('label'), fontSize: 15, fontWeight: '600' },
+  time: { color: PlatformColor('label'), fontSize: 12 },
 })
