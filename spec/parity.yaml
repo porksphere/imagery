@@ -14,7 +14,7 @@ grid-dates:        { ios: done, android: planned, web: done }     # the visible 
 favorites:         { ios: building, android: planned, web: done }
 collections:       { ios: building, android: planned, web: done }
 albums:            { ios: building, android: planned, web: done }     # Imagery's own, on the server (feed, .imagery/albums files); the iPhone's own albums read-only under On This iPhone
-search:            { ios: planned, android: planned, web: planned }
+search:            { ios: building, android: planned, web: done }     # places (offline, GeoNames), cameras, dates, kinds, file names; people and text later
 backup:            { ios: done, android: planned, web: never }    # web: uploads instead; iOS: checked in the foreground, the background runner (app closed) not yet
 server-connect:    { ios: done, android: planned, web: done }
 free-up-space:     { ios: building, android: planned, web: never }    # web: nothing on the device to free

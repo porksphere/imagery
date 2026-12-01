@@ -53,6 +53,11 @@ export function createServer(config: Config): Server {
     app: undefined as never,
     async start(options = {}) {
       library.open()
+      // Photos read before the camera and the place were kept are read once more for them; a photo
+      // that has neither keeps an empty one, so this finds nothing the next time.
+      for (const { id } of db.prepare('SELECT id FROM asset WHERE ready = 1 AND (camera IS NULL OR place_country IS NULL)').all() as { id: string }[]) {
+        jobs.enqueue('metadata', id)
+      }
       compactFeed(db)
       compaction = setInterval(() => compactFeed(db), 24 * 60 * 60_000)
       compaction.unref()

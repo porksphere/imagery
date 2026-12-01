@@ -11,6 +11,7 @@ import type { JobKind } from '../jobs.ts'
 import type { FileRow } from '../library/library.ts'
 import { baseOf, classify, dirOf, toAbs } from '../library/paths.ts'
 import { resolveTakenDate } from './dates.ts'
+import { placeOf } from '../places.ts'
 import { interpretTags } from './metadata.ts'
 import { EXIFTOOL_CONFIG, formatPending, parsePending, writeSidecar } from './sidecar.ts'
 
@@ -93,6 +94,10 @@ export class Processing {
       mtimeMs: original.mtime_ms,
     })
 
+    const lat = side?.lat ?? meta.lat
+    const lon = side?.lon ?? meta.lon
+    const place = lat !== null && lon !== null ? placeOf(lat, lon) : null
+
     this.#db.transaction(() => {
       const current = this.#asset(assetId)
       if (!current) return
@@ -103,7 +108,8 @@ export class Processing {
         .prepare(
           `UPDATE asset SET mime = coalesce(?, mime), width = ?, height = ?, duration_ms = ?, lat = ?, lon = ?,
              taken_local = ?, taken_offset = ?, taken_precision = ?, date_source = ?,
-             rating = ?, description = ?, favorite = ?, archived = ?, ready = 1, updated_at = ?
+             rating = ?, description = ?, favorite = ?, archived = ?, camera = ?,
+             place_city = ?, place_region = ?, place_country = ?, ready = 1, updated_at = ?
            WHERE id = ?`,
         )
         .run(
@@ -111,8 +117,8 @@ export class Processing {
           meta.width ?? current.width,
           meta.height ?? current.height,
           meta.durationMs,
-          side?.lat ?? meta.lat,
-          side?.lon ?? meta.lon,
+          lat,
+          lon,
           keepDate ? current.taken_local : date.local,
           keepDate ? current.taken_offset : date.offset,
           keepDate ? current.taken_precision : date.precision,
@@ -121,6 +127,10 @@ export class Processing {
           pending.has('description') ? current.description : (side?.description ?? meta.description),
           pending.has('favorite') ? current.favorite : side?.favorite ? 1 : 0,
           pending.has('archived') ? current.archived : side?.archived ? 1 : 0,
+          meta.camera ?? '',
+          place?.city ?? null,
+          place?.region ?? null,
+          place?.country ?? '',
           Date.now(),
           assetId,
         )

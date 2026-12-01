@@ -1,12 +1,13 @@
 import type { User } from '@imagery/contracts'
-import { Menu } from 'lucide-react'
+import { Menu, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { AlbumPage } from './AlbumPage.tsx'
 import { AlbumsPage } from './AlbumsPage.tsx'
 import { ListPage } from './ListPage.tsx'
 import { MapPage } from './MapPage.tsx'
+import { SearchPage } from './SearchPage.tsx'
 import { ApiError, authStatus, logout, me } from './api.ts'
-import { useRoute } from './router.ts'
+import { navigate, useRoute } from './router.ts'
 import { Sidebar } from './Sidebar.tsx'
 import { SignIn } from './SignIn.tsx'
 import { StatusPill } from './StatusPill.tsx'
@@ -41,6 +42,25 @@ export function App() {
           <Menu size={22} />
         </button>
         <span className="wordmark">Imagery</span>
+        <form
+          className="search"
+          role="search"
+          onSubmit={(e) => {
+            e.preventDefault()
+            const q = new FormData(e.currentTarget).get('q')?.toString().trim()
+            if (q) navigate(`/search?q=${encodeURIComponent(q)}`)
+          }}
+        >
+          <Search size={18} aria-hidden="true" />
+          <input
+            key={route.kind === 'search' ? route.q : ''}
+            name="q"
+            type="search"
+            defaultValue={route.kind === 'search' ? route.q : ''}
+            placeholder="Search places, cameras, dates, albums"
+            aria-label="Search your photos"
+          />
+        </form>
         <StatusPill isAdmin={gate.user.isAdmin} />
         <span className="spacer" />
         <span className="who">{gate.user.name}</span>
@@ -62,6 +82,7 @@ export function App() {
           {route.kind === 'album' && <AlbumPage id={route.id} />}
           {(route.kind === 'archive' || route.kind === 'trash') && <ListPage which={route.kind} />}
           {route.kind === 'map' && <MapPage />}
+          {route.kind === 'search' && <SearchPage q={route.q} />}
         </div>
       </div>
       <Toasts />

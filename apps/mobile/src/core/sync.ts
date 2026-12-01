@@ -4,6 +4,7 @@ import { loadAccount, onAccountChange, serverClient } from './account'
 import { database, dims, getValue, setValue } from './db'
 import type { ServerClient } from './server'
 import { remoteChanged } from '@/lib/library'
+import { fold } from '@/lib/fold'
 import { trace } from '@/lib/trace'
 
 /** How long the server holds a read of the feed while nothing changes (it allows up to 30). */
@@ -153,8 +154,8 @@ export function saveRemote(asset: AssetV1): void {
   db.runSync(
     `INSERT OR REPLACE INTO remote_asset
        (id, checksum, kind, taken_local, taken_offset, taken_ms, shot_sec, dims, width, height, duration_ms, thumbhash,
-        favorite, archived, deleted_at, updated_at, lat, lon)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        favorite, archived, deleted_at, updated_at, lat, lon, place_city, place_region, place_country, camera, search_text)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     asset.id,
     asset.checksum,
     asset.kind,
@@ -173,6 +174,15 @@ export function saveRemote(asset: AssetV1): void {
     asset.updatedAt,
     asset.latitude ?? null,
     asset.longitude ?? null,
+    asset.place?.city ?? null,
+    asset.place?.region ?? null,
+    asset.place?.country ?? null,
+    asset.camera ?? null,
+    fold(
+      [asset.path.split('/').pop(), asset.description, asset.camera, asset.place?.city, asset.place?.region, asset.place?.country]
+        .filter(Boolean)
+        .join(' '),
+    ),
   )
   db.runSync('DELETE FROM remote_checksum WHERE asset_id = ?', asset.id)
   for (const checksum of new Set([asset.checksum, ...asset.checksums])) {

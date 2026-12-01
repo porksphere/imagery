@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-export type Route = { kind: 'photos' } | { kind: 'albums' } | { kind: 'album'; id: string } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'map' }
+export type Route = { kind: 'photos' } | { kind: 'albums' } | { kind: 'album'; id: string } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'map' } | { kind: 'search'; q: string }
 
 const listeners = new Set<() => void>()
 const notify = () => listeners.forEach((listener) => listener())
@@ -8,7 +8,7 @@ window.addEventListener('popstate', notify)
 
 /** Goes to a page of the app. The server answers every path with the app, so a reload stays put. */
 export function navigate(path: string): void {
-  if (path === location.pathname) return
+  if (path === location.pathname + location.search) return
   history.pushState(null, '', path)
   notify()
   window.scrollTo(0, 0)
@@ -20,12 +20,15 @@ export function useRoute(): Route {
       listeners.add(listener)
       return () => listeners.delete(listener)
     },
-    () => location.pathname,
+    () => location.pathname + location.search,
   )
   return routeOf(path)
 }
 
-function routeOf(path: string): Route {
+function routeOf(where: string): Route {
+  const url = new URL(where, location.origin)
+  const path = url.pathname
+  if (/^\/search\/?$/.test(path)) return { kind: 'search', q: url.searchParams.get('q') ?? '' }
   const album = /^\/albums\/([^/]+)\/?$/.exec(path)
   if (album) return { kind: 'album', id: decodeURIComponent(album[1]!) }
   if (/^\/albums\/?$/.test(path)) return { kind: 'albums' }

@@ -4,7 +4,7 @@ import { type SFSymbol, SymbolView } from 'expo-symbols'
 import { useEffect, useState } from 'react'
 import { PixelRatio, PlatformColor, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
 import { useAccount } from '@/core/account'
-import { type Storage, useAssetDetails, usePlace, useServerPlace, useStorage } from '@/lib/asset-details'
+import { type Storage, useAssetDetails, usePlace, useServerCamera, useServerPlace, useStorage } from '@/lib/asset-details'
 import { backUp, downloadToIPhone, removeFromIPhone } from '@/lib/back-up'
 import { findAsset, isRemote } from '@/lib/library'
 import { type AssetDetails, ImageryMedia } from '../../modules/imagery-media'
@@ -150,7 +150,8 @@ export function InfoPanel({ id }: { id: string }) {
   const place = usePlace(where)
   const width = d?.width ?? asset?.width ?? 0
   const height = d?.height ?? asset?.height ?? 0
-  const camera = d ? cameraName(d) : null
+  const serverCamera = useServerCamera(id)
+  const camera = d ? cameraName(d) : serverCamera
   const lens = d ? lensLine(d) : null
   const facts = [
     width && height ? `${Math.max(1, Math.round((width * height) / 1e6))} MP` : null,

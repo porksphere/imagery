@@ -213,6 +213,14 @@ const migrations: string[] = [
       WHERE kind = 'album' AND asset_id IN (SELECT album_id FROM album_asset WHERE asset_id = NEW.asset_id);
   END;
   `,
+  `
+  -- What a search reads, written by the metadata job: the camera ('' once read and none), and the
+  -- place named from the coordinates (country '' once named and none).
+  ALTER TABLE asset ADD COLUMN camera TEXT;
+  ALTER TABLE asset ADD COLUMN place_city TEXT;
+  ALTER TABLE asset ADD COLUMN place_region TEXT;
+  ALTER TABLE asset ADD COLUMN place_country TEXT;
+  `,
 ]
 
 export function openDb(file: string): Db {

@@ -1,0 +1,90 @@
+import type { AssetKind, AssetV1, SearchResults } from '@imagery/contracts'
+import { listAlbums } from './albums.ts'
+import { loadAsset } from './assets.ts'
+import type { Db } from './db.ts'
+import { baseOf } from './library/paths.ts'
+
+/** The newest this many come back whole; the count says how many more there were. */
+const LIMIT = 1000
+
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+
+/** Lower case without accents, so "sao paulo" finds São Paulo and "reykjavik" Reykjavík. */
+export function fold(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+}
+
+interface Row {
+  id: string
+  path: string | null
+  description: string | null
+  camera: string | null
+  place_city: string | null
+  place_region: string | null
+  place_country: string | null
+  taken_local: string
+  kind: AssetKind
+  favorite: number
+}
+
+type Test = (row: Row, words: string) => boolean
+
+/**
+ * What one word of a search asks for: a year or a month the photo was taken in, a kind of photo, a
+ * favorite, or otherwise a piece of its place, its camera, its file's name or its description.
+ */
+function testFor(word: string): Test {
+  if (/^(18|19|20)\d\d$/.test(word)) return (row) => row.taken_local.startsWith(word)
+  const month = word.length >= 3 ? MONTHS.findIndex((m) => m.startsWith(word)) : -1
+  if (month !== -1 && !/\d/.test(word)) {
+    const mm = String(month + 1).padStart(2, '0')
+    // A month name is also a word in a place or a file's name ("March", "Mayfair"): either will do.
+    return (row, words) => row.taken_local.slice(5, 7) === mm || words.includes(word)
+  }
+  if (/^videos?$/.test(word)) return (row) => row.kind === 'video'
+  if (/^live$/.test(word)) return (row, words) => row.kind === 'live' || words.includes(word)
+  if (/^(photos?|pictures?)$/.test(word)) return (row) => row.kind !== 'video'
+  if (/^favou?rites?$/.test(word)) return (row) => row.favorite === 1
+  return (_row, words) => words.includes(word)
+}
+
+/**
+ * Photos and albums matching every word of `query`, as Google Photos' search box reads one: "lisbon
+ * 2024", "june videos", "iphone 15", "IMG_1234". The photos are the timeline's (not archived, not in
+ * the trash), newest first.
+ */
+export function search(db: Db, libraries: string[], ownLibrary: string, query: string): SearchResults {
+  const words = fold(query).split(/[\s,]+/).filter(Boolean)
+  if (words.length === 0 || libraries.length === 0) return { assets: [], total: 0, albums: [] }
+  const tests = words.map(testFor)
+  const marks = libraries.map(() => '?').join(', ')
+  const rows = db
+    .prepare(
+      `SELECT a.id, f.path, a.description, a.camera, a.place_city, a.place_region, a.place_country, a.taken_local, a.kind, a.favorite
+       FROM asset a LEFT JOIN asset_file f ON f.asset_id = a.id AND f.role = 'original'
+       WHERE a.library_id IN (${marks}) AND a.deleted_at IS NULL AND a.ready = 1 AND a.archived = 0
+       ORDER BY a.taken_local DESC, a.id DESC`,
+    )
+    .all(...libraries) as Row[]
+  const matched: string[] = []
+  for (const row of rows) {
+    const text = fold(
+      [row.path ? baseOf(row.path) : '', row.description, row.camera, row.place_city, row.place_region, row.place_country].filter(Boolean).join(' '),
+    )
+    if (tests.every((test) => test(row, text))) matched.push(row.id)
+  }
+  const assets: AssetV1[] = []
+  for (const id of matched.slice(0, LIMIT)) {
+    const asset = loadAsset(db, id)
+    if (asset) {
+      const { ready: _ready, ...rest } = asset
+      assets.push(rest)
+    }
+  }
+  const whole = fold(query.trim())
+  const albums = listAlbums(db, ownLibrary).albums.filter((a) => fold(a.name).includes(whole))
+  return { assets, total: matched.length, albums }
+}

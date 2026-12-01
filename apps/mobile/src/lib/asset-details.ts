@@ -37,6 +37,18 @@ export function useServerPlace(id: string): { latitude: number; longitude: numbe
   return place?.id === id ? place.at : null
 }
 
+/** The camera a photo only on the server was taken with, as its feed says; null for none or a photo on this iPhone. */
+export function useServerCamera(id: string): string | null {
+  const generation = useTimelineGeneration()
+  const [camera, setCamera] = useState<{ id: string; name: string | null } | null>(null)
+  useEffect(() => {
+    if (!isRemote(id)) return
+    const row = database().getFirstSync<{ camera: string | null }>('SELECT camera FROM remote_asset WHERE id = ?', remoteAssetId(id))
+    setCamera({ id, name: row?.camera || null })
+  }, [id, generation])
+  return camera?.id === id ? camera.name : null
+}
+
 /** What PhotoKit knows about a photo on this iPhone; null for one only on the server. */
 export function useAssetDetails(id: string, exif = false): AssetDetails | null {
   const [value, setValue] = useState<{ id: string; details: AssetDetails | null } | null>(null)

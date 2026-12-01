@@ -20,6 +20,7 @@ import {
   type User,
 } from '@imagery/contracts'
 import { albumDetail, listAlbums } from './albums.ts'
+import { search } from './search.ts'
 import { FEED_WAIT_MAX_S, feed, listAssets, loadAsset, mapPoints, timelineBucket, timelineBuckets, waitForFeed } from './assets.ts'
 import { createSession, createUser, endSession, HttpError, login, ownLibrary, sessionUser, userCount, visibleLibraries } from './auth.ts'
 import { openapi } from '@imagery/contracts/openapi'
@@ -155,6 +156,10 @@ export function createApp(server: Server): Hono<Env> {
   app.get(api.buckets, authed, (c) => c.json(timelineBuckets(db, visibleLibraries(db, c.get('user')))))
 
   app.get(api.archive, authed, (c) => c.json({ assets: listAssets(db, visibleLibraries(db, c.get('user')), 'archive') }))
+  app.get(api.search, authed, (c) => {
+    const user = c.get('user')
+    return c.json(search(db, visibleLibraries(db, user), ownLibrary(db, user), c.req.query('q') ?? ''))
+  })
   app.get(api.map, authed, (c) => c.json(mapPoints(db, visibleLibraries(db, c.get('user')))))
   app.get(api.trash, authed, (c) => c.json({ assets: listAssets(db, visibleLibraries(db, c.get('user')), 'trash') }))
 

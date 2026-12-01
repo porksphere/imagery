@@ -69,3 +69,9 @@ doesn't pass file changes in a mounted folder through to the container.
 bun run typecheck
 bun run test
 ```
+
+## Credits
+
+Place names come from [GeoNames](https://www.geonames.org/) (CC BY 4.0), kept offline in
+`apps/server/data/places.tsv.gz`. The web map's tiles are © [OpenStreetMap](https://www.openstreetmap.org/copyright)
+contributors.

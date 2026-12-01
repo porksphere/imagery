@@ -3,6 +3,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
 import { database, getValue } from '@/core/db'
 import { syncDevice } from '@/core/device'
+import { searchConditions } from './search-terms'
 import { trace } from './trace'
 
 export interface GridAsset {
@@ -36,10 +37,14 @@ export type Scope =
   | { kind: 'archive' }
   /** Photos taken within an area of the map, in degrees. */
   | { kind: 'area'; south: number; west: number; north: number; east: number }
+  /** Photos matching the words of a search. */
+  | { kind: 'search'; q: string }
 
 export function scopeKey(scope: Scope): string {
   if (scope.kind === 'album') return `album:${scope.id}`
   if (scope.kind === 'serverAlbum') return `server-album:${scope.id}`
+  // Encoded: the words are anyone's, and a key is split on '~'.
+  if (scope.kind === 'search') return `search:${encodeURIComponent(scope.q)}`
   if (scope.kind === 'area') return `area:${[scope.south, scope.west, scope.north, scope.east].map((n) => n.toFixed(5)).join(',')}`
   return scope.kind
 }
@@ -47,6 +52,7 @@ export function scopeKey(scope: Scope): string {
 export function scopeFromKey(key: string): Scope {
   if (key.startsWith('album:')) return { kind: 'album', id: key.slice(6) }
   if (key.startsWith('server-album:')) return { kind: 'serverAlbum', id: key.slice(13) }
+  if (key.startsWith('search:')) return { kind: 'search', q: decodeURIComponent(key.slice(7)) }
   if (key.startsWith('area:')) {
     const [south = 0, west = 0, north = 0, east = 0] = key.slice(5).split(',').map(Number)
     return { kind: 'area', south, west, north, east }
@@ -150,7 +156,9 @@ export function timelineQuery(scope: Scope, filter: Filter = 'all'): string | nu
   }
   // The archive is its own place; everywhere else but an album leaves archived photos out.
   const area =
-    scope.kind === 'area'
+    scope.kind === 'search'
+      ? `AND ${['1 = 1', ...searchConditions(scope.q)].join(' AND ')}`
+      : scope.kind === 'area'
       ? `AND lat BETWEEN ${Number(scope.south)} AND ${Number(scope.north)} AND lon BETWEEN ${Number(scope.west)} AND ${Number(scope.east)}`
       : ''
   const scoped =

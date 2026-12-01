@@ -39,6 +39,13 @@ const routes: Route[] = [
   },
   { method: 'post', path: c.api.ops, summary: 'Apply changes made on a device or the web, albums included', request: c.ApplyOpsRequest, response: c.ApplyOpsResponse },
   { method: 'get', path: c.api.archive, summary: 'Your archived photos, newest first', response: c.AssetList },
+  {
+    method: 'get',
+    path: c.api.search,
+    summary: 'Photos and albums matching words: places, cameras, file names, descriptions, months, years, videos, favorites',
+    response: c.SearchResults,
+    query: { q: 'The words, all of which a photo must match' },
+  },
   { method: 'get', path: c.api.map, summary: 'Where each photo the timeline shows was taken, for a map', response: c.MapPoints },
   { method: 'get', path: c.api.trash, summary: 'Your photos in the trash, the most recently deleted first', response: c.AssetList },
   { method: 'get', path: c.api.albums, summary: 'Your albums, newest change first', response: c.AlbumList },

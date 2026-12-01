@@ -611,7 +611,11 @@ version re-runs that step across the library.
    thumbhash; a video poster; a transcode only when the original won't play in a browser or its
    bitrate is extreme (H.264 or HEVC MP4 with faststart; HLS later), with VAAPI, QSV or NVENC when
    present.
-3. **Place:** offline reverse geocoding from GeoNames, with no third-party calls.
+3. **Place:** offline reverse geocoding from GeoNames, with no third-party calls. Built as part of
+   the metadata step: `apps/server/data/places.tsv.gz` (towns of 15,000 people or more, with their
+   regions and countries, made by `scripts/build-places.ts` from GeoNames' dumps, CC BY 4.0) names
+   the nearest town within 25 km, or only the region and country within 150, on the asset's
+   `place_*` columns beside its EXIF `camera`. Search reads both (`GET /search`).
 4. **ML**, when the ML service is configured: an image embedding, faces, and OCR.
 
 **Toolchain trap:** sharp's prebuilt libvips can't decode HEVC-encoded HEIC, which is what iPhones

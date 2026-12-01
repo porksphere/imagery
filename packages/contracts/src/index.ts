@@ -8,6 +8,11 @@ export type AssetKind = z.infer<typeof AssetKind>
 export const DatePrecision = z.enum(['exact', 'day', 'month', 'year'])
 export type DatePrecision = z.infer<typeof DatePrecision>
 
+/** Where a photo was taken, in words, named offline from GeoNames: the nearest town when one is
+ *  close, its region and its country. */
+export const PlaceV1 = z.object({ city: z.string().nullable(), region: z.string().nullable(), country: z.string() })
+export type PlaceV1 = z.infer<typeof PlaceV1>
+
 export const AssetV1 = z.object({
   id: z.string(),
   libraryId: z.string(),
@@ -36,6 +41,9 @@ export const AssetV1 = z.object({
   /** Where it was taken, in degrees, when it says. Absent from a server older than the map. */
   latitude: z.number().nullable().optional(),
   longitude: z.number().nullable().optional(),
+  place: PlaceV1.nullable().optional(),
+  /** The camera, as its make and model name it ("Apple iPhone 15 Pro"). */
+  camera: z.string().nullable().optional(),
 })
 export type AssetV1 = z.infer<typeof AssetV1>
 
@@ -234,6 +242,15 @@ export type AlbumSummary = z.infer<typeof AlbumSummary>
 export const AlbumList = z.object({ albums: z.array(AlbumSummary) })
 export type AlbumList = z.infer<typeof AlbumList>
 
+/** What a search found: the photos, newest first, and the albums whose names match. */
+export const SearchResults = z.object({
+  assets: z.array(AssetV1),
+  /** How many photos matched, of which `assets` holds the newest. */
+  total: z.number().int(),
+  albums: z.array(AlbumSummary),
+})
+export type SearchResults = z.infer<typeof SearchResults>
+
 /** An album and its photos, newest first, as the timeline lists them. */
 export const AlbumDetail = z.object({ album: AlbumV1, assets: z.array(AssetV1) })
 export type AlbumDetail = z.infer<typeof AlbumDetail>
@@ -284,6 +301,7 @@ export const api = {
   scan: '/api/library/scan',
   archive: '/api/library/archive',
   map: '/api/library/map',
+  search: '/api/search',
   trash: '/api/library/trash',
   albums: '/api/albums',
   album: (id: string) => `/api/albums/${id}`,

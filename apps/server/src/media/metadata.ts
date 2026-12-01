@@ -16,6 +16,8 @@ export interface FileMetadata {
   /** Imagery's own flags, which only a sidecar carries. */
   favorite: boolean | null
   archived: boolean | null
+  /** "Apple iPhone 15 Pro": the make and model, the make once where the model already says it. */
+  camera: string | null
 }
 
 const PHOTO_DATES = ['DateTimeOriginal', 'SubSecDateTimeOriginal', 'DateTimeCreated', 'CreateDate'] as const
@@ -84,6 +86,8 @@ export function interpretTags(
   const lat = num(tags.GPSLatitude)
   const lon = num(tags.GPSLongitude)
   const rating = num(tags.Rating)
+  const make = text(tags.Make)
+  const model = text(tags.Model)
   return {
     mime: text(tags.MIMEType),
     width: width === null ? null : Math.round(width),
@@ -93,6 +97,7 @@ export function interpretTags(
     lon: lat !== null && lon !== null && !(lat === 0 && lon === 0) ? lon : null,
     date: dateFromTags(tags, name, fallbackOffset),
     rating: rating === null ? null : Math.max(-1, Math.min(5, Math.round(rating))),
+    camera: model ? (make && !model.toLowerCase().startsWith(make.toLowerCase()) ? `${make} ${model}` : model) : make,
     description: text(tags.Description) ?? text(tags.ImageDescription) ?? text(tags.Caption),
     favorite: flag(tags.Favorite),
     archived: flag(tags.Archived),

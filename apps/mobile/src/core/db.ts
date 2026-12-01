@@ -144,6 +144,36 @@ const MIGRATIONS: string[] = [
        AND NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)
        AND NOT EXISTS (SELECT 1 FROM local_asset l WHERE l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims);
    CREATE INDEX local_asset_place ON local_asset (lat, lon) WHERE lat IS NOT NULL;`,
+  // What search reads: the server's place and camera for each photo, and one folded text of its
+  // file's name, description, camera and place. A photo on the phone takes its server copy's. The
+  // feed is read again whole to fill them in.
+  `ALTER TABLE remote_asset ADD COLUMN place_city TEXT;
+   ALTER TABLE remote_asset ADD COLUMN place_region TEXT;
+   ALTER TABLE remote_asset ADD COLUMN place_country TEXT;
+   ALTER TABLE remote_asset ADD COLUMN camera TEXT;
+   ALTER TABLE remote_asset ADD COLUMN search_text TEXT;
+   DELETE FROM kv WHERE key = 'feed.cursor';
+   DROP VIEW timeline_v1;
+   CREATE VIEW timeline_v1 AS
+     SELECT 'ph://' || l.id AS id, l.created AS sort, 0 AS remote, l.favorite AS favorite, l.video AS video,
+       l.live AS live, l.screenshot AS screenshot, l.duration_ms AS duration_ms, l.width AS width,
+       l.height AS height, NULL AS thumbhash,
+       EXISTS (SELECT 1 FROM remote_checksum c JOIN remote_asset r ON r.id = c.asset_id
+               WHERE c.checksum = l.checksum AND r.deleted_at IS NULL) AS backed,
+       (EXISTS (SELECT 1 FROM remote_checksum c JOIN remote_asset r ON r.id = c.asset_id
+                WHERE c.checksum = l.checksum AND r.deleted_at IS NULL AND r.archived = 1)
+        OR EXISTS (SELECT 1 FROM archive_pending p WHERE p.local_id = l.id)) AS archived,
+       l.lat AS lat, l.lon AS lon,
+       (SELECT r.search_text FROM remote_checksum c JOIN remote_asset r ON r.id = c.asset_id
+        WHERE c.checksum = l.checksum AND r.deleted_at IS NULL LIMIT 1) AS search_text
+     FROM local_asset l
+     UNION ALL
+     SELECT 'imagery://' || r.id || '?v=' || r.updated_at, r.taken_ms, 1, r.favorite, r.kind = 'video',
+       r.kind = 'live', 0, r.duration_ms, r.width, r.height, r.thumbhash, 1, r.archived, r.lat, r.lon, r.search_text
+     FROM remote_asset r
+     WHERE r.deleted_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)
+       AND NOT EXISTS (SELECT 1 FROM local_asset l WHERE l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims);`,
 ]
 
 /** A photo's shape whichever way round, to know it again on the other side. */
