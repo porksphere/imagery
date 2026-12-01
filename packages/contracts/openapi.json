@@ -1016,6 +1016,15 @@
               "type": "string"
             },
             "description": "The cursor of the last CursorV1 event saved; 0 for everything"
+          },
+          {
+            "name": "wait",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Seconds, up to 30, to hold the request while nothing has changed past the cursor; it answers at the first change"
           }
         ],
         "responses": {

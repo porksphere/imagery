@@ -5,52 +5,70 @@ import { database, dims, getValue, setValue } from './db'
 import type { ServerClient } from './server'
 import { remoteChanged } from '@/lib/library'
 
-/** How often the server's library is read again while the app is on screen. */
-const SYNC_INTERVAL_MS = 60_000
+/** How long the server holds a read of the feed while nothing changes (it allows up to 30). */
+const FEED_WAIT_S = 25
+/** A waited read that came back at once with nothing is a server that doesn't wait: look less often. */
+const IMPATIENT_PAUSE_MS = 15_000
+const RETRY_MIN_MS = 2_000
+const RETRY_MAX_MS = 60_000
 
-let syncing: Promise<void> | null = null
+let polling = false
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
 
 /**
- * Reads the server's changes into the phone's copy, once at a time: whatever asks while a read is
- * under way waits for that one. Backup is not involved: a phone signed in with backup off still
- * shows what is on the server.
+ * While the app is on screen and signed in, one read of the feed is always waiting on the server,
+ * which answers it the moment anything changes: a photo added on the computer shows on the phone in
+ * a second or so, the way a push would bring it. Off screen, iOS stops it, and it starts again when
+ * the app comes back.
  */
-export function syncServer(): Promise<void> {
-  if (syncing) return syncing
-  const server = serverClient()
-  if (!server) return Promise.resolve()
-  syncing = syncFeed(server)
-    .catch(() => {})
-    .finally(() => {
-      syncing = null
-    })
-  return syncing
+async function poll() {
+  if (polling) return
+  polling = true
+  let retry = 0
+  try {
+    while (AppState.currentState === 'active') {
+      const server = serverClient()
+      if (!server) break
+      const started = Date.now()
+      try {
+        const changed = await syncFeed(server, FEED_WAIT_S)
+        retry = 0
+        if (!changed && Date.now() - started < 1000) await sleep(IMPATIENT_PAUSE_MS)
+      } catch {
+        retry = Math.min(RETRY_MAX_MS, retry ? retry * 2 : RETRY_MIN_MS)
+        await sleep(retry)
+      }
+    }
+  } finally {
+    polling = false
+  }
 }
 
 let installed = false
 
-/** The server's library is read as the app starts and signs in, comes back to the front, and every
- *  minute while it is on screen; the server has no way to tell the phone yet. */
+/** Keeps the phone's copy of the server's library current: a waiting read while the app is open,
+ *  from launch, sign-in and each return to the front. */
 export function installServerSync(): void {
   if (installed) return
   installed = true
-  void loadAccount().then(() => syncServer())
-  onAccountChange(() => void syncServer())
+  void loadAccount().then(() => poll())
+  onAccountChange(() => void poll())
   AppState.addEventListener('change', (state) => {
-    if (state === 'active') void syncServer()
+    if (state === 'active') void poll()
   })
-  setInterval(() => {
-    if (AppState.currentState === 'active') void syncServer()
-  }, SYNC_INTERVAL_MS)
 }
 
 /**
  * Brings the phone's copy of the server's library up to date from the change feed. Each page is
  * saved with the cursor after it in one transaction, so an interrupted sync resumes where it was.
  */
-export async function syncFeed(server: ServerClient): Promise<void> {
-  const events = await server.feed(getValue('feed.cursor') ?? '0')
+export async function syncFeed(server: ServerClient, wait = 0): Promise<boolean> {
+  const events = await server.feed(getValue('feed.cursor') ?? '0', wait)
   let batch: FeedEvent[] = []
+  let changed = false
   for (const event of events) {
     if (event.type === 'ResetRequiredV1') {
       const db = database()
@@ -66,8 +84,10 @@ export async function syncFeed(server: ServerClient): Promise<void> {
       batch = []
     } else {
       batch.push(event)
+      changed = true
     }
   }
+  return changed
 }
 
 function apply(events: FeedEvent[], cursor: string) {
@@ -80,7 +100,8 @@ function apply(events: FeedEvent[], cursor: string) {
         db.runSync('DELETE FROM remote_checksum WHERE asset_id = ?', event.data.id)
       }
     }
-    setValue('feed.cursor', cursor)
+    // Only forward: a read that set out earlier can come back after one that set out later.
+    setValue('feed.cursor', String(Math.max(Number(getValue('feed.cursor') ?? '0'), Number(cursor))))
   })
   if (events.length > 0) remoteChanged()
 }

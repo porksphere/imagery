@@ -106,8 +106,11 @@ export class ServerClient {
   }
 
   /** The change feed from a cursor, every page of it, as the server streams it. */
-  async feed(cursor: string): Promise<FeedEvent[]> {
-    const text = await (await this.#request(`${api.feed}?cursor=${encodeURIComponent(cursor)}`)).text()
+  /** The changes since `cursor`; with `wait`, the server holds the read up to that many seconds
+   *  while nothing has changed, and answers at the first change. */
+  async feed(cursor: string, wait = 0): Promise<FeedEvent[]> {
+    const query = `cursor=${encodeURIComponent(cursor)}${wait > 0 ? `&wait=${wait}` : ''}`
+    const text = await (await this.#request(`${api.feed}?${query}`)).text()
     return text
       .split('\n')
       .filter((line) => line.trim() !== '')

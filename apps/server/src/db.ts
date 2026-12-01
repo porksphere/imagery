@@ -202,4 +202,21 @@ export function recordChange(db: Db, libraryId: string, entityId: string, op: 'u
     op,
     Date.now(),
   )
+  const listeners = changeListeners.get(db)
+  // Told once the write around this one has committed: the transaction is synchronous, and a
+  // microtask runs only once it has returned (or thrown, and a listener finds nothing new).
+  if (listeners?.size) queueMicrotask(() => listeners.forEach((listener) => listener()))
+}
+
+const changeListeners = new WeakMap<Db, Set<() => void>>()
+
+/** Calls `listener` after each change is recorded, for a feed read waiting on the next one. */
+export function onChange(db: Db, listener: () => void): () => void {
+  let listeners = changeListeners.get(db)
+  if (!listeners) {
+    listeners = new Set()
+    changeListeners.set(db, listeners)
+  }
+  listeners.add(listener)
+  return () => listeners.delete(listener)
 }

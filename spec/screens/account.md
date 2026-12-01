@@ -32,9 +32,10 @@ profile picture.
   sent again. Uploads go on after the app is left (a background URLSession), and iOS wakes the app
   now and then (a processing task when on a network, a refresh task) to queue photos taken since
   and carry on (docs/ARCHITECTURE.md → Background backup on iOS).
-- **What is on the server** shows in the grid whether backup is on or off: the phone reads the
-  server's changes as the app starts and signs in, when it comes back to the front, and every
-  minute while it is on screen.
+- **What is on the server** shows in the grid whether backup is on or off: while the app is on
+  screen it keeps a read of the server's changes waiting, which the server answers the moment
+  anything changes, so a photo added on the computer shows on the phone in about a second; it
+  starts as the app opens, signs in and comes back to the front.
 - **Choosing what backs up:** with the switch off, nothing goes up by itself, but a photo chosen
   with Back Up (in its long press, in Select's toolbar, or in the viewer's More menu) still does,
   before anything else when the switch is on; iOS carries on with those after the app is left too,

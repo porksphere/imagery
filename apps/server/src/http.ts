@@ -19,7 +19,7 @@ import {
   UploadCheckRequest,
   type User,
 } from '@imagery/contracts'
-import { feed, loadAsset, timelineBucket, timelineBuckets } from './assets.ts'
+import { FEED_WAIT_MAX_S, feed, loadAsset, timelineBucket, timelineBuckets, waitForFeed } from './assets.ts'
 import { createSession, createUser, endSession, HttpError, login, sessionUser, userCount, visibleLibraries } from './auth.ts'
 import { openapi } from '@imagery/contracts/openapi'
 import { applyOps } from './ops.ts'
@@ -126,9 +126,12 @@ export function createApp(server: Server): Hono<Env> {
     return c.json(await uploads.complete(c.get('user'), c.req.param('id')))
   })
 
-  app.get(api.feed, authed, (c) => {
+  app.get(api.feed, authed, async (c) => {
     const after = z.coerce.number().int().nonnegative().parse(c.req.query('cursor') ?? '0')
-    const events = feed(db, visibleLibraries(db, c.get('user')), after)
+    const wait = z.coerce.number().int().min(0).max(FEED_WAIT_MAX_S).parse(c.req.query('wait') ?? '0')
+    const libraries = visibleLibraries(db, c.get('user'))
+    await waitForFeed(db, libraries, after, wait * 1000, c.req.raw.signal)
+    const events = feed(db, libraries, after)
     const encoder = new TextEncoder()
     const stream = new ReadableStream<Uint8Array>({
       async pull(controller) {

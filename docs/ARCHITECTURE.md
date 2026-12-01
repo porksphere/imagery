@@ -237,6 +237,12 @@ still open (Postgres: `pg_snapshot_xmin(pg_current_snapshot())`).
   be upgraded independently.
 - The device writes events in batches and moves its cursor only after the batch is saved. There is
   no separate ack call, because the next request carries the cursor.
+- **Waiting reads.** `&wait=N` (up to 30 seconds) holds the request while nothing past the cursor
+  has changed in the scopes the user can see, and answers at the first change: each recorded change
+  wakes the waiting reads once its transaction has committed. While the app is on screen it always
+  has one waiting, so a change made elsewhere shows on the phone in about a second, as a push would
+  bring it, with no push service involved; off screen, iOS stops it, and background refresh is all
+  there is until the push gateway (Hosted, below).
 - **Scopes.** The feed is filtered to the scopes the user can see. When one is added (they joined an
   album, or a partner shared their library), the device gets `ScopeAddedV1`, fetches a paged
   snapshot of that scope, then carries on with the feed. Overlaps are harmless because events are

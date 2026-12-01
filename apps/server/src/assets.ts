@@ -1,5 +1,5 @@
 import type { AssetKind, AssetV1, DatePrecision, FeedEvent, TimelineBucket, TimelineBuckets } from '@imagery/contracts'
-import { type Db, getState, setState } from './db.ts'
+import { type Db, getState, onChange, setState } from './db.ts'
 
 interface AssetJoinRow {
   id: string
@@ -66,6 +66,34 @@ export function toAssetV1(asset: AssetV1 & { ready: boolean }): AssetV1 {
 }
 
 const FEED_PAGE = 500
+/** The longest a feed read waits for a change, so no proxy or phone gives up on it first. */
+export const FEED_WAIT_MAX_S = 30
+
+/**
+ * Holds a feed read until there is something past the cursor in the libraries it can see, or until
+ * `ms` have gone by or the reader has gone: a phone with the app open keeps one of these waiting,
+ * and hears of a change as it is made rather than at its next look.
+ */
+export async function waitForFeed(db: Db, libraries: string[], after: number, ms: number, signal?: AbortSignal): Promise<void> {
+  if (libraries.length === 0 || ms <= 0) return
+  const marks = libraries.map(() => '?').join(', ')
+  const pending = db.prepare(`SELECT 1 FROM change_log WHERE seq > ? AND library_id IN (${marks}) LIMIT 1`)
+  const deadline = Date.now() + ms
+  while (!signal?.aborted && Date.now() < deadline) {
+    if ((after > 0 && after < feedFloor(db)) || pending.get(after, ...libraries)) return
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        stop()
+        signal?.removeEventListener('abort', done)
+        resolve()
+      }
+      const timer = setTimeout(done, Math.max(0, deadline - Date.now()))
+      const stop = onChange(db, done)
+      signal?.addEventListener('abort', done)
+    })
+  }
+}
 
 /**
  * The change feed from a cursor. Each change row names an entity; the feed sends the entity as it is

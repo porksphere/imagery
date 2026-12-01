@@ -32,7 +32,10 @@ const routes: Route[] = [
     summary: 'Every change since a cursor, as JSON Lines, one FeedEvent per line',
     response: c.FeedEvent,
     produces: c.FEED_CONTENT_TYPE,
-    query: { cursor: 'The cursor of the last CursorV1 event saved; 0 for everything' },
+    query: {
+      cursor: 'The cursor of the last CursorV1 event saved; 0 for everything',
+      wait: 'Seconds, up to 30, to hold the request while nothing has changed past the cursor; it answers at the first change',
+    },
   },
   { method: 'post', path: c.api.ops, summary: 'Apply changes made on a device or the web', request: c.ApplyOpsRequest, response: c.ApplyOpsResponse },
   { method: 'get', path: c.api.buckets, summary: "The timeline's months and how many photos each holds", response: c.TimelineBuckets },

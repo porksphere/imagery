@@ -56,3 +56,51 @@ describe('feed compaction', () => {
     assert.ok(!fresh.events.some((e) => e.type === 'AssetV1' && e.data.id === old!.id))
   })
 })
+
+describe('a waiting feed read', () => {
+  let h: Harness
+  const read = async (cursor: string, wait: number) => {
+    const started = Date.now()
+    const res = await h.request('GET', `${api.feed}?cursor=${cursor}&wait=${wait}`)
+    assert.equal(res.status, 200)
+    const events = (await res.text())
+      .split('\n')
+      .filter((line) => line.trim() !== '')
+      .map((line) => JSON.parse(line) as { type: string; data?: AssetV1; cursor?: string })
+    return { events, ms: Date.now() - started }
+  }
+
+  before(async () => {
+    h = await harness()
+    await makePhoto(h.server, join(h.root, 'Alice', 'wait.jpg'), { color: { r: 40, g: 80, b: 120 } })
+    await h.settle()
+  })
+  after(() => h.close())
+
+  it('answers at once when there is already something past the cursor', async () => {
+    const { events, ms } = await read('0', 10)
+    assert.ok(ms < 2000, `took ${ms}ms`)
+    assert.ok(events.some((e) => e.type === 'AssetV1'))
+  })
+
+  it('holds until a change is made, then brings it straight away', async () => {
+    const { cursor } = await h.feed()
+    const [asset] = [...(await h.assets()).values()]
+    const waiting = read(cursor, 20)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    const changed = Date.now()
+    await h.json('POST', api.ops, { ops: [{ type: 'SetFavorite', opId: 'op-wait-1', assetId: asset!.id, value: true }] })
+    const { events } = await waiting
+    assert.ok(Date.now() - changed < 2000, `answered ${Date.now() - changed}ms after the change`)
+    const seen = events.find((e) => e.type === 'AssetV1' && e.data?.id === asset!.id)
+    assert.ok(seen && seen.data?.favorite === true)
+  })
+
+  it('gives up after the wait when nothing changes, with the cursor as it was', async () => {
+    const { cursor } = await h.feed()
+    const { events, ms } = await read(cursor, 1)
+    assert.ok(ms >= 900 && ms < 3000, `took ${ms}ms`)
+    assert.ok(events.every((e) => e.type === 'CursorV1'))
+    assert.equal(events.at(-1)?.cursor, cursor)
+  })
+})
