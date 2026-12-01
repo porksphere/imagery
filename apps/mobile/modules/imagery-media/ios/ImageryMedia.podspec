@@ -10,7 +10,7 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
-  s.frameworks = 'Photos', 'CryptoKit', 'BackgroundTasks', 'Security'
+  s.frameworks = 'Photos', 'PhotosUI', 'CryptoKit', 'BackgroundTasks', 'Security', 'MapKit', 'CoreLocation', 'ImageIO'
 
   s.source_files = '**/*.swift'
   s.swift_version = '5.9'

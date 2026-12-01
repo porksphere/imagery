@@ -57,6 +57,18 @@ public class ImageryMediaModule: Module {
       BackupEngine.shared.forget()
     }
 
+    AsyncFunction("assetDetails") { (localID: String, exif: Bool) async -> [String: Any]? in
+      await AssetDetails.read(localID, exif: exif)
+    }
+
+    AsyncFunction("mapSnapshot") { (latitude: Double, longitude: Double, width: Double, height: Double, scale: Double, dark: Bool) async -> String? in
+      await AssetDetails.mapSnapshot(latitude: latitude, longitude: longitude, width: width, height: height, scale: scale, dark: dark)
+    }
+
+    AsyncFunction("placeName") { (latitude: Double, longitude: Double) async -> String? in
+      await AssetDetails.placeName(latitude: latitude, longitude: longitude)
+    }
+
     // The version CI stamps into the built app, which the app config's version never sees.
     Function("bundleVersion") { () -> [String: String] in
       let info = Bundle.main.infoDictionary ?? [:]
@@ -67,7 +79,7 @@ public class ImageryMediaModule: Module {
     }
 
     View(PhotoGridView.self) {
-      Events("onOpen", "onToggle", "onMenu", "onLevel")
+      Events("onOpen", "onToggle", "onMenu", "onLevel", "onVisibleDates")
 
       Prop("ids") { (view: PhotoGridView, value: [String]) in
         view.ids = value
@@ -77,6 +89,9 @@ public class ImageryMediaModule: Module {
       }
       Prop("durations") { (view: PhotoGridView, value: [String]) in
         view.durations = value
+      }
+      Prop("dates") { (view: PhotoGridView, value: [Double]) in
+        view.dates = value
       }
       Prop("columns") { (view: PhotoGridView, value: [Int]) in
         view.columns = value

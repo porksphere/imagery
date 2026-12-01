@@ -4,7 +4,8 @@
   ],
   "apple": {
     "modules": [
-      "ImageryMediaModule"
+      "ImageryMediaModule",
+      "ImageryLivePhotoModule"
     ],
     "appDelegateSubscribers": [
       "ImageryAppDelegate"

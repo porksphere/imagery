@@ -1,0 +1,61 @@
+import { useEffect, useState } from 'react'
+import { type AssetDetails, ImageryMedia } from '../../modules/imagery-media'
+import { isRemote } from './library'
+
+// Read once per asset for the session: the title asks for the place, the info panel for the rest.
+const details = new Map<string, Promise<AssetDetails | null>>()
+const places = new Map<string, Promise<string | null>>()
+
+function localId(id: string): string {
+  return id.startsWith('ph://') ? id.slice(5) : id
+}
+
+function read(id: string, exif: boolean): Promise<AssetDetails | null> {
+  const key = `${id}:${exif ? 'exif' : 'plain'}`
+  let found = details.get(key)
+  if (!found) {
+    found = ImageryMedia?.assetDetails?.(localId(id), exif).catch(() => null) ?? Promise.resolve(null)
+    details.set(key, found)
+  }
+  return found
+}
+
+/** What PhotoKit knows about a photo on this iPhone; null for one only on the server. */
+export function useAssetDetails(id: string, exif = false): AssetDetails | null {
+  const [value, setValue] = useState<{ id: string; details: AssetDetails | null } | null>(null)
+  useEffect(() => {
+    if (isRemote(id)) return
+    let live = true
+    void read(id, exif).then((d) => live && setValue({ id, details: d }))
+    return () => {
+      live = false
+    }
+  }, [id, exif])
+  return value?.id === id ? value.details : null
+}
+
+/** The town a photo was taken in, as Photos titles it, once its place has been looked up. */
+export function usePlace(asset: AssetDetails | null): string | null {
+  const latitude = asset?.latitude
+  const longitude = asset?.longitude
+  const key = latitude !== undefined && longitude !== undefined ? `${latitude.toFixed(3)},${longitude.toFixed(3)}` : null
+  const [value, setValue] = useState<{ key: string; place: string | null } | null>(null)
+  useEffect(() => {
+    if (key === null || latitude === undefined || longitude === undefined) return
+    let found = places.get(key)
+    if (!found) {
+      found = (ImageryMedia?.placeName?.(latitude, longitude).catch(() => null) ?? Promise.resolve(null)).then((place) => {
+        // Offline, or the lookup refused: asked again next time rather than never.
+        if (place === null) places.delete(key)
+        return place
+      })
+      places.set(key, found)
+    }
+    let live = true
+    void found.then((place) => live && setValue({ key, place }))
+    return () => {
+      live = false
+    }
+  }, [key, latitude, longitude])
+  return value && value.key === key ? value.place : null
+}

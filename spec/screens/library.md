@@ -9,7 +9,10 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   automatic one is a hard band where the window is regular width), a dark shade over the top of the
   grid under it, and the bar drawn dark over both (a white title, dark glass buttons) whatever the
   phone's appearance. The large title "Library" sits on the bar's own row at the leading edge,
-  never collapsing, with a subtitle counting the items ("324 Items"), white and semibold (17pt). At
+  never collapsing, with a subtitle counting the items ("324 Items"), white and semibold (17pt).
+  Scrolled back from the newest photos, the subtitle says when the photos in view were taken
+  instead ("July 8, 2023", "Jul 2 – 8, 2023", "Jun 28 – Jul 8, 2023", "Dec 2022 – Jan 2023"), and
+  counts again once the newest are back in view. At
   the trailing edge, a filter menu (≡) and a "Select" capsule. On a regular phone the tabs are the
   bottom bar; where UIKit puts them in a side column (a folded Duo, a phone on its side) the bar's
   buttons go with them, and the grid stays beside the column, never under it.
@@ -58,8 +61,8 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   their thumbnails fetched, small, once the grid holds still, so none shows blank. One pinch carries on through the densities; past the first and last the
   grid gives up to a quarter and springs back. Let go, it settles on the nearest density, or the
   next one in the pinch's direction when flicked. The density holds across grids for the session.
-  Not yet: the month label over the densest grid and the date under the title at three across,
-  with Years, Months and All at the bottom.
+  On the densest grid each month is labelled over its first photo ("Jul 2023"), white over the
+  photos. Not yet: Years, Months and All at the bottom.
 - **Cell badges:** a white filled heart at the bottom-left of a favorite; a video's duration at the
   bottom-right. Neither on tiles under 60pt, the nine and seventeen across.
 - **Tap:** the photo alone flies out of its tile onto the screen, the tile's square crop opening

@@ -2,33 +2,69 @@ import { GlassView } from 'expo-glass-effect'
 import { Image } from 'expo-image'
 import { Asset } from 'expo-media-library'
 import { router, Stack } from 'expo-router'
+import { SymbolView } from 'expo-symbols'
 import { useVideoPlayer, VideoView } from 'expo-video'
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, FlatList, PlatformColor, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { FlatList, PlatformColor, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler'
-import Animated, { runOnJS, runOnUI, useAnimatedStyle } from 'react-native-reanimated'
+import Animated, { FadeIn, FadeOut, runOnJS, runOnUI, useAnimatedStyle } from 'react-native-reanimated'
+import { SafeAreaView } from 'react-native-safe-area-context'
 import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, recoverAssets, setFavorite, shareAsset } from '@/lib/actions'
 import { useAlbums } from '@/lib/albums'
-import { dayTitle, duration, timeTitle } from '@/lib/format'
+import { useAssetDetails, usePlace } from '@/lib/asset-details'
+import { dateTitle, dayTitle, timeTitle } from '@/lib/format'
 import { findAsset, type GridAsset, isRemote, listFromKey, useAssets } from '@/lib/library'
 import { imageSource, remoteVideoSource } from '@/lib/media-source'
 import { hideTile, measureTile, type Rect, takeOrigin } from '@/lib/viewer-transition'
+import { LivePhotoView } from '../../modules/imagery-media'
 import { StatusBarCapture } from '../../modules/nav-bar-title'
+import { Filmstrip } from './Filmstrip'
 import { Backdrop, drag, fitted, flyBack, flyHome, flyIn, Flyer, lift, settle, useFlight } from './PhotoFlight'
 
-// A drag this far down the screen, or this fast, closes the viewer when let go of.
 /** Between two photos as they pass, as Photos leaves it. */
 const PAGE_GAP = 40
+// A drag this far down the screen, or this fast, closes the viewer when let go of; up, it opens
+// the photo's info.
 const CLOSE_DISTANCE = 0.08
 const CLOSE_VELOCITY = 800
 
-/** Photos' title capsule: the day over the time, on glass. */
+/** Photos' title capsule, on glass: the town over the date and time where the photo says where it
+ *  was taken, and otherwise the day over the time. */
 function TitleCapsule({ asset }: { asset: GridAsset }) {
+  const place = usePlace(useAssetDetails(asset.id))
   return (
     <GlassView style={styles.capsule} glassEffectStyle="regular">
-      <Text style={styles.day}>{dayTitle(asset.created)}</Text>
-      <Text style={styles.time}>{timeTitle(asset.created)}</Text>
+      <Text style={styles.day}>{place ?? dayTitle(asset.created)}</Text>
+      <Text style={styles.time}>
+        {place ? `${dateTitle(asset.created)}  ${timeTitle(asset.created)}` : timeTitle(asset.created)}
+      </Text>
     </GlassView>
+  )
+}
+
+/** Under the title, as Photos marks them: LIVE, which plays the photo, and PORTRAIT. */
+function Pills({ asset, onLive }: { asset: GridAsset; onLive: () => void }) {
+  const details = useAssetDetails(asset.id)
+  const live = asset.live && !asset.video && !isRemote(asset.id) && LivePhotoView !== null
+  const portrait = details?.portrait === true
+  if (!live && !portrait) return null
+  return (
+    <View style={styles.pills} pointerEvents="box-none">
+      {live && (
+        <Pressable onPress={onLive} accessibilityRole="button" accessibilityLabel="Play Live Photo">
+          <GlassView style={styles.pill} glassEffectStyle="regular">
+            <SymbolView name="livephoto" tintColor={PlatformColor('label')} size={14} />
+            <Text style={styles.pillText}>LIVE</Text>
+          </GlassView>
+        </Pressable>
+      )}
+      {portrait && (
+        <GlassView style={styles.pill} glassEffectStyle="regular">
+          <SymbolView name="f.cursive.circle" tintColor={PlatformColor('label')} size={14} />
+          <Text style={styles.pillText}>PORTRAIT</Text>
+        </GlassView>
+      )}
+    </View>
   )
 }
 
@@ -63,8 +99,11 @@ function PhotoPage({
   onReady,
   onTap,
   onZoom,
-}: PageProps & { onTap: () => void; onZoom: (zoomed: boolean) => void }) {
+  active,
+  playToken,
+}: PageProps & { onTap: () => void; onZoom: (zoomed: boolean) => void; active: boolean; playToken: number }) {
   const { width: w, height: h } = fitted(asset, { width, height })
+  const live = asset.live && !isRemote(asset.id) && LivePhotoView !== null
   return (
     <ScrollView
       style={{ width, height }}
@@ -81,8 +120,17 @@ function PhotoPage({
       showsHorizontalScrollIndicator={false}
       showsVerticalScrollIndicator={false}
     >
-      <Pressable onPress={onTap} style={[styles.page, { width, height }]}>
+      {/* Held, a Live Photo plays rather than the hold ending in a tap. */}
+      <Pressable onPress={onTap} onLongPress={live ? ignore : undefined} style={[styles.page, { width, height }]}>
         <Image source={imageSource(asset.id)} style={{ width: w, height: h }} contentFit="contain" onLoad={onReady} />
+        {live && LivePhotoView && (
+          <LivePhotoView
+            assetId={asset.id.slice('ph://'.length)}
+            active={active}
+            playToken={playToken}
+            style={[StyleSheet.absoluteFill, styles.live, { width: w, height: h, left: (width - w) / 2, top: (height - h) / 2 }]}
+          />
+        )}
       </Pressable>
     </ScrollView>
   )
@@ -143,7 +191,9 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const [settled, setSettled] = useState(false)
   const [leaving, setLeaving] = useState(false)
   const [zoomed, setZoomed] = useState(false)
+  const [playToken, setPlayToken] = useState(0)
   const root = useRef<ComponentRef<typeof View>>(null)
+  const pager = useRef<FlatList<GridAsset>>(null)
   const started = useRef(false)
   const flown = useRef(false)
   const pageReady = useRef(false)
@@ -152,6 +202,22 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const home = useRef<Promise<Rect | null> | null>(null)
   const f = useFlight()
   const current = assets[index] ?? findAsset(id)
+  // The photo the gestures act on, kept out of their config so a new photo doesn't remake them.
+  const currentId = useRef(current?.id)
+  useEffect(() => {
+    currentId.current = current?.id
+  }, [current])
+
+  const openInfo = useCallback(() => {
+    if (currentId.current) router.push({ pathname: '/photo/info', params: { id: currentId.current } })
+  }, [])
+
+  // The filmstrip moves the viewer through the photos it passes.
+  const scrub = useCallback((i: number) => {
+    setIndex(i)
+    setZoomed(false)
+    pager.current?.scrollToIndex({ index: i, animated: false })
+  }, [])
 
   useEffect(() => {
     if (!page || !current) return
@@ -252,15 +318,20 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
           !e.canceled &&
           e.translationY > 0 &&
           (e.translationY > CLOSE_DISTANCE * f.pageHeight.value || e.velocityY > CLOSE_VELOCITY)
+        const info =
+          !e.canceled &&
+          e.translationY < 0 &&
+          (-e.translationY > CLOSE_DISTANCE * f.pageHeight.value || -e.velocityY > CLOSE_VELOCITY)
         if (away) {
           runOnJS(close)()
         } else {
           flyBack(f)
           runOnJS(endDrag)()
+          if (info) runOnJS(openInfo)()
         }
       },
     }),
-    [settled, zoomed, f, beginDrag, close, endDrag],
+    [settled, zoomed, f, beginDrag, close, endDrag, openInfo],
   )
   const pan = usePanGesture(panConfig)
 
@@ -268,14 +339,6 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
 
   if (!current) return null
 
-  const showInfo = () => {
-    const lines = [
-      `${dayTitle(current.created)}, ${timeTitle(current.created)}`,
-      `${current.width} × ${current.height}`,
-      current.video ? `Video, ${duration(current.duration)}` : current.live ? 'Live Photo' : 'Photo',
-    ]
-    Alert.alert('Info', lines.join('\n'))
-  }
 
   const inTrash = list.scope.kind === 'trash'
   const remove = async () => {
@@ -360,7 +423,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
             accessibilityLabel={current.favorite ? 'Unfavorite' : 'Favorite'}
             onPress={() => setFavorite(current.id, !current.favorite)}
           />
-          <Stack.Toolbar.Button icon="info.circle" accessibilityLabel="Info" onPress={showInfo} />
+          <Stack.Toolbar.Button icon="info.circle" accessibilityLabel="Info" onPress={openInfo} />
           <Stack.Toolbar.Button icon="slider.horizontal.3" accessibilityLabel="Edit" disabled />
           <Stack.Toolbar.Spacer />
           <Stack.Toolbar.Button icon="trash" accessibilityLabel="Delete" onPress={remove} />
@@ -375,6 +438,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
               {/* A page and the gap after it are one stop of the pager, which runs past the
                   screen's right edge by the gap, so the photos pass with the gap between them. */}
               <FlatList
+                ref={pager}
                 style={{ width: page.width + PAGE_GAP }}
                 data={assets}
                 horizontal
@@ -383,7 +447,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                 initialScrollIndex={start}
                 getItemLayout={(_, i) => ({ length: page.width + PAGE_GAP, offset: (page.width + PAGE_GAP) * i, index: i })}
                 keyExtractor={(a) => a.id}
-                extraData={`${index}:${page.width}:${page.height}`}
+                extraData={`${index}:${page.width}:${page.height}:${playToken}`}
                 windowSize={3}
                 initialNumToRender={1}
                 maxToRenderPerBatch={2}
@@ -406,6 +470,8 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                           onReady={onReady}
                           onTap={() => setControls((c) => !c)}
                           onZoom={i === index ? setZoomed : ignore}
+                          active={i === index && settled}
+                          playToken={i === index ? playToken : 0}
                         />
                       )}
                     </View>
@@ -416,6 +482,22 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
           </GestureDetector>
         )}
       </GestureHandlerRootView>
+      {bars && settled && (
+        <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} style={styles.top} pointerEvents="box-none">
+          <SafeAreaView edges={['top', 'left', 'right']} pointerEvents="box-none">
+            <Pills asset={current} onLive={() => setPlayToken((t) => t + 1)} />
+          </SafeAreaView>
+        </Animated.View>
+      )}
+      {bars && settled && assets.length > 1 && (
+        <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} style={styles.bottom} pointerEvents="box-none">
+          <SafeAreaView edges={['left', 'right', 'bottom']} pointerEvents="box-none">
+            <View style={styles.strip}>
+              <Filmstrip assets={assets} index={index} onScrub={scrub} />
+            </View>
+          </SafeAreaView>
+        </Animated.View>
+      )}
       {page && <Flyer f={f} asset={current} onReady={() => setFlyerReady(true)} />}
     </View>
   )
@@ -426,6 +508,13 @@ function ignore() {}
 const styles = StyleSheet.create({
   root: { flex: 1 },
   marker: { position: 'absolute', width: 0, height: 0 },
+  live: { position: 'absolute' },
+  top: { position: 'absolute', top: 0, left: 0, right: 0 },
+  bottom: { position: 'absolute', bottom: 0, left: 0, right: 0 },
+  strip: { paddingBottom: 10 },
+  pills: { flexDirection: 'row', justifyContent: 'center', gap: 8, marginTop: 10 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+  pillText: { color: PlatformColor('label'), fontSize: 13, fontWeight: '600', letterSpacing: 0.4 },
   page: { alignItems: 'center', justifyContent: 'center' },
   capsule: { paddingHorizontal: 46, paddingVertical: 6, borderRadius: 999, alignItems: 'center' },
   day: { color: PlatformColor('label'), fontSize: 15, fontWeight: '600' },

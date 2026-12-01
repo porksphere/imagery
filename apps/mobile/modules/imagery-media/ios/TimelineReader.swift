@@ -12,12 +12,15 @@ enum TimelineReader {
     var videos: [Bool] = []
     var durations: [Int?] = []
     var thumbhashes: [String?] = []
+    /// When each was taken, in milliseconds, from the query's tenth column where it has one.
+    var dates: [Double] = []
   }
 
   private static var connections: [String: OpaquePointer] = [:]
   private static let lock = NSLock()
 
-  /// The query's rows: its columns are id, favorite, video, duration_ms, thumbhash, in that order.
+  /// The query's rows: its columns are id, favorite, video, duration_ms, thumbhash, in that order,
+  /// and the tenth, `sort`, when each was taken.
   static func read(path: String, query: String) -> Rows? {
     lock.lock()
     defer { lock.unlock() }
@@ -32,6 +35,7 @@ enum TimelineReader {
       sqlite3_finalize(statement)
     }
     var rows = Rows()
+    let dated = sqlite3_column_count(statement) > 9
     while sqlite3_step(statement) == SQLITE_ROW {
       guard let id = sqlite3_column_text(statement, 0) else {
         continue
@@ -41,6 +45,7 @@ enum TimelineReader {
       rows.videos.append(sqlite3_column_int64(statement, 2) != 0)
       rows.durations.append(sqlite3_column_type(statement, 3) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(statement, 3)))
       rows.thumbhashes.append(sqlite3_column_text(statement, 4).map { String(cString: $0) })
+      rows.dates.append(dated ? sqlite3_column_double(statement, 9) : 0)
     }
     return rows
   }

@@ -64,9 +64,46 @@ interface ImageryMediaModule {
   retryFailedBackups(): void
   /** Signed out, or another server: the queue and its files are dropped. */
   forgetBackup(): void
+  /** What the info panel says about a photo on this iPhone; with `exif`, what the camera recorded
+   *  too, read from the original (left out for one only in iCloud). Null for an unknown asset. */
+  assetDetails(localId: string, exif: boolean): Promise<AssetDetails | null>
+  /** A small map of a place with a pin on it, as a file URL. */
+  mapSnapshot(latitude: number, longitude: number, width: number, height: number, scale: number, dark: boolean): Promise<string | null>
+  /** The town a place is in, or the nearest name there is. */
+  placeName(latitude: number, longitude: number): Promise<string | null>
   /** The installed build's version and build number, as CI stamped them. */
   bundleVersion(): { version: string; build: string }
   addListener<E extends keyof ImageryMediaEvents>(event: E, listener: ImageryMediaEvents[E]): { remove(): void }
+}
+
+export interface AssetDetails {
+  width: number
+  height: number
+  video: boolean
+  live: boolean
+  portrait: boolean
+  hdr: boolean
+  panorama: boolean
+  screenshot: boolean
+  /** Milliseconds. */
+  duration: number
+  created?: number
+  latitude?: number
+  longitude?: number
+  filename?: string
+  format?: string
+  /** Bytes. */
+  size?: number
+  make?: string
+  model?: string
+  lens?: string
+  iso?: number
+  aperture?: number
+  /** Seconds. */
+  exposure?: number
+  focalLength?: number
+  focalLength35?: number
+  exposureBias?: number
 }
 
 /** The media kit's library access and the background backup runner. Null where it isn't in the build. */
@@ -96,6 +133,8 @@ export interface PhotoGridProps extends ViewProps {
   favorites?: boolean[]
   /** A video's duration as shown on its tile, empty for a photo. */
   durations?: string[]
+  /** When each was taken (ms), for an album; the timeline's come with its rows. */
+  dates?: number[]
   /** The app's database and the query the grid reads its photos with (columns: id, favorite,
    *  video, duration_ms, thumbhash), read again whenever `generation` changes. */
   databasePath: string | null
@@ -124,9 +163,33 @@ export interface PhotoGridProps extends ViewProps {
   onToggle?: (event: NativeSyntheticEvent<{ id: string }>) => void
   onMenu?: (event: NativeSyntheticEvent<{ id: string; action: GridMenuAction; album?: string }>) => void
   onLevel?: (event: NativeSyntheticEvent<{ level: number }>) => void
+  /** The dates of the photos in view, oldest and newest, sent as they change by a day, and whether
+   *  the newest photo is in view. */
+  onVisibleDates?: (event: NativeSyntheticEvent<VisibleDates>) => void
+}
+
+export interface VisibleDates {
+  first: number
+  last: number
+  newest: boolean
 }
 
 /** The media kit's grid: PhotoKit's thumbnails in a collection view, pinched between densities. */
 export const PhotoGridView: ComponentType<PhotoGridProps> | null = ImageryMedia
   ? requireNativeView<PhotoGridProps>('ImageryMedia')
+  : null
+
+export interface LivePhotoProps extends ViewProps {
+  /** The Live Photo's local identifier (no `ph://`). */
+  assetId: string
+  /** On screen in the viewer: a moment of it plays as it arrives. */
+  active: boolean
+  /** Raised to play it whole. */
+  playToken: number
+  onReady?: () => void
+}
+
+/** PhotoKit's Live Photo player: it plays while held. Null where it isn't in the build. */
+export const LivePhotoView: ComponentType<LivePhotoProps> | null = requireOptionalNativeModule('ImageryLivePhoto')
+  ? requireNativeView<LivePhotoProps>('ImageryLivePhoto')
   : null

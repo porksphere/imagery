@@ -7,7 +7,10 @@ merged-timeline:   { ios: building, android: planned, web: never }    # web: the
 library-pinch-zoom: { ios: building, android: planned, web: never }   # web: a window is resized instead
 long-press-menu:   { ios: building, android: planned, web: planned }
 viewer:            { ios: building, android: planned, web: done }
-viewer-filmstrip:  { ios: planned, android: planned, web: planned }
+viewer-filmstrip:  { ios: building, android: planned, web: planned }
+viewer-info:       { ios: building, android: planned, web: planned }  # iOS: EXIF and place read from PhotoKit; server photos carry only their date and size
+live-photos:       { ios: building, android: planned, web: planned }  # server photos play only on the phone that took them, for now
+grid-dates:        { ios: building, android: planned, web: done }     # the visible dates under the title, month labels on the densest grid
 favorites:         { ios: building, android: planned, web: done }
 collections:       { ios: building, android: planned, web: planned }
 search:            { ios: planned, android: planned, web: planned }

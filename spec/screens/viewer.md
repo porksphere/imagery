@@ -5,11 +5,13 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
 
 ## iOS
 
-- **Title:** in the bar's glass capsule at the top, the day it was taken ("Thursday", or the date
-  when it was more than a week ago) over the time ("10:00 PM"), in the local time where it was taken.
-  The capsule is wide, about 46pt either side of the text, and follows the appearance (light glass
-  and black text in light mode). Under it in Photos, a small pill with a picture and a chevron, which
-  Imagery doesn't have yet.
+- **Title:** in the bar's glass capsule at the top: where the photo says it was taken, the town
+  ("Eugene") over the date and time ("July 8, 2023  2:45 PM"); otherwise the day it was taken
+  ("Thursday", or the date when it was more than a week ago) over the time ("10:00 PM"), in the
+  local time where it was taken. The capsule is wide, about 46pt either side of the text, and
+  follows the appearance (light glass and black text in light mode).
+- **Pills** under the title, on glass: LIVE on a Live Photo, which plays it, and PORTRAIT on a
+  photo with a depth effect. Photos' small pill with a picture and a chevron isn't in Imagery yet.
 - **Bar items:** back; share and more together; then favorite, info and adjust; delete on its own.
   They are native bar items (share and more trailing in the top bar, the rest in the bottom
   toolbar), so UIKit lays them along the top and bottom on a phone and in the side column where
@@ -23,7 +25,17 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   it goes (about 5% at 12% of the screen), the background fading with it (a third gone at 16%) to
   the grid underneath; let go past 8% of the screen, or flicked, it flies into its tile, and
   otherwise springs back. The bars go as the drag starts.
-- **Filmstrip** along the bottom, the current photo wider than its neighbours (later).
+- **Filmstrip** along the bottom, over the photo and above the toolbar, with the controls: narrow
+  crops 20 by 30pt, 3pt apart, the current photo at its own shape (up to twice as wide as tall)
+  with 7pt either side. It follows the photo shown; dragging it moves the viewer through the photos
+  it passes, and a tap goes to one.
+- **Live Photos:** play while held, as Photos', and a moment of one plays as the viewer comes to it.
+- **Info:** the info button, or a swipe up, brings up a sheet: the day, date and time; the camera
+  ("Apple iPhone 15 Pro") with the file's format, its file name, the lens ("Main Camera — 24 mm
+  ƒ1.78"), megapixels, pixel size and file size, and a row of ISO, focal length, exposure
+  compensation, aperture and shutter speed; then a map of where it was taken, with the town under
+  it, which opens Maps. All of it is read from the photo on the iPhone; a photo only on the server
+  has its date and size, and says it is on the server.
 - **Video:** plays inline with the system's controls.
 
 ## Differs by platform

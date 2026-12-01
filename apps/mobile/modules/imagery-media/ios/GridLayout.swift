@@ -32,8 +32,108 @@ struct GridGeometry {
   }
 }
 
+/// Where a month begins in the grid, and its label ("Jul 2023").
+struct GridMark: Equatable {
+  let index: Int
+  let text: String
+}
+
+/// Months and days of the photos' dates, in the phone's time zone, fast enough to run over a whole
+/// library as it is read.
+enum GridMonths {
+  /// The first photo of each month, with the month's label, for photos in date order.
+  static func marks(_ dates: [Double]) -> [GridMark] {
+    guard !dates.isEmpty else {
+      return []
+    }
+    let formatter = DateFormatter()
+    formatter.setLocalizedDateFormatFromTemplate("MMMyyyy")
+    var marks: [GridMark] = []
+    var previous = Int.min
+    for (index, ms) in dates.enumerated() {
+      let month = monthKey(ms)
+      if month != previous {
+        previous = month
+        marks.append(GridMark(index: index, text: formatter.string(from: Date(timeIntervalSince1970: ms / 1000))))
+      }
+    }
+    return marks
+  }
+
+  /// The local day, as days since 1970.
+  static func day(_ ms: Double) -> Int {
+    let seconds = ms / 1000
+    let local = seconds + Double(TimeZone.current.secondsFromGMT(for: Date(timeIntervalSince1970: seconds)))
+    return Int(floor(local / 86400))
+  }
+
+  /// The local month, as year * 12 + month, from the day by Howard Hinnant's civil-from-days.
+  static func monthKey(_ ms: Double) -> Int {
+    let z = day(ms) + 719_468
+    let era = (z >= 0 ? z : z - 146_096) / 146_097
+    let doe = z - era * 146_097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let month = mp < 10 ? mp + 3 : mp - 9
+    let year = yoe + era * 400 + (month <= 2 ? 1 : 0)
+    return year * 12 + month - 1
+  }
+}
+
+/// A month's label over its first photo on the densest grid, as Photos marks a zoomed-out library.
+final class MonthLabelView: UICollectionReusableView {
+  static let reuse = "month"
+  private let label = UILabel()
+
+  var text: String? {
+    get { label.text }
+    set { label.text = newValue }
+  }
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    label.font = .systemFont(ofSize: 12, weight: .semibold)
+    label.textColor = .white
+    label.layer.shadowColor = UIColor.black.cgColor
+    label.layer.shadowOpacity = 0.7
+    label.layer.shadowRadius = 2
+    label.layer.shadowOffset = CGSize(width: 0, height: 0.5)
+    addSubview(label)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) is not used")
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    label.frame = bounds
+  }
+}
+
 /// The grid's layout: square tiles at one density, oldest first, row after row.
 final class GridLayout: UICollectionViewLayout {
+  static let monthKind = "month"
+  private static let markSize = CGSize(width: 72, height: 16)
+
+  /// Where each month begins, drawn only while `showsMarks`.
+  var marks: [GridMark] = [] {
+    didSet {
+      if marks != oldValue {
+        invalidateLayout()
+      }
+    }
+  }
+  var showsMarks = false {
+    didSet {
+      if showsMarks != oldValue {
+        invalidateLayout()
+      }
+    }
+  }
+
   var level = GridLevel(columns: 3, gap: 0, radius: 0) {
     didSet {
       if level != oldValue {
@@ -81,7 +181,40 @@ final class GridLayout: UICollectionViewLayout {
       attributes.frame = geometry.frame(at: index)
       result.append(attributes)
     }
+    if showsMarks, !marks.isEmpty {
+      var lower = 0
+      var upper = marks.count
+      while lower < upper {
+        let middle = (lower + upper) / 2
+        if marks[middle].index < first {
+          lower = middle + 1
+        } else {
+          upper = middle
+        }
+      }
+      var i = lower
+      while i < marks.count, marks[i].index <= last {
+        if let attributes = layoutAttributesForSupplementaryView(ofKind: Self.monthKind, at: IndexPath(item: i, section: 0)) {
+          result.append(attributes)
+        }
+        i += 1
+      }
+    }
     return result
+  }
+
+  override func layoutAttributesForSupplementaryView(ofKind elementKind: String, at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
+    guard elementKind == Self.monthKind, showsMarks, indexPath.item < marks.count else {
+      return nil
+    }
+    let tile = geometry.frame(at: marks[indexPath.item].index)
+    let width = collectionViewContentSize.width
+    let size = Self.markSize
+    let attributes = UICollectionViewLayoutAttributes(forSupplementaryViewOfKind: elementKind, with: indexPath)
+    // Over the month's first photo, kept inside the grid where that photo ends a row.
+    attributes.frame = CGRect(x: max(0, min(tile.minX + 3, width - size.width - 3)), y: tile.minY + 2, width: size.width, height: size.height)
+    attributes.zIndex = 1
+    return attributes
   }
 
   override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {

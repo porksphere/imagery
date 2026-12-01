@@ -200,6 +200,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   let onToggle = EventDispatcher()
   let onMenu = EventDispatcher()
   let onLevel = EventDispatcher()
+  /// The dates of the photos in view, oldest and newest, and whether the newest photo is among them.
+  let onVisibleDates = EventDispatcher()
 
   var ids: [String] = [] {
     didSet { dataChanged = true }
@@ -210,6 +212,12 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   var durations: [String] = [] {
     didSet { dataChanged = true }
   }
+  /// When each photo was taken (ms), for the dates over the grid; read with the rows from the database.
+  var dates: [Double] = [] {
+    didSet { datesChanged = true }
+  }
+  private var datesChanged = false
+  private var lastVisible: (first: Int, last: Int, newest: Bool)?
   var columns: [Int] = [] {
     didSet { levelsChanged = true }
   }
@@ -281,6 +289,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     view.delegate = self
     view.prefetchDataSource = self
     view.register(GridCell.self, forCellWithReuseIdentifier: GridCell.reuse)
+    view.register(MonthLabelView.self, forSupplementaryViewOfKind: GridLayout.monthKind, withReuseIdentifier: MonthLabelView.reuse)
     view.backgroundColor = .systemBackground
     view.alwaysBounceVertical = true
     view.contentInsetAdjustmentBehavior = .automatic
@@ -372,8 +381,14 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
         )
       }
     }
+    if datesChanged {
+      // An album's dates come with its photos from TypeScript; it is small enough to mark here.
+      datesChanged = false
+      layout.marks = GridMonths.marks(dates)
+    }
     if dataChanged {
       dataChanged = false
+      lastVisible = nil
       cancelZoom()
       // The tile at the top of what shows stays where it is, wherever the change put it in the list.
       let anchor = pinnedToEnd ? nil : topItem()
@@ -405,8 +420,43 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       refreshVisibleTiles()
     }
     applyLift()
+    updateMarks()
     setNeedsLayout()
     warmSoon()
+    reportVisible()
+  }
+
+  /// Months are marked over the densest grid alone, where the photos are too small to tell apart.
+  private func updateMarks() {
+    layout.showsMarks = levels.count > 1 && levelIndex == levels.count - 1
+  }
+
+  /// Tells TypeScript the dates in view when they change by a day, or the newest photo comes into or
+  /// out of view, for the title's subtitle.
+  private func reportVisible() {
+    guard zoom == nil, !ids.isEmpty, dates.count == ids.count else {
+      return
+    }
+    let g = geometry
+    guard g.pitch > 0, collectionView.bounds.height > 0 else {
+      return
+    }
+    let inset = collectionView.adjustedContentInset
+    let top = collectionView.contentOffset.y + inset.top
+    let bottom = max(top + 1, collectionView.contentOffset.y + collectionView.bounds.height - inset.bottom)
+    let firstRow = max(0, Int(floor(top / g.pitch)))
+    let lastRow = max(firstRow, Int(floor((bottom - 1) / g.pitch)))
+    let first = min(ids.count - 1, firstRow * g.columns)
+    let last = min(ids.count - 1, lastRow * g.columns + g.columns - 1)
+    guard first <= last else {
+      return
+    }
+    let visible = (first: GridMonths.day(dates[first]), last: GridMonths.day(dates[last]), newest: last == ids.count - 1)
+    if let lastVisible, lastVisible == visible {
+      return
+    }
+    lastVisible = visible
+    onVisibleDates(["first": dates[first], "last": dates[last], "newest": visible.newest])
   }
 
   // MARK: - Reading the database
@@ -420,10 +470,14 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     let token = readToken
     reader.async { [weak self] in
       let rows = TimelineReader.read(path: path, query: query)
+      let marks = rows.map { GridMonths.marks($0.dates) } ?? []
       DispatchQueue.main.async {
         guard let self, self.readToken == token, let rows else {
           return
         }
+        self.dates = rows.dates
+        self.datesChanged = false
+        self.layout.marks = marks
         self.ids = rows.ids
         self.favorites = rows.favorites
         self.durations = zip(rows.videos, rows.durations).map { video, ms in video ? Self.duration(ms ?? 0) : "" }
@@ -622,6 +676,10 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     collectionView.layoutIfNeeded()
   }
 
+  func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    reportVisible()
+  }
+
   func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
     collectionView.scrollToTopAllowedUntil = CACurrentMediaTime() + 1
     return true
@@ -702,6 +760,16 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
         configure(cell, at: indexPath.item)
       }
     }
+  }
+
+  func collectionView(
+    _ collectionView: UICollectionView,
+    viewForSupplementaryElementOfKind kind: String,
+    at indexPath: IndexPath
+  ) -> UICollectionReusableView {
+    let view = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: MonthLabelView.reuse, for: indexPath)
+    (view as? MonthLabelView)?.text = indexPath.item < layout.marks.count ? layout.marks[indexPath.item].text : nil
+    return view
   }
 
   func numberOfSections(in collectionView: UICollectionView) -> Int {
@@ -1281,6 +1349,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     if target != zoom.plan.base {
       onLevel(["level": target])
     }
+    updateMarks()
+    reportVisible()
     setNeedsLayout()
     warmSoon()
   }

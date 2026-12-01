@@ -6,13 +6,13 @@ import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, recoverAssets, set
 import { useAccount } from '@/core/account'
 import { database } from '@/core/db'
 import { useAlbums } from '@/lib/albums'
-import { duration, itemCount } from '@/lib/format'
+import { dateRange, duration, itemCount } from '@/lib/format'
 import { defaultLevel, gapFor, levelsFor, radiusFor, useGridLevel } from '@/lib/grid-levels'
 import { useAspectRatioGrid } from '@/lib/grid-options'
 import { FILTERS, type Filter, isRemote, listKey, type Scope, timelineQuery, useAssets, useTimelineGeneration } from '@/lib/library'
 import { registerGrid } from '@/lib/diagnostics'
 import { noteOrigin, useHiddenTile } from '@/lib/viewer-transition'
-import { type GridMenuAction, type PhotoGridHandle, PhotoGridView } from '../../modules/imagery-media'
+import { type GridMenuAction, type PhotoGridHandle, PhotoGridView, type VisibleDates } from '../../modules/imagery-media'
 import { NavBarTitle } from '../../modules/nav-bar-title'
 import { LimitedAccessNote } from './AccessGate'
 
@@ -58,6 +58,9 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
   const hidden = useHiddenTile()
+  // Away from the newest photos the subtitle says when the photos in view were taken, as Photos'
+  // does; at the newest, how many there are.
+  const [visible, setVisible] = useState<VisibleDates | null>(null)
   const account = useAccount()
   const grid = useRef<PhotoGridHandle>(null)
   useEffect(
@@ -83,6 +86,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
             ids: assets.map((a) => a.id),
             favorites: assets.map((a) => a.favorite),
             durations: assets.map((a) => (a.video ? duration(a.duration) : '')),
+            dates: assets.map((a) => a.created ?? 0),
           },
     [assets, query],
   )
@@ -139,7 +143,13 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
       {/* Its own module's, not the header's: a new count sets the subtitle and nothing else. */}
       {NavBarTitle && (
         <NavBarTitle
-          subtitle={done || assets.length > 0 ? itemCount(assets.length) : undefined}
+          subtitle={
+            visible && !visible.newest && assets.length > 0
+              ? dateRange(visible.first, visible.last)
+              : done || assets.length > 0
+                ? itemCount(assets.length)
+                : undefined
+          }
           dark={overPhotos}
           topEdge="soft"
           style={styles.marker}
@@ -156,6 +166,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
               ids={items?.ids}
               favorites={items?.favorites}
               durations={items?.durations}
+              dates={items?.dates}
               databasePath={query ? database().databasePath : null}
               query={query}
               generation={generation}
@@ -177,6 +188,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
               onToggle={(e) => toggle(e.nativeEvent.id)}
               onMenu={(e) => void runMenu(e.nativeEvent.id, e.nativeEvent.action, e.nativeEvent.album)}
               onLevel={(e) => setLevel(e.nativeEvent.level)}
+              onVisibleDates={(e) => setVisible(e.nativeEvent)}
             />
           )
         ) : (
