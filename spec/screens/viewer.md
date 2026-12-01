@@ -29,7 +29,7 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   crops 20 by 30pt, 3pt apart, rounded 3.5pt, and the photo in focus opened out to its own shape
   (square at least, up to twice as wide as tall) with 12pt either side, in the middle of the strip.
   Dragged, it closes up to a row of equal crops and the viewer follows the photo passing the middle,
-  with a selection tick for each; let go, the photo in the middle opens out and pushes the others
+  with a light tick for each, every one, struck from the UI thread; let go, the photo in the middle opens out and pushes the others
   aside over a quarter of a second, staying exactly in the middle. A tap goes to a photo, and a photo
   reached by swiping hands the opening over to it as the strip moves along. Not yet: Photos' fade at
   the strip's ends.

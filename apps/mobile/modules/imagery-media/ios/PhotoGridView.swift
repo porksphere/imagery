@@ -51,11 +51,20 @@ private final class GridCollectionView: UICollectionView {
   override var contentOffset: CGPoint {
     get { super.contentOffset }
     set {
-      // A move nobody's finger made: its first frame is noted (an animation's frames follow it).
-      if !moving, !isTracking, !isDragging, !isDecelerating, abs(newValue.y - super.contentOffset.y) > 20,
-        CACurrentMediaTime() - lastNote > 0.4
-      {
-        note(to: newValue.y, animated: false, blocked: false)
+      let current = super.contentOffset
+      if !moving, !isTracking, !isDragging, !isDecelerating {
+        // Through a pinch and a moment after, nothing but the grid itself takes it up toward its
+        // top, by whatever way UIKit tries it: each frame of such a scroll is refused.
+        if CACurrentMediaTime() < quietUntil, newValue.y < current.y - 0.5 {
+          if CACurrentMediaTime() - lastNote > 0.4 {
+            note(to: newValue.y, animated: false, blocked: true)
+          }
+          return
+        }
+        // A move nobody's finger made: its first frame is noted (an animation's frames follow it).
+        if abs(newValue.y - current.y) > 20, CACurrentMediaTime() - lastNote > 0.4 {
+          note(to: newValue.y, animated: false, blocked: false)
+        }
       }
       super.contentOffset = newValue
     }

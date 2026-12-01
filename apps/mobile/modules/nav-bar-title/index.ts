@@ -11,6 +11,8 @@ export type NavBarTitleProps = ViewProps & {
   inline?: boolean
   /** The page's list's top edge effect under the bar; left to the system when not given. */
   topEdge?: 'automatic' | 'soft' | 'hard' | 'hidden'
+  /** The bar stays put as the page scrolls, never minimizing (iOS 27), as Photos keeps a grid's. */
+  keepBar?: boolean
 }
 
 /**

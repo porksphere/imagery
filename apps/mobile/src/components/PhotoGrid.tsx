@@ -152,6 +152,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
           }
           dark={overPhotos}
           topEdge="soft"
+          keepBar
           style={styles.marker}
         />
       )}

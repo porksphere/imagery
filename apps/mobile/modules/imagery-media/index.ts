@@ -193,3 +193,14 @@ export interface LivePhotoProps extends ViewProps {
 export const LivePhotoView: ComponentType<LivePhotoProps> | null = requireOptionalNativeModule('ImageryLivePhoto')
   ? requireNativeView<LivePhotoProps>('ImageryLivePhoto')
   : null
+
+export interface ScrollTickerProps extends ViewProps {
+  /** How far apart the ticks are along the scroll view's width, in points. */
+  step: number
+}
+
+/** A zero-size view in a horizontal scroll view that ticks, from the UI thread, for every step the
+ *  reader scrolls it past. Null where it isn't in the build. */
+export const ScrollTicker: ComponentType<ScrollTickerProps> | null = requireOptionalNativeModule('ImageryScrollTicker')
+  ? requireNativeView<ScrollTickerProps>('ImageryScrollTicker')
+  : null

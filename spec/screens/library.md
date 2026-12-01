@@ -8,7 +8,8 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
 - **Bar:** the system's, transparent, with photos running up under it. The soft scroll edge (UIKit's
   automatic one is a hard band where the window is regular width), a dark shade over the top of the
   grid under it, and the bar drawn dark over both (a white title, dark glass buttons) whatever the
-  phone's appearance. The large title "Library" sits on the bar's own row at the leading edge,
+  phone's appearance. The bar stays put as the grid scrolls, never minimizing as iOS 27 lets a
+  transparent bar do. The large title "Library" sits on the bar's own row at the leading edge,
   never collapsing, with a subtitle counting the items ("324 Items"), white and semibold (17pt).
   Scrolled back from the newest photos, the subtitle says when the photos in view were taken
   instead ("July 8, 2023", "Jul 2 – 8, 2023", "Jun 28 – Jul 8, 2023", "Dec 2022 – Jan 2023"), and

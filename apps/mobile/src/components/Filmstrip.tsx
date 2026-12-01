@@ -16,6 +16,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import type { GridAsset } from '@/lib/library'
 import { imageSource } from '@/lib/media-source'
+import { ScrollTicker } from '../../modules/imagery-media'
 
 /** Photos' filmstrip, measured off its viewer: narrow crops a little apart; the photo in focus at
  *  its own shape, square at least, with room either side. */
@@ -170,7 +171,8 @@ export function Filmstrip({
   const passedBy = useCallback(
     (i: number) => {
       shown.current = i
-      void Haptics.selectionAsync()
+      // The native ticker ticks for every photo passed, from the UI thread; this is the fallback.
+      if (!ScrollTicker) void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
       onScrub(i)
     },
     [onScrub],
@@ -191,7 +193,7 @@ export function Filmstrip({
   const tap = useCallback(
     (i: number) => {
       if (i === shown.current) return
-      void Haptics.selectionAsync()
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
       onScrub(i)
     },
     [onScrub],
@@ -255,6 +257,7 @@ export function Filmstrip({
           scrollEventThrottle={16}
           onScroll={onScroll}
         >
+          {ScrollTicker && <ScrollTicker step={SLOT} style={styles.ticker} />}
           {thumbs}
         </Animated.ScrollView>
       )}
@@ -267,4 +270,5 @@ const styles = StyleSheet.create({
   slot: { position: 'absolute', top: 0, width: SLOT, height: HEIGHT, alignItems: 'center' },
   press: { width: SLOT, height: HEIGHT, alignItems: 'center' },
   frame: { height: HEIGHT, borderRadius: RADIUS, overflow: 'hidden' },
+  ticker: { position: 'absolute', width: 0, height: 0 },
 })
