@@ -51,11 +51,16 @@ final class GridLayout: UICollectionViewLayout {
       return
     }
     count = collectionView.numberOfSections > 0 ? collectionView.numberOfItems(inSection: 0) : 0
-    geometry = GridGeometry(width: collectionView.bounds.width, level: level, count: count)
+    geometry = GridGeometry(width: width(of: collectionView), level: level, count: count)
+  }
+
+  /// Across the list less its insets at the sides, where a column stands beside it.
+  private func width(of view: UICollectionView) -> CGFloat {
+    max(1, view.bounds.width - view.adjustedContentInset.left - view.adjustedContentInset.right)
   }
 
   override var collectionViewContentSize: CGSize {
-    CGSize(width: collectionView?.bounds.width ?? 0, height: geometry.height)
+    CGSize(width: collectionView.map(width(of:)) ?? 0, height: geometry.height)
   }
 
   override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {

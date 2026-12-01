@@ -13,9 +13,12 @@ import { dayTitle, duration, timeTitle } from '@/lib/format'
 import { findAsset, type GridAsset, isRemote, listFromKey, useAssets } from '@/lib/library'
 import { imageSource, remoteVideoSource } from '@/lib/media-source'
 import { hideTile, measureTile, type Rect, takeOrigin } from '@/lib/viewer-transition'
+import { StatusBarCapture } from '../../modules/nav-bar-title'
 import { Backdrop, drag, fitted, flyBack, flyHome, flyIn, Flyer, lift, settle, useFlight } from './PhotoFlight'
 
 // A drag this far down the screen, or this fast, closes the viewer when let go of.
+/** Between two photos as they pass, as Photos leaves it. */
+const PAGE_GAP = 40
 const CLOSE_DISTANCE = 0.08
 const CLOSE_VELOCITY = 800
 
@@ -297,7 +300,17 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
         root.current?.measureInWindow((x, y) => setPage({ x, y, width, height }))
       }}
     >
-      <Stack.Screen options={{ headerShown: bars, headerTitle: () => <TitleCapsule asset={current} /> }} />
+      <Stack.Screen
+        options={{
+          headerShown: bars,
+          headerTitle: () => <TitleCapsule asset={current} />,
+          // Photos takes the status bar away with the controls (on the folded Duo, the control bar's
+          // clock and signal); a drag away leaves it as it is.
+          statusBarHidden: !controls,
+          statusBarAnimation: 'fade',
+        }}
+      />
+      {StatusBarCapture && <StatusBarCapture style={styles.marker} />}
       {bars && (
         <Stack.Toolbar placement="left">
           <Stack.Toolbar.Button icon="chevron.left" accessibilityLabel="Back" onPress={close} />
@@ -359,13 +372,16 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
         {page && (
           <GestureDetector gesture={pan}>
             <Animated.View style={[StyleSheet.absoluteFill, pagesStyle]}>
+              {/* A page and the gap after it are one stop of the pager, which runs past the
+                  screen's right edge by the gap, so the photos pass with the gap between them. */}
               <FlatList
+                style={{ width: page.width + PAGE_GAP }}
                 data={assets}
                 horizontal
                 pagingEnabled
                 directionalLockEnabled
                 initialScrollIndex={start}
-                getItemLayout={(_, i) => ({ length: page.width, offset: page.width * i, index: i })}
+                getItemLayout={(_, i) => ({ length: page.width + PAGE_GAP, offset: (page.width + PAGE_GAP) * i, index: i })}
                 keyExtractor={(a) => a.id}
                 extraData={`${index}:${page.width}:${page.height}`}
                 windowSize={3}
@@ -373,22 +389,26 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                 maxToRenderPerBatch={2}
                 showsHorizontalScrollIndicator={false}
                 onMomentumScrollEnd={(e) => {
-                  setIndex(Math.round(e.nativeEvent.contentOffset.x / page.width))
+                  setIndex(Math.round(e.nativeEvent.contentOffset.x / (page.width + PAGE_GAP)))
                   setZoomed(false)
                 }}
                 renderItem={({ item, index: i }) => {
                   const onReady = i === start ? onPageReady : undefined
-                  return item.video ? (
-                    <VideoPage asset={item} width={page.width} height={page.height} onReady={onReady} active={i === index} />
-                  ) : (
-                    <PhotoPage
-                      asset={item}
-                      width={page.width}
-                      height={page.height}
-                      onReady={onReady}
-                      onTap={() => setControls((c) => !c)}
-                      onZoom={i === index ? setZoomed : ignore}
-                    />
+                  return (
+                    <View style={{ width: page.width + PAGE_GAP, height: page.height }}>
+                      {item.video ? (
+                        <VideoPage asset={item} width={page.width} height={page.height} onReady={onReady} active={i === index} />
+                      ) : (
+                        <PhotoPage
+                          asset={item}
+                          width={page.width}
+                          height={page.height}
+                          onReady={onReady}
+                          onTap={() => setControls((c) => !c)}
+                          onZoom={i === index ? setZoomed : ignore}
+                        />
+                      )}
+                    </View>
                   )
                 }}
               />
@@ -405,6 +425,7 @@ function ignore() {}
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  marker: { position: 'absolute', width: 0, height: 0 },
   page: { alignItems: 'center', justifyContent: 'center' },
   capsule: { paddingHorizontal: 46, paddingVertical: 6, borderRadius: 999, alignItems: 'center' },
   day: { color: PlatformColor('label'), fontSize: 15, fontWeight: '600' },

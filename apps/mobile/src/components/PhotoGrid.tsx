@@ -1,5 +1,5 @@
 import { router, Stack } from 'expo-router'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PlatformColor, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, recoverAssets, setFavorite, shareAsset } from '@/lib/actions'
@@ -40,8 +40,9 @@ function runMenu(id: string, action: GridMenuAction, album?: string) {
 /**
  * Photos' grid: the media kit's native grid of square tiles, opening at the newest, running up
  * under a title drawn white over a dark shade and the soft edge, and pinched between densities.
- * It stays inside the safe area at the sides, so where the tab bar is a column beside it, the
- * column has the edge to itself.
+ * Its photos stay inside the safe area at the sides, so where the tab bar is a column beside it,
+ * the column has the edge to itself, but for the scroll indicator, which stands at the screen's
+ * edge as Photos' does.
  */
 export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   const [filter, setFilter] = useState<Filter>('all')
@@ -69,16 +70,6 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   )
   const overPhotos = assets.length > 0
   const inTrash = scope.kind === 'trash'
-  // A new options object updates the native header, which puts the bar's large title mode back;
-  // the grid renders again on every pinch, so the options change only with what they say.
-  const screenOptions = useMemo(
-    () => ({
-      title,
-      headerLargeTitleStyle: overPhotos ? { color: 'white' } : undefined,
-      headerTitleStyle: overPhotos ? { color: 'white' } : undefined,
-    }),
-    [title, overPhotos],
-  )
 
   // The timeline's scopes are read by the grid itself, from the database; an album's photos are
   // the photo library's and are handed to it.
@@ -120,14 +111,32 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
     [key],
   )
 
-  const endSelecting = () => {
+  const endSelecting = useCallback(() => {
     setSelecting(false)
     setSelected(new Set())
-  }
+  }, [])
+  const toggleSelecting = useCallback(() => {
+    if (selecting) endSelecting()
+    else setSelecting(true)
+  }, [selecting, endSelecting])
 
   return (
     <>
-      <Stack.Screen options={screenOptions} />
+      <GridHeader
+        title={title}
+        overPhotos={overPhotos}
+        filter={filter}
+        onFilter={setFilter}
+        aspectRatio={aspectRatio}
+        onAspectRatio={setAspectRatio}
+        selecting={selecting}
+        onSelecting={toggleSelecting}
+        inTrash={inTrash}
+        selectedIds={selectedIds}
+        onPhone={onPhone}
+        onDone={endSelecting}
+      />
+      {/* Its own module's, not the header's: a new count sets the subtitle and nothing else. */}
       {NavBarTitle && (
         <NavBarTitle
           subtitle={done || assets.length > 0 ? itemCount(assets.length) : undefined}
@@ -136,6 +145,113 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
           style={styles.marker}
         />
       )}
+      {/* The native grid spans the page, under any column at its sides, and keeps its photos beside
+          the column itself, so its scroll indicator can stand at the screen's edge. */}
+      <View style={styles.root}>
+        {PhotoGridView ? (
+          width > 0 && (
+            <PhotoGridView
+              ref={grid}
+              style={StyleSheet.absoluteFill}
+              ids={items?.ids}
+              favorites={items?.favorites}
+              durations={items?.durations}
+              databasePath={query ? database().databasePath : null}
+              query={query}
+              generation={generation}
+              columns={densities}
+              gaps={shape.gaps}
+              radii={shape.radii}
+              level={level}
+              aspectFit={aspectRatio}
+              selecting={selecting}
+              selectedIds={selectedIds}
+              hiddenId={hidden}
+              albumIds={albumIds}
+              albumTitles={albumTitles}
+              listKey={key}
+              serverUrl={account?.url ?? null}
+              serverToken={account?.token ?? null}
+              trash={inTrash}
+              onOpen={(e) => open(e.nativeEvent)}
+              onToggle={(e) => toggle(e.nativeEvent.id)}
+              onMenu={(e) => void runMenu(e.nativeEvent.id, e.nativeEvent.action, e.nativeEvent.album)}
+              onLevel={(e) => setLevel(e.nativeEvent.level)}
+            />
+          )
+        ) : (
+          <View style={styles.center}>
+            <Text style={styles.empty}>This build of Imagery has no grid.</Text>
+          </View>
+        )}
+        {overPhotos && <View pointerEvents="none" style={[styles.shade, { height: insets.top + 110 }]} />}
+        <SafeAreaView edges={['left', 'right']} style={StyleSheet.absoluteFill} pointerEvents="box-none">
+          <View style={styles.fill} pointerEvents="box-none" onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+            {done && assets.length === 0 && (
+              <View style={styles.center} pointerEvents="box-none">
+                <Text style={styles.empty}>
+                  {inTrash ? 'Nothing deleted on your server' : filter === 'all' ? 'No photos yet' : 'Nothing matches this filter'}
+                </Text>
+                <LimitedAccessNote />
+              </View>
+            )}
+            {overPhotos && (
+              <View style={[styles.note, { bottom: insets.bottom + 12 }]} pointerEvents="box-none">
+                <LimitedAccessNote floating />
+              </View>
+            )}
+          </View>
+        </SafeAreaView>
+      </View>
+    </>
+  )
+}
+
+interface GridHeaderProps {
+  title: string
+  overPhotos: boolean
+  filter: Filter
+  onFilter: (filter: Filter) => void
+  aspectRatio: boolean
+  onAspectRatio: (on: boolean) => void
+  selecting: boolean
+  onSelecting: () => void
+  inTrash: boolean
+  selectedIds: string[]
+  onPhone: string[]
+  onDone: () => void
+}
+
+/**
+ * The grid's title and bar items. Every render of these updates the native header, and
+ * react-native-screens rebuilds the bar's settings on each update, so they render only when what
+ * they show changes: never for a pinch, a scroll or the library changing under the grid.
+ */
+const GridHeader = memo(function GridHeader({
+  title,
+  overPhotos,
+  filter,
+  onFilter,
+  aspectRatio,
+  onAspectRatio,
+  selecting,
+  onSelecting,
+  inTrash,
+  selectedIds,
+  onPhone,
+  onDone,
+}: GridHeaderProps) {
+  const screenOptions = useMemo(
+    () => ({
+      title,
+      headerLargeTitleStyle: overPhotos ? { color: 'white' } : undefined,
+      headerTitleStyle: overPhotos ? { color: 'white' } : undefined,
+    }),
+    [title, overPhotos],
+  )
+  return (
+    <>
+      <Stack.Screen options={screenOptions} />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Menu
           icon={filter === 'all' ? 'line.3.horizontal.decrease' : 'line.3.horizontal.decrease.circle.fill'}
@@ -143,20 +259,18 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
         >
           <Stack.Toolbar.Menu inline title="Filter">
             {FILTERS.map((f) => (
-              <Stack.Toolbar.MenuAction key={f.value} isOn={filter === f.value} onPress={() => setFilter(f.value)}>
+              <Stack.Toolbar.MenuAction key={f.value} isOn={filter === f.value} onPress={() => onFilter(f.value)}>
                 {f.title}
               </Stack.Toolbar.MenuAction>
             ))}
           </Stack.Toolbar.Menu>
           <Stack.Toolbar.Menu inline>
-            <Stack.Toolbar.MenuAction icon="aspectratio" isOn={aspectRatio} onPress={() => setAspectRatio(!aspectRatio)}>
+            <Stack.Toolbar.MenuAction icon="aspectratio" isOn={aspectRatio} onPress={() => onAspectRatio(!aspectRatio)}>
               Aspect Ratio Grid
             </Stack.Toolbar.MenuAction>
           </Stack.Toolbar.Menu>
         </Stack.Toolbar.Menu>
-        <Stack.Toolbar.Button onPress={() => (selecting ? endSelecting() : setSelecting(true))}>
-          {selecting ? 'Done' : 'Select'}
-        </Stack.Toolbar.Button>
+        <Stack.Toolbar.Button onPress={onSelecting}>{selecting ? 'Done' : 'Select'}</Stack.Toolbar.Button>
       </Stack.Toolbar>
       {selecting && inTrash && (
         <Stack.Toolbar>
@@ -164,7 +278,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
           <Stack.Toolbar.Button
             disabled={selectedIds.length === 0}
             onPress={async () => {
-              if (await recoverAssets(selectedIds)) endSelecting()
+              if (await recoverAssets(selectedIds)) onDone()
             }}
           >
             Recover
@@ -187,7 +301,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
             disabled={onPhone.length === 0}
             onPress={() => {
               for (const id of onPhone) void setFavorite(id, true)
-              endSelecting()
+              onDone()
             }}
           />
           <Stack.Toolbar.Spacer />
@@ -196,71 +310,18 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
             accessibilityLabel="Delete"
             disabled={selectedIds.length === 0}
             onPress={async () => {
-              if (await deleteAssets(selectedIds)) endSelecting()
+              if (await deleteAssets(selectedIds)) onDone()
             }}
           />
         </Stack.Toolbar>
       )}
-      <SafeAreaView edges={['left', 'right']} style={styles.root}>
-        <View style={styles.root} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-          {PhotoGridView ? (
-            width > 0 && (
-              <PhotoGridView
-                ref={grid}
-                style={StyleSheet.absoluteFill}
-                ids={items?.ids}
-                favorites={items?.favorites}
-                durations={items?.durations}
-                databasePath={query ? database().databasePath : null}
-                query={query}
-                generation={generation}
-                columns={densities}
-                gaps={shape.gaps}
-                radii={shape.radii}
-                level={level}
-                aspectFit={aspectRatio}
-                selecting={selecting}
-                selectedIds={selectedIds}
-                hiddenId={hidden}
-                albumIds={albumIds}
-                albumTitles={albumTitles}
-                listKey={key}
-                serverUrl={account?.url ?? null}
-                serverToken={account?.token ?? null}
-                trash={inTrash}
-                onOpen={(e) => open(e.nativeEvent)}
-                onToggle={(e) => toggle(e.nativeEvent.id)}
-                onMenu={(e) => void runMenu(e.nativeEvent.id, e.nativeEvent.action, e.nativeEvent.album)}
-                onLevel={(e) => setLevel(e.nativeEvent.level)}
-              />
-            )
-          ) : (
-            <View style={styles.center}>
-              <Text style={styles.empty}>This build of Imagery has no grid.</Text>
-            </View>
-          )}
-          {done && assets.length === 0 && (
-            <View style={styles.center} pointerEvents="box-none">
-              <Text style={styles.empty}>
-                {inTrash ? 'Nothing deleted on your server' : filter === 'all' ? 'No photos yet' : 'Nothing matches this filter'}
-              </Text>
-              <LimitedAccessNote />
-            </View>
-          )}
-          {overPhotos && <View pointerEvents="none" style={[styles.shade, { height: insets.top + 110 }]} />}
-          {overPhotos && (
-            <View style={[styles.note, { bottom: insets.bottom + 12 }]} pointerEvents="box-none">
-              <LimitedAccessNote floating />
-            </View>
-          )}
-        </View>
-      </SafeAreaView>
     </>
   )
-}
+})
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: PlatformColor('systemBackground') },
+  fill: { flex: 1 },
   marker: { position: 'absolute', width: 0, height: 0 },
   center: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center', gap: 4 },
   shade: {

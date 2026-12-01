@@ -4,10 +4,71 @@ import UIKit
 
 private final class GridCollectionView: UICollectionView {
   var insetsChanged: (() -> Void)?
+  /// Until when a scroll to the top is the reader's own, from a tap on the status bar.
+  var scrollToTopAllowedUntil: CFTimeInterval = 0
+  /// What the report's times count from: the last pinch's start.
+  var clock: CFTimeInterval = 0
+  /// Moves the grid didn't make itself, with what asked for them, for the diagnostics report.
+  private(set) var foreignMoves: [[String: Any]] = []
+  private var moving = false
 
   override func adjustedContentInsetDidChange() {
     super.adjustedContentInsetDidChange()
     insetsChanged?()
+  }
+
+  /// The grid's own moves go through here, so that any other is noted.
+  func place(_ y: CGFloat) {
+    moving = true
+    contentOffset = CGPoint(x: -adjustedContentInset.left, y: y)
+    moving = false
+  }
+
+  func forgetMoves() {
+    foreignMoves = []
+  }
+
+  override var contentOffset: CGPoint {
+    get { super.contentOffset }
+    set {
+      if !moving, !isTracking, !isDragging, !isDecelerating, abs(newValue.y - super.contentOffset.y) > 100 {
+        note(to: newValue.y, animated: false, blocked: false)
+      }
+      super.contentOffset = newValue
+    }
+  }
+
+  // Something kept scrolling the grid to its top, the oldest photos, once a pinch settled. Nothing
+  // in the grid asks for that, and the reader asks for it only by tapping the status bar, so a long
+  // animated scroll to the top from anywhere else is refused, and noted with what asked.
+  override func setContentOffset(_ offset: CGPoint, animated: Bool) {
+    if animated, !moving {
+      let toTop = offset.y <= -adjustedContentInset.top + 1
+      let far = super.contentOffset.y - offset.y > bounds.height
+      let blocked = toTop && far && CACurrentMediaTime() > scrollToTopAllowedUntil
+      note(to: offset.y, animated: true, blocked: blocked)
+      if blocked {
+        return
+      }
+    }
+    super.setContentOffset(offset, animated: animated)
+  }
+
+  private func note(to y: CGFloat, animated: Bool, blocked: Bool) {
+    guard foreignMoves.count < 12 else {
+      return
+    }
+    let stack = Thread.callStackSymbols.dropFirst(2).prefix(14).map { line in
+      line.split(separator: " ", omittingEmptySubsequences: true).dropFirst(3).joined(separator: " ")
+    }
+    foreignMoves.append([
+      "ms": ((CACurrentMediaTime() - clock) * 1000).rounded(),
+      "from": Double(super.contentOffset.y),
+      "to": Double(y),
+      "animated": animated,
+      "blocked": blocked,
+      "stack": stack,
+    ])
   }
 }
 
@@ -223,6 +284,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     view.backgroundColor = .systemBackground
     view.alwaysBounceVertical = true
     view.contentInsetAdjustmentBehavior = .automatic
+    view.automaticallyAdjustsScrollIndicatorInsets = false
     view.insetsChanged = { [weak self] in
       self?.insetsDidChange()
     }
@@ -233,6 +295,9 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   /// transformed view loses its safe area, and UIKit then moves the list to fit insets of zero,
   /// sliding the grid mid-pinch and throwing it to the top once the pinch let go.
   private let backdrop = UIView()
+  /// Where the pinch draws its layers: the list's content area, beside any column at its sides,
+  /// clipped so no layer runs under it.
+  private let stage = UIView()
 
   private var dataChanged = false
   private var levelsChanged = false
@@ -274,6 +339,9 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     backdrop.isUserInteractionEnabled = false
     backdrop.isHidden = true
     addSubview(backdrop)
+    stage.clipsToBounds = true
+    stage.isUserInteractionEnabled = false
+    addSubview(stage)
     pinch.delegate = self
     addGestureRecognizer(pinch)
   }
@@ -391,6 +459,9 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     guard zoom == nil else {
       return
     }
+    defer {
+      stage.frame = contentArea
+    }
     if collectionView.bounds.size != bounds.size {
       let anchor = pinnedToEnd ? nil : centerItem()
       collectionView.transform = .identity
@@ -401,10 +472,17 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
         keep(anchor)
       }
     }
+    applySides()
     applyLift()
+    applyIndicator()
     if pinnedToEnd {
       pinToEnd()
     }
+  }
+
+  override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    setNeedsLayout()
   }
 
   override func didMoveToWindow() {
@@ -413,10 +491,63 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   }
 
   private func insetsDidChange() {
+    applySides()
     applyLift()
+    applyIndicator()
     if pinnedToEnd {
       pinToEnd()
     }
+  }
+
+  /// The list spans the view, under any column at its sides (a phone on its side, the Duo's
+  /// control bar), so its scroll indicator stands at the screen's edge as Photos' does; its
+  /// photos keep beside the column, by the list's own insets at the sides. UIKit insets a list
+  /// that only scrolls up and down at its top and bottom alone.
+  private func applySides() {
+    guard zoom == nil else {
+      return
+    }
+    let adjusted = collectionView.adjustedContentInset
+    let own = collectionView.contentInset
+    let safe = collectionView.safeAreaInsets
+    let left = max(0, safe.left - (adjusted.left - own.left))
+    let right = max(0, safe.right - (adjusted.right - own.right))
+    guard abs(own.left - left) > 0.5 || abs(own.right - right) > 0.5 else {
+      return
+    }
+    let anchor = pinnedToEnd ? nil : centerItem()
+    collectionView.contentInset = UIEdgeInsets(top: own.top, left: left, bottom: own.bottom, right: right)
+    layout.invalidateLayout()
+    collectionView.layoutIfNeeded()
+    if let anchor {
+      keep(anchor)
+    } else {
+      collectionView.place(collectionView.contentOffset.y)
+    }
+    stage.frame = contentArea
+  }
+
+  /// Under the bars, and at the screen's edge where a column stands at the side of a window taller
+  /// than wide (the folded Duo's control bar), as Photos puts it; inside the safe area elsewhere.
+  private func applyIndicator() {
+    let system = systemInsets
+    let safe = collectionView.safeAreaInsets
+    let column = bounds.height > bounds.width
+    let wanted = UIEdgeInsets(top: system.top, left: 0, bottom: system.bottom, right: column ? 0 : safe.right)
+    if collectionView.verticalScrollIndicatorInsets != wanted {
+      collectionView.verticalScrollIndicatorInsets = wanted
+    }
+  }
+
+  /// The width the photos are laid out across: the list's, less its insets at the sides.
+  private var contentWidth: CGFloat {
+    let inset = collectionView.adjustedContentInset
+    return max(1, collectionView.bounds.width - inset.left - inset.right)
+  }
+
+  /// The content area in this view's coordinates, where the photos are drawn.
+  private var contentArea: CGRect {
+    CGRect(x: collectionView.frame.minX + collectionView.adjustedContentInset.left, y: 0, width: contentWidth, height: bounds.height)
   }
 
   private var scale: CGFloat {
@@ -425,7 +556,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   }
 
   private var geometry: GridGeometry {
-    GridGeometry(width: collectionView.bounds.width, level: layout.level, count: ids.count)
+    GridGeometry(width: contentWidth, level: layout.level, count: ids.count)
   }
 
   /// The bars' and the home indicator's insets, without the lift below.
@@ -459,7 +590,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   }
 
   private func setOffset(_ y: CGFloat) {
-    collectionView.contentOffset = CGPoint(x: 0, y: min(bottomBound, max(topBound, y)))
+    collectionView.place(min(bottomBound, max(topBound, y)))
   }
 
   private func pinToEnd() {
@@ -469,7 +600,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     collectionView.layoutIfNeeded()
     let y = bottomBound
     if abs(collectionView.contentOffset.y - y) > 0.5 {
-      collectionView.contentOffset = CGPoint(x: 0, y: y)
+      collectionView.place(y)
     }
   }
 
@@ -489,6 +620,11 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   private func keep(_ anchor: (index: Int, y: CGFloat)) {
     setOffset(geometry.frame(at: anchor.index).midY - anchor.y)
     collectionView.layoutIfNeeded()
+  }
+
+  func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
+    collectionView.scrollToTopAllowedUntil = CACurrentMediaTime() + 1
+    return true
   }
 
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
@@ -521,7 +657,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       else {
         return
       }
-      let dense = GridGeometry(width: self.collectionView.bounds.width, level: densest, count: self.localIDs.count)
+      let dense = GridGeometry(width: self.contentWidth, level: densest, count: self.localIDs.count)
       let rows = Int(ceil(self.collectionView.bounds.height / max(1, dense.pitch) * 1.2))
       let reach = rows / 2 * dense.columns + dense.columns
       let first = max(0, middle.index - reach)
@@ -648,6 +784,9 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       "contentOffset": Double(collectionView.contentOffset.y),
       "bottomBound": Double(bottomBound),
       "pinnedToEnd": pinnedToEnd,
+      "indicatorInsets": insets(collectionView.verticalScrollIndicatorInsets),
+      "contentWidth": Double(contentWidth),
+      "foreignMoves": collectionView.foreignMoves,
       "count": ids.count,
       "level": levelIndex,
       "columns": layout.level.columns,
@@ -807,10 +946,11 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   @objc private func pinched(_ recognizer: UIPinchGestureRecognizer) {
     switch recognizer.state {
     case .began:
-      finger = (recognizer.scale, recognizer.location(in: self), recognizer.numberOfTouches)
-      beginZoom(at: recognizer.location(in: self), scale: recognizer.scale)
+      stage.frame = contentArea
+      finger = (recognizer.scale, recognizer.location(in: stage), recognizer.numberOfTouches)
+      beginZoom(at: recognizer.location(in: stage), scale: recognizer.scale)
     case .changed:
-      finger = (recognizer.scale, recognizer.location(in: self), recognizer.numberOfTouches)
+      finger = (recognizer.scale, recognizer.location(in: stage), recognizer.numberOfTouches)
       updateZoom(scale: recognizer.scale)
     case .ended:
       endZoom(velocity: recognizer.velocity)
@@ -829,12 +969,12 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     collectionView.panGestureRecognizer.isEnabled = false
     collectionView.panGestureRecognizer.isEnabled = true
     let offset = collectionView.contentOffset.y
-    collectionView.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+    collectionView.setContentOffset(CGPoint(x: -collectionView.adjustedContentInset.left, y: offset), animated: false)
     collectionView.isScrollEnabled = false
     pinnedToEnd = false
     backdrop.isHidden = false
 
-    let width = collectionView.bounds.width
+    let width = contentWidth
     let geometries = levels.map { GridGeometry(width: width, level: $0, count: ids.count) }
     let inset = systemInsets
     let plan = ZoomMath.plan(
@@ -857,6 +997,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     )
     trace = []
     traceStart = CACurrentMediaTime()
+    collectionView.clock = traceStart
+    collectionView.forgetMoves()
     lastPinch = [
       "bounds": [Double(bounds.width), Double(bounds.height)],
       "contentSize": [Double(collectionView.contentSize.width), Double(collectionView.contentSize.height)],
@@ -1032,7 +1174,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     let k = max(0.01, zoom.size / zoom.pitches[level])
     let anchor = zoom.plan.anchors[level]
     let leftEdge = k * anchor.x
-    let rightEdge = bounds.width - k * (bounds.width - anchor.x)
+    let width = stage.bounds.width
+    let rightEdge = width - k * (width - anchor.x)
     let x = min(max(point.x, min(leftEdge, rightEdge)), max(leftEdge, rightEdge))
     return x - point.x
   }
@@ -1043,7 +1186,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     let k = max(0.01, zoom.size / zoom.pitches[level])
     let anchor = zoom.plan.anchors[level]
     let offset = zoom.plan.offsets[level]
-    let center = CGPoint(x: bounds.midX, y: bounds.midY)
+    let center = CGPoint(x: stage.bounds.midX, y: stage.bounds.midY)
     let x = point.x + shift
     let y = point.y
     // A view scales about its centre, so the translation carries the centre's share.
@@ -1076,7 +1219,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     let radius = levels[level].radius
     let pixels = geometry.tile * scale
     let ghost = GhostLevel(
-      frame: CGRect(origin: .zero, size: collectionView.bounds.size),
+      frame: stage.bounds,
       geometry: geometry,
       offset: zoom.plan.offsets[level],
       count: drawn,
@@ -1093,8 +1236,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
         thumbhash: index < thumbhashes.count ? thumbhashes[index] : nil
       )
     }
-    ghost.center = CGPoint(x: bounds.midX, y: bounds.midY)
-    addSubview(ghost)
+    stage.addSubview(ghost)
     ghosts[level] = ghost
   }
 
@@ -1112,7 +1254,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       layout.level = levels[target]
       collectionView.layoutIfNeeded()
       applyLift()
-      collectionView.contentOffset = CGPoint(x: 0, y: zoom.plan.offsets[target])
+      collectionView.place(zoom.plan.offsets[target])
       collectionView.layoutIfNeeded()
       refreshVisibleTiles()
     }

@@ -22,3 +22,11 @@ export type NavBarTitleProps = ViewProps & {
 export const NavBarTitle: ComponentType<NavBarTitleProps> | null = requireOptionalNativeModule('NavBarTitle')
   ? requireNativeView<NavBarTitleProps>('NavBarTitle')
   : null
+
+/**
+ * A zero-size view that lets the modal it is in decide the status bar, so the photo viewer's page
+ * can hide it with `statusBarHidden`. Null where the module isn't in the build.
+ */
+export const StatusBarCapture: ComponentType<ViewProps> | null = requireOptionalNativeModule('StatusBarCapture')
+  ? requireNativeView<ViewProps>('StatusBarCapture')
+  : null

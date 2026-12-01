@@ -35,7 +35,10 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   short to fill the screen at a density sits at the bottom, against the newest, with the space
   above it, as in Photos, and holds there
   as photos arrive until the reader scrolls away. A tile out of sight when the viewer closes on its
-  photo is scrolled into the middle first.
+  photo is scrolled into the middle first. Where the tabs are a column beside the grid (the folded
+  Duo's control bar), the photos stop at the column and the scroll indicator stands past it, at the
+  screen's edge. Nothing scrolls the grid but the reader: a tap on the status bar takes it to the
+  top, as in Photos, and nothing else does.
 - **Pinch:** moves between densities, 3, 5, 9 and 17 across on a phone (counted off Photos), and
   out past three to one photo a row: gaps of five, five, five, three and no device pixels, corners
   of seven, seven, seven, four and none. A grid opens at three across. Server photos a row wide

@@ -17,8 +17,9 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
 - **Tab bar:** covered by the viewer, whose background fades in over it as the viewer's own buttons
   come up in its place, never hidden: hiding it would re-lay the grid out underneath where the tabs
   are a side column.
-- **Gestures:** swipe sideways for the neighbours, pinch or double-tap to zoom, tap to hide and
-  show the chrome. Drag down and the photo alone follows the finger, a little smaller the further
+- **Gestures:** swipe sideways for the neighbours, which pass with 40pt of the background between
+  them, pinch or double-tap to zoom, tap to hide and show the chrome; the status bar goes and comes
+  back with it (on the folded Duo, the control bar's clock and signal). Drag down and the photo alone follows the finger, a little smaller the further
   it goes (about 5% at 12% of the screen), the background fading with it (a third gone at 16%) to
   the grid underneath; let go past 8% of the screen, or flicked, it flies into its tile, and
   otherwise springs back. The bars go as the drag starts.
