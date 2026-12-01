@@ -5,7 +5,7 @@ import { openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite'
  * how far each item is through backup, and a copy of what the server holds, written only by the
  * feed. "Backed up" is the two joined on the original's checksum.
  */
-const MIGRATIONS = [
+const MIGRATIONS: string[] = [
   `CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
    CREATE TABLE local_asset (
      id TEXT PRIMARY KEY,
@@ -69,7 +69,7 @@ const MIGRATIONS = [
      FROM remote_asset r
      WHERE r.deleted_at IS NULL AND r.archived = 0
        AND NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)
-       AND NOT EXISTS (SELECT 1 FROM local_asset l WHERE l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims);`,,
+       AND NOT EXISTS (SELECT 1 FROM local_asset l WHERE l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims);`,
   // Photos chosen to back up by hand, which go up with automatic backup off too.
   `ALTER TABLE local_asset ADD COLUMN requested INTEGER NOT NULL DEFAULT 0;`
 ]
