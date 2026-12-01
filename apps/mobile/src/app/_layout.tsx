@@ -5,10 +5,12 @@ import { useEffect } from 'react'
 import { useColorScheme } from 'react-native'
 import { installBackup } from '@/core/backup'
 import { installServerSync } from '@/core/sync'
+import { installWatchdog } from '@/lib/trace'
 
 /** The system's tab bar, as Photos has it: Library and Collections, and search set apart. */
 export default function RootLayout() {
   const scheme = useColorScheme()
+  useEffect(installWatchdog, [])
   useEffect(installBackup, [])
   useEffect(installServerSync, [])
   return (

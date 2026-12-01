@@ -1,5 +1,6 @@
 import { ImageryMedia } from '../../modules/imagery-media'
 import { database, dims, getValue, setValue } from './db'
+import { trace } from '@/lib/trace'
 
 const TOKEN = 'device.token'
 
@@ -17,7 +18,12 @@ export function syncDevice(): Promise<boolean> {
     again = true
     return running
   }
+  const started = Date.now()
   running = read()
+    .then((changed) => {
+      trace(`device sync ${changed ? 'changed' : 'unchanged'} in ${Date.now() - started}ms`)
+      return changed
+    })
     .catch(() => false)
     .finally(() => {
       running = null

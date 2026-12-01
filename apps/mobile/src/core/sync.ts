@@ -4,6 +4,7 @@ import { loadAccount, onAccountChange, serverClient } from './account'
 import { database, dims, getValue, setValue } from './db'
 import type { ServerClient } from './server'
 import { remoteChanged } from '@/lib/library'
+import { trace } from '@/lib/trace'
 
 /** How long the server holds a read of the feed while nothing changes (it allows up to 30). */
 const FEED_WAIT_S = 25
@@ -36,9 +37,12 @@ async function poll() {
       try {
         const changed = await syncFeed(server, FEED_WAIT_S)
         retry = 0
-        if (!changed && Date.now() - started < 1000) await sleep(IMPATIENT_PAUSE_MS)
-      } catch {
+        const quick = Date.now() - started < 1000
+        if (changed || quick) trace(`feed ${changed ? 'changed' : 'empty'} after ${Date.now() - started}ms`)
+        if (!changed && quick) await sleep(IMPATIENT_PAUSE_MS)
+      } catch (error) {
         retry = Math.min(RETRY_MAX_MS, retry ? retry * 2 : RETRY_MIN_MS)
+        trace(`feed failed after ${Date.now() - started}ms, again in ${retry}ms: ${error instanceof Error ? error.message : String(error)}`)
         await sleep(retry)
       }
     }
@@ -91,6 +95,7 @@ export async function syncFeed(server: ServerClient, wait = 0): Promise<boolean>
 }
 
 function apply(events: FeedEvent[], cursor: string) {
+  const started = Date.now()
   const db = database()
   db.withTransactionSync(() => {
     for (const event of events) {
@@ -103,7 +108,10 @@ function apply(events: FeedEvent[], cursor: string) {
     // Only forward: a read that set out earlier can come back after one that set out later.
     setValue('feed.cursor', String(Math.max(Number(getValue('feed.cursor') ?? '0'), Number(cursor))))
   })
-  if (events.length > 0) remoteChanged()
+  if (events.length > 0) {
+    trace(`feed applied ${events.length} in ${Date.now() - started}ms`)
+    remoteChanged()
+  }
 }
 
 /** An asset as the server has it, known by every checksum its original has had. */

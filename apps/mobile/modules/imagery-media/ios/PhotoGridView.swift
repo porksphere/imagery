@@ -442,6 +442,10 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       layout.marks = GridMonths.marks(dates)
     }
     if dataChanged {
+      let started = CFAbsoluteTimeGetCurrent()
+      defer {
+        Watchdog.shared.note("grid shows \(ids.count) \(Int((CFAbsoluteTimeGetCurrent() - started) * 1000))ms")
+      }
       dataChanged = false
       lastVisible = nil
       cancelZoom()
@@ -530,8 +534,10 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     readToken += 1
     let token = readToken
     reader.async { [weak self] in
+      let started = CFAbsoluteTimeGetCurrent()
       let rows = TimelineReader.read(path: path, query: query)
       let marks = rows.map { GridMonths.marks($0.dates) } ?? []
+      Watchdog.shared.note("grid read \(rows?.ids.count ?? -1) rows \(Int((CFAbsoluteTimeGetCurrent() - started) * 1000))ms")
       DispatchQueue.main.async {
         guard let self, self.readToken == token, let rows else {
           return

@@ -620,6 +620,7 @@ final class BackupEngine: NSObject, URLSessionTaskDelegate, URLSessionDataDelega
 
   private func notify() {
     let status = self.status()
+    Watchdog.shared.note("runner \(status["state"] ?? "") waiting \(status["waiting"] ?? 0) active \(status["active"] ?? 0)")
     DispatchQueue.main.async {
       NotificationCenter.default.post(name: Self.changed, object: nil, userInfo: status)
     }

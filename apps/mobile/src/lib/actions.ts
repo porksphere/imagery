@@ -6,7 +6,7 @@ import * as Sharing from 'expo-sharing'
 import { Alert } from 'react-native'
 import { serverClient } from '@/core/account'
 import { database } from '@/core/db'
-import { assetStore, isRemote, remoteAssetId, remoteChanged, timelineChanged } from './library'
+import { assetStore, isRemote, remoteAssetId, timelineChanged } from './library'
 
 async function attempt(what: string, work: () => Promise<void>): Promise<boolean> {
   try {
@@ -110,7 +110,7 @@ async function trashOnServer(assetIds: string[]): Promise<void> {
       for (const assetId of batch) db.runSync('UPDATE remote_asset SET deleted_at = ? WHERE id = ?', now, assetId)
     })
   }
-  remoteChanged()
+  timelineChanged()
 }
 
 /** Puts photos deleted on the server back in its library. */
@@ -131,7 +131,7 @@ export async function recoverAssets(ids: string[]): Promise<boolean> {
         for (const assetId of batch) db.runSync('UPDATE remote_asset SET deleted_at = NULL WHERE id = ?', assetId)
       })
     }
-    remoteChanged()
+    timelineChanged()
   })
 }
 

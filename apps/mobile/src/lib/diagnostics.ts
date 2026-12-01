@@ -25,8 +25,8 @@ export function registerGrid(name: string, grid: PhotoGridHandle): () => void {
 /**
  * A report of what a screen recording can't show, to paste into a bug report: the grids' insets,
  * bounds and offsets as UIKit has them, the last pinch's plan and every frame of it (each layer's
- * scale, offset and opacity, and the fingers), and where backup stands. It holds no photos, names
- * or addresses.
+ * scale, offset and opacity, and the fingers), where backup stands, and any time the app stopped
+ * answering, with what it was doing then. It holds no photos, names or addresses.
  */
 export async function diagnosticsReport(): Promise<string> {
   const window = Dimensions.get('window')
@@ -46,6 +46,11 @@ export async function diagnosticsReport(): Promise<string> {
     }
   }
   report.video = videoEvents
+  try {
+    report.hangs = ImageryMedia?.hangReport?.() ?? null
+  } catch (error) {
+    report.hangs = { error: error instanceof Error ? error.message : String(error) }
+  }
   try {
     report.backupRunner = ImageryMedia?.backupStatus?.() ?? null
     report.localAssets = database().getAllSync('SELECT state, count(*) AS n FROM local_asset GROUP BY state')

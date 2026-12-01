@@ -242,7 +242,9 @@ still open (Postgres: `pg_snapshot_xmin(pg_current_snapshot())`).
   wakes the waiting reads once its transaction has committed. While the app is on screen it always
   has one waiting, so a change made elsewhere shows on the phone in about a second, as a push would
   bring it, with no push service involved; off screen, iOS stops it, and background refresh is all
-  there is until the push gateway (Hosted, below).
+  there is until the push gateway (Hosted, below). A run of answers (a backup landing photo by
+  photo, then the server processing each) is taken together on the phone: it reads its timeline
+  again at most once in a second and a half.
 - **Scopes.** The feed is filtered to the scopes the user can see. When one is added (they joined an
   album, or a partner shared their library), the device gets `ScopeAddedV1`, fetches a paged
   snapshot of that scope, then carries on with the feed. Overlaps are harmless because events are

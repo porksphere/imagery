@@ -192,7 +192,6 @@ final class BackupStore {
     return total
   }
 
-  /// Waiting or retrying, finished, and given up on.
   /// One item's place on its way up, as `badges` words it; nil once it is up or was never asked.
   func badge(for id: String) -> String? {
     var result: String?
@@ -232,6 +231,7 @@ final class BackupStore {
     return result
   }
 
+  /// Waiting or retrying, finished, and given up on.
   func counts() -> (waiting: Int, active: Int, done: Int, failed: Int) {
     var result = (waiting: 0, active: 0, done: 0, failed: 0)
     run(

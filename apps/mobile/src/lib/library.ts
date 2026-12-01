@@ -3,6 +3,7 @@ import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
 import { database, getValue } from '@/core/db'
 import { syncDevice } from '@/core/device'
+import { trace } from './trace'
 
 export interface GridAsset {
   /** `ph://<localIdentifier>`, which expo-image loads straight from the photo library, or
@@ -200,11 +201,13 @@ class AssetStore {
     const sql = timelineQuery(scope)
     if (sql) {
       let rows: TimelineRow[] = []
+      const started = Date.now()
       try {
         rows = await database().getAllAsync<TimelineRow>(sql)
       } catch {
         // Read again at the next change.
       }
+      trace(`list ${scope.kind} ${rows.length} rows ${Date.now() - started}ms`)
       if (generation === this.#generation) this.#set(key, { assets: rows.map(fromRow), done: true, generation })
       return
     }
@@ -282,9 +285,24 @@ export function timelineChanged(): void {
   assetStore.invalidate()
 }
 
+/** Feed answers in a run (a backup landing photo by photo, the server processing them) each read
+ *  the whole timeline again, in JavaScript and in the grid: they are taken together, at most one
+ *  read in this long. */
+const REMOTE_SPACING_MS = 1500
+let remoteTimer: ReturnType<typeof setTimeout> | undefined
+let lastRemote = 0
+
 /** The server's copy of the library changed, or the phone hashed more of its own photos. */
 export function remoteChanged(): void {
-  timelineChanged()
+  if (remoteTimer !== undefined) return
+  remoteTimer = setTimeout(
+    () => {
+      remoteTimer = undefined
+      lastRemote = Date.now()
+      timelineChanged()
+    },
+    Math.max(0, lastRemote + REMOTE_SPACING_MS - Date.now()),
+  )
 }
 
 let listening = false

@@ -14,6 +14,7 @@ public class ImageryMediaModule: Module {
     Events("onBackupChange")
 
     OnCreate {
+      Watchdog.shared.start()
       self.backupObserver = NotificationCenter.default.addObserver(forName: BackupEngine.changed, object: nil, queue: nil) { [weak self] note in
         self?.sendEvent("onBackupChange", (note.userInfo as? [String: Any]) ?? [:])
       }
@@ -55,6 +56,18 @@ public class ImageryMediaModule: Module {
 
     Function("forgetBackup") {
       BackupEngine.shared.forget()
+    }
+
+    Function("beat") {
+      Watchdog.shared.beatJS()
+    }
+
+    Function("note") { (text: String) in
+      Watchdog.shared.note(text)
+    }
+
+    Function("hangReport") { () -> [String: Any] in
+      Watchdog.shared.report()
     }
 
     Function("backupState") { (localID: String) -> String? in

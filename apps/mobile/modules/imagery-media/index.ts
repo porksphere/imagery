@@ -49,7 +49,25 @@ export interface LibraryChanges {
   deleted: string[]
 }
 
+/** A thread that stopped answering while the app was in front, and what the app was doing. */
+export interface HangRecord {
+  thread: 'main' | 'js'
+  at: string
+  seconds: number
+  notes: string[]
+  /** Still going when the report was made. */
+  ongoing?: boolean
+  /** It never ended: the app was closed during it. */
+  endedBy?: 'app closed'
+}
+
 interface ImageryMediaModule {
+  /** JavaScript is still running: the watchdog records a hang when this stops while in front. */
+  beat(): void
+  /** One line of what the app is doing, kept with the last few dozen for a hang's report. */
+  note(text: string): void
+  /** The hangs on record, and MetricKit's own hang and crash reports as the system delivered them. */
+  hangReport(): { hangs: HangRecord[]; system: unknown[] }
   /** The photo library's changes since `token`, from PhotoKit's persistent change history. */
   libraryChanges(token: string | null): Promise<LibraryChanges>
   /** What the runner needs to reach the server with no JavaScript running; the token is kept in
