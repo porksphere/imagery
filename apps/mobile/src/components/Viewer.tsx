@@ -495,6 +495,12 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
     }
   })
   const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -infoY.value }] }))
+  // The filmstrip and the pills fade out over the first part of the info's way up, under the panel.
+  const underInfoStyle = useAnimatedStyle(() => {
+    const shown = reveal.value
+    const p = shown > 0 ? infoY.value / shown : 0
+    return { opacity: Math.max(0, 1 - p * 1.6) }
+  })
 
   if (!current) return null
 
@@ -645,6 +651,37 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
             </Animated.View>
           </GestureDetector>
         )}
+        {/* Under the info panel, which slides up over them as they fade, as Photos' does. */}
+        {bars && settled && (
+          <Animated.View
+            entering={FadeIn.duration(180)}
+            exiting={FadeOut.duration(120)}
+            style={styles.top}
+            pointerEvents={infoShown ? 'none' : 'box-none'}
+          >
+            <Animated.View style={underInfoStyle} pointerEvents="box-none">
+              <SafeAreaView edges={['top', 'left', 'right']} pointerEvents="box-none">
+                <Pills asset={current} onLive={() => setPlayToken((t) => t + 1)} />
+              </SafeAreaView>
+            </Animated.View>
+          </Animated.View>
+        )}
+        {bars && settled && assets.length > 1 && (
+          <Animated.View
+            entering={FadeIn.duration(180)}
+            exiting={FadeOut.duration(120)}
+            style={styles.bottom}
+            pointerEvents={infoShown ? 'none' : 'box-none'}
+          >
+            <Animated.View style={underInfoStyle} pointerEvents="box-none">
+              <SafeAreaView edges={['left', 'right', 'bottom']} pointerEvents="box-none">
+                <View style={styles.strip}>
+                  <Filmstrip assets={assets} index={index} onScrub={scrub} />
+                </View>
+              </SafeAreaView>
+            </Animated.View>
+          </Animated.View>
+        )}
         {infoShown && page && (
           <GestureDetector gesture={panelPan}>
             <Animated.View
@@ -660,22 +697,6 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
           </GestureDetector>
         )}
       </GestureHandlerRootView>
-      {bars && settled && !infoShown && (
-        <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} style={styles.top} pointerEvents="box-none">
-          <SafeAreaView edges={['top', 'left', 'right']} pointerEvents="box-none">
-            <Pills asset={current} onLive={() => setPlayToken((t) => t + 1)} />
-          </SafeAreaView>
-        </Animated.View>
-      )}
-      {bars && settled && !infoShown && assets.length > 1 && (
-        <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} style={styles.bottom} pointerEvents="box-none">
-          <SafeAreaView edges={['left', 'right', 'bottom']} pointerEvents="box-none">
-            <View style={styles.strip}>
-              <Filmstrip assets={assets} index={index} onScrub={scrub} />
-            </View>
-          </SafeAreaView>
-        </Animated.View>
-      )}
       {page && <Flyer f={f} asset={current} onReady={() => setFlyerReady(true)} />}
     </View>
   )

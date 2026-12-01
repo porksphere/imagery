@@ -40,7 +40,9 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   otherwise goes back. Open, the photo and the info are one page: scrolling the info carries the
   photo up off the top, it coasts when flicked, and pulling it down past its start, or flicking it
   down there, puts the photo back. The info button does the same and, filled while the info is up,
-  takes it away again, as does a tap on the photo. The title, pills and filmstrip go while it is up.
+  takes it away again, as does a tap on the photo. The title goes while it is up; the filmstrip
+  and the pills stay where they are and fade as the panel slides up over them, and come back as it
+  slides down off them.
   On a card: the day, date and time over the file's name;
   the camera ("Apple iPhone 13") with the file's format and a mark for a portrait; the lens ("Wide
   Camera — 26 mm ƒ1.6") over megapixels, pixel size and file size; and a row of ISO, focal length,
