@@ -1,5 +1,6 @@
 import type { AssetKind, AssetV1, DatePrecision, FeedEvent, TimelineBucket, TimelineBuckets } from '@imagery/contracts'
 import { type Db, getState, onChange, setState } from './db.ts'
+import { loadAlbum } from './albums.ts'
 
 interface AssetJoinRow {
   id: string
@@ -111,16 +112,22 @@ export async function* feed(db: Db, libraries: string[], after: number): AsyncGe
   }
   const marks = libraries.map(() => '?').join(', ')
   const page = db.prepare(
-    `SELECT seq, entity_id, op FROM change_log WHERE seq > ? AND library_id IN (${marks}) ORDER BY seq LIMIT ${FEED_PAGE}`,
+    `SELECT seq, entity, entity_id, op FROM change_log WHERE seq > ? AND library_id IN (${marks}) ORDER BY seq LIMIT ${FEED_PAGE}`,
   )
   const visible = new Set(libraries)
   for (;;) {
-    const rows = page.all(cursor, ...libraries) as { seq: number; entity_id: string; op: string }[]
+    const rows = page.all(cursor, ...libraries) as { seq: number; entity: string; entity_id: string; op: string }[]
     if (rows.length === 0) break
     const last = new Map<string, number>()
     for (const r of rows) last.set(r.entity_id, r.seq)
     for (const r of rows) {
       if (last.get(r.entity_id) !== r.seq) continue
+      if (r.entity === 'album') {
+        const album = r.op === 'delete' ? null : loadAlbum(db, r.entity_id)
+        if (album && visible.has(album.libraryId)) yield { type: 'AlbumV1', data: album }
+        else yield { type: 'AlbumDeleteV1', data: { id: r.entity_id } }
+        continue
+      }
       const asset = r.op === 'delete' ? null : loadAsset(db, r.entity_id)
       if (asset && asset.ready && visible.has(asset.libraryId)) yield { type: 'AssetV1', data: toAssetV1(asset) }
       else if (!asset || !visible.has(asset.libraryId)) yield { type: 'AssetDeleteV1', data: { id: r.entity_id } }

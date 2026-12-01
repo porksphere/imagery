@@ -232,9 +232,10 @@ still open (Postgres: `pg_snapshot_xmin(pg_current_snapshot())`).
 
 - `GET /sync/feed?cursor=…` streams `application/jsonl`, one event per line:
   `{"type":"AssetV1","data":{…}}`, `{"type":"AssetDeleteV1","data":{"id":…}}`,
+  `{"type":"AlbumV1","data":{…}}` (an album with all its photo ids), `{"type":"AlbumDeleteV1",…}`,
   `{"type":"ScopeAddedV1",…}`, and a final `{"type":"CursorV1","cursor":…}`. Event types are
   versioned. The server keeps writing old versions for older app builds, so an app and a server can
-  be upgraded independently.
+  be upgraded independently, and an app skips an event type it doesn't know.
 - The device writes events in batches and moves its cursor only after the batch is saved. There is
   no separate ack call, because the next request carries the cursor.
 - **Waiting reads.** `&wait=N` (up to 30 seconds) holds the request while nothing past the cursor

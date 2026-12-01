@@ -36,9 +36,25 @@ export const AssetV1 = z.object({
 })
 export type AssetV1 = z.infer<typeof AssetV1>
 
+/** An album of Imagery's own (docs/LIBRARY.md: a readable file under `.imagery/albums`). */
+export const AlbumV1 = z.object({
+  id: z.string(),
+  libraryId: z.string(),
+  name: z.string(),
+  /** Its photos, in the order they were added. A photo in the trash stays listed until it is gone. */
+  assetIds: z.array(z.string()),
+  /** The photo chosen to stand for it; null for its newest. */
+  coverId: z.string().nullable(),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
+})
+export type AlbumV1 = z.infer<typeof AlbumV1>
+
 export const FeedEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('AssetV1'), data: AssetV1 }),
   z.object({ type: z.literal('AssetDeleteV1'), data: z.object({ id: z.string() }) }),
+  z.object({ type: z.literal('AlbumV1'), data: AlbumV1 }),
+  z.object({ type: z.literal('AlbumDeleteV1'), data: z.object({ id: z.string() }) }),
   z.object({ type: z.literal('CursorV1'), cursor: z.string(), done: z.boolean() }),
   /** The cursor is older than what the server still keeps: drop the server's copy and sync from 0. */
   z.object({ type: z.literal('ResetRequiredV1') }),
@@ -142,6 +158,10 @@ export const TimelineBucket = z.object({
 export type TimelineBucket = z.infer<typeof TimelineBucket>
 
 const OpBase = { opId: z.string().min(8).max(64), assetId: z.string() }
+/** An album's id is the device's to choose, so an album made offline can be added to at once. */
+const AlbumOpBase = { opId: z.string().min(8).max(64), albumId: z.string().regex(/^[0-9A-Za-z-]{8,64}$/) }
+export const AlbumName = z.string().trim().min(1).max(120)
+const AlbumAssets = z.array(z.string()).min(1).max(500)
 
 /** A change made on a device or the web, sent once and applied once however often it is retried. */
 export const Op = z.discriminatedUnion('type', [
@@ -157,8 +177,39 @@ export const Op = z.discriminatedUnion('type', [
     local: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/),
     offset: z.number().int().min(-14 * 60).max(14 * 60).nullable(),
   }),
+  z.object({ type: z.literal('CreateAlbum'), ...AlbumOpBase, name: AlbumName }),
+  z.object({ type: z.literal('RenameAlbum'), ...AlbumOpBase, name: AlbumName }),
+  /** The album goes; its photos stay in the library. */
+  z.object({ type: z.literal('DeleteAlbum'), ...AlbumOpBase }),
+  /** Adding and removing are sets, so two devices' edits made apart come together in any order. */
+  z.object({ type: z.literal('AddToAlbum'), ...AlbumOpBase, assetIds: AlbumAssets }),
+  z.object({ type: z.literal('RemoveFromAlbum'), ...AlbumOpBase, assetIds: AlbumAssets }),
+  z.object({ type: z.literal('SetAlbumCover'), ...AlbumOpBase, assetId: z.string().nullable() }),
 ])
 export type Op = z.infer<typeof Op>
+export type AlbumOp = Extract<Op, { albumId: string }>
+export type AssetOp = Exclude<Op, AlbumOp>
+
+export function isAlbumOp(op: Op): op is AlbumOp {
+  return 'albumId' in op
+}
+
+/** An album as a list shows it: its name, how many photos, and the one on its card. */
+export const AlbumSummary = z.object({
+  id: z.string(),
+  name: z.string(),
+  count: z.number().int(),
+  coverId: z.string().nullable(),
+  updatedAt: z.number().int(),
+})
+export type AlbumSummary = z.infer<typeof AlbumSummary>
+
+export const AlbumList = z.object({ albums: z.array(AlbumSummary) })
+export type AlbumList = z.infer<typeof AlbumList>
+
+/** An album and its photos, newest first, as the timeline lists them. */
+export const AlbumDetail = z.object({ album: AlbumV1, assets: z.array(AssetV1) })
+export type AlbumDetail = z.infer<typeof AlbumDetail>
 
 export const ApplyOpsRequest = z.object({ ops: z.array(Op).min(1).max(500) })
 export type ApplyOpsRequest = z.infer<typeof ApplyOpsRequest>
@@ -204,4 +255,6 @@ export const api = {
   libraryStatus: '/api/library/status',
   confirmMissing: '/api/library/confirm-missing',
   scan: '/api/library/scan',
+  albums: '/api/albums',
+  album: (id: string) => `/api/albums/${id}`,
 } as const

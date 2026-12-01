@@ -19,8 +19,9 @@ import {
   UploadCheckRequest,
   type User,
 } from '@imagery/contracts'
+import { albumDetail, listAlbums } from './albums.ts'
 import { FEED_WAIT_MAX_S, feed, loadAsset, timelineBucket, timelineBuckets, waitForFeed } from './assets.ts'
-import { createSession, createUser, endSession, HttpError, login, sessionUser, userCount, visibleLibraries } from './auth.ts'
+import { createSession, createUser, endSession, HttpError, login, ownLibrary, sessionUser, userCount, visibleLibraries } from './auth.ts'
 import { openapi } from '@imagery/contracts/openapi'
 import { applyOps } from './ops.ts'
 import type { Server } from './server.ts'
@@ -152,6 +153,15 @@ export function createApp(server: Server): Hono<Env> {
   })
 
   app.get(api.buckets, authed, (c) => c.json(timelineBuckets(db, visibleLibraries(db, c.get('user')))))
+
+  app.get(api.albums, authed, (c) => c.json(listAlbums(db, ownLibrary(db, c.get('user')))))
+
+  app.get(`${api.albums}/:id`, authed, (c) => {
+    const user = c.get('user')
+    const detail = albumDetail(db, ownLibrary(db, user), visibleLibraries(db, user), c.req.param('id'))
+    if (!detail) throw new HttpError(404, 'no such album')
+    return c.json(detail)
+  })
 
   app.get(`${api.buckets}/:month{[0-9]{4}-[0-9]{2}}`, authed, (c) =>
     c.json(timelineBucket(db, visibleLibraries(db, c.get('user')), c.req.param('month'))),

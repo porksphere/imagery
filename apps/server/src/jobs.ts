@@ -1,6 +1,7 @@
 import type { Db } from './db.ts'
 
-export type JobKind = 'metadata' | 'derivatives' | 'sidecar'
+/** What a job does, to the asset its id names; an 'album' job's id is an album's. */
+export type JobKind = 'metadata' | 'derivatives' | 'sidecar' | 'album'
 export type JobHandler = (assetId: string) => Promise<void>
 
 interface Claimed {

@@ -40,7 +40,7 @@ How this compares with prior art:
 D:\Pictures\Imagery\                 the root: you choose it
 ├── .imagery\                        hidden: library id, settings, albums, trash. Never photos
 │   ├── library.json
-│   ├── albums\Lisbon 2026.json
+│   ├── albums\Alice\Lisbon 2026.json
 │   └── trash\
 ├── Alice\
 │   ├── 2026\2026-11\
@@ -160,9 +160,21 @@ made-up day.
 - **Writing changes into the photos themselves** is an opt-in setting per library, off by default
   (see [below](#writing-changes-into-the-photos-off-by-default)).
 - **Albums are not folders,** because a photo can be in many albums. Each album is a readable file,
-  `.imagery/albums/Lisbon 2026.json`, listing its photos by path from the root. Imagery rewrites it
-  when the album changes and when a photo in it moves. Folders appear in the app as their own
-  section, and any folder can become an album.
+  `.imagery/albums/Alice/Lisbon 2026.json`, in a folder per account, listing its photos by path from
+  the root in the order they were added:
+
+  ```json
+  { "imagery": "album", "version": 1, "id": "0190a1b2-…", "name": "Lisbon 2026",
+    "created": "2026-11-28T10:00:00.000Z", "cover": "Alice/2026/2026-11/IMG_1234.HEIC",
+    "photos": ["Alice/2026/2026-11/IMG_1234.HEIC", "Alice/2026/2026-11/IMG_1240.HEIC"] }
+  ```
+
+  Imagery rewrites it when the album changes and when a photo in it moves, renames it with the
+  album, and removes it when the album is deleted. A photo in the trash is left out of the file
+  until it comes back. A database rebuilt from the folder takes its albums back from these files;
+  an album the database already has is the database's, and a file nobody's album claims is never
+  written over. Two albums with one name get `Lisbon 2026 (2).json`. Folders appear in the app as
+  their own section, and any folder can become an album.
 
 ## Writing changes into the photos (off by default)
 

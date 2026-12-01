@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Config } from './config.ts'
+import { writeAlbumFile } from './albums.ts'
 import { compactFeed } from './assets.ts'
 import { type Db, openDb } from './db.ts'
 import { createApp } from './http.ts'
@@ -29,7 +30,16 @@ export function createServer(config: Config): Server {
   const enqueue = (kind: JobKind, assetId: string) => jobs.enqueue(kind, assetId)
   const library = new Library(db, config, enqueue)
   const processing = new Processing(db, config, enqueue)
-  jobs = new Jobs(db, { metadata: processing.metadata, derivatives: processing.derivatives, sidecar: processing.sidecar }, config.workers)
+  jobs = new Jobs(
+    db,
+    {
+      metadata: processing.metadata,
+      derivatives: processing.derivatives,
+      sidecar: processing.sidecar,
+      album: async (albumId) => writeAlbumFile(db, config.libraryRoot, albumId),
+    },
+    config.workers,
+  )
   const uploads = new Uploads(db, config, library, processing.exiftool)
   let compaction: NodeJS.Timeout | null = null
 

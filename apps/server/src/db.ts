@@ -162,6 +162,57 @@ const migrations: string[] = [
     applied_at INTEGER NOT NULL
   );
   `,
+  `
+  -- Imagery's own albums (docs/LIBRARY.md). Each is also a readable file under .imagery/albums,
+  -- written by the album job; its file column is where it was last written, from the root.
+  CREATE TABLE album (
+    id TEXT PRIMARY KEY,
+    library_id TEXT NOT NULL REFERENCES library(id),
+    name TEXT NOT NULL,
+    cover_id TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    -- Deleted in Imagery: kept until its file is gone too.
+    deleted_at INTEGER,
+    file TEXT
+  );
+  CREATE INDEX album_library ON album (library_id) WHERE deleted_at IS NULL;
+
+  CREATE TABLE album_asset (
+    album_id TEXT NOT NULL REFERENCES album(id) ON DELETE CASCADE,
+    asset_id TEXT NOT NULL REFERENCES asset(id) ON DELETE CASCADE,
+    added_by TEXT,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (album_id, asset_id)
+  );
+  CREATE INDEX album_asset_asset ON album_asset (asset_id);
+
+  -- A photo gone for good leaves its albums. The asset row is already gone when its cascade gets
+  -- here, which is what tells this from a photo taken out of an album by hand (ops.ts does those).
+  -- The album changes, so the feed tells devices and its file is written again.
+  CREATE TRIGGER album_asset_gone AFTER DELETE ON album_asset
+  WHEN NOT EXISTS (SELECT 1 FROM asset WHERE id = OLD.asset_id)
+    AND EXISTS (SELECT 1 FROM album WHERE id = OLD.album_id AND deleted_at IS NULL)
+  BEGIN
+    UPDATE album SET updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER) WHERE id = OLD.album_id;
+    INSERT INTO change_log (library_id, entity, entity_id, op, at)
+      SELECT library_id, 'album', id, 'upsert', CAST(unixepoch('subsec') * 1000 AS INTEGER) FROM album WHERE id = OLD.album_id;
+    INSERT OR IGNORE INTO job (kind, asset_id, state, generation, attempts, run_after) VALUES ('album', OLD.album_id, 'queued', 0, 0, 0);
+    UPDATE job SET generation = generation + 1, state = CASE WHEN state = 'running' THEN 'running' ELSE 'queued' END
+      WHERE kind = 'album' AND asset_id = OLD.album_id;
+  END;
+
+  -- A photo in an album moved (by hand, or into the trash and back): its albums' files list it by
+  -- path, so they are written again.
+  CREATE TRIGGER album_member_moved AFTER UPDATE OF path ON asset_file
+  WHEN NEW.role = 'original' AND OLD.path != NEW.path
+  BEGIN
+    INSERT OR IGNORE INTO job (kind, asset_id, state, generation, attempts, run_after)
+      SELECT 'album', album_id, 'queued', 0, 0, 0 FROM album_asset WHERE asset_id = NEW.asset_id;
+    UPDATE job SET generation = generation + 1, state = CASE WHEN state = 'running' THEN 'running' ELSE 'queued' END
+      WHERE kind = 'album' AND asset_id IN (SELECT album_id FROM album_asset WHERE asset_id = NEW.asset_id);
+  END;
+  `,
 ]
 
 export function openDb(file: string): Db {

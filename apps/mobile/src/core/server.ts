@@ -105,18 +105,24 @@ export class ServerClient {
     return ApplyOpsResponse.parse(await (await this.#request(api.ops, { json: { ops } })).json())
   }
 
-  /** The change feed from a cursor, every page of it, as the server streams it. */
   /** The changes since `cursor`; with `wait`, the server holds the read up to that many seconds
-   *  while nothing has changed, and answers at the first change. */
+   *  while nothing has changed, and answers at the first change. An event of a type this build
+   *  doesn't know is a newer server's, and is skipped, as the feed's versioning promises. */
   async feed(cursor: string, wait = 0): Promise<FeedEvent[]> {
     const query = `cursor=${encodeURIComponent(cursor)}${wait > 0 ? `&wait=${wait}` : ''}`
     const text = await (await this.#request(`${api.feed}?${query}`)).text()
-    return text
-      .split('\n')
-      .filter((line) => line.trim() !== '')
-      .map((line) => FeedEvent.parse(JSON.parse(line)))
+    const events: FeedEvent[] = []
+    for (const line of text.split('\n')) {
+      if (line.trim() === '') continue
+      const raw = JSON.parse(line) as { type?: unknown }
+      if (typeof raw.type === 'string' && !KNOWN_EVENTS.has(raw.type)) continue
+      events.push(FeedEvent.parse(raw))
+    }
+    return events
   }
 }
+
+const KNOWN_EVENTS = new Set<string>(FeedEvent.options.map((option) => option.shape.type.value))
 
 function sentence(message: string): string {
   const capital = message.charAt(0).toUpperCase() + message.slice(1)

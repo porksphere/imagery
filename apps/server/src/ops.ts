@@ -1,5 +1,6 @@
-import type { ApplyOpsResponse, Op, User } from '@imagery/contracts'
-import { ownLibrary } from './auth.ts'
+import { type ApplyOpsResponse, type AssetOp, isAlbumOp, type Op, type User } from '@imagery/contracts'
+import { applyAlbumOp } from './albums.ts'
+import { ownLibrary, visibleLibraries } from './auth.ts'
 import { type Db, recordChange } from './db.ts'
 import type { JobKind } from './jobs.ts'
 import type { Library } from './library/library.ts'
@@ -7,8 +8,9 @@ import { formatPending, parsePending, type SidecarField } from './media/sidecar.
 
 /**
  * Applies changes sent from a device or the web. The database takes each at once and the photo's
- * sidecar follows in a job, since a sidecar is where the change lives (docs/LIBRARY.md). An op id
- * already applied is reported and skipped, so a retried batch changes nothing twice.
+ * sidecar follows in a job, since a sidecar is where the change lives (docs/LIBRARY.md); an album's
+ * file follows the same way. An op id already applied is reported and skipped, so a retried batch
+ * changes nothing twice.
  */
 export function applyOps(
   db: Db,
@@ -18,6 +20,7 @@ export function applyOps(
   enqueue: (kind: JobKind, assetId: string) => void,
 ): ApplyOpsResponse {
   const library = ownLibrary(db, user)
+  const visible = visibleLibraries(db, user)
   return db.transaction(() => {
     const results: ApplyOpsResponse['results'] = []
     for (const op of ops) {
@@ -25,7 +28,7 @@ export function applyOps(
         results.push({ opId: op.opId, status: 'duplicate' })
         continue
       }
-      const error = apply(db, folder, library, op)
+      const error = isAlbumOp(op) ? applyAlbumOp(db, library, visible, user.id, op) : apply(db, folder, library, op)
       db.prepare('INSERT INTO op_log (op_id, user_id, status, error, applied_at) VALUES (?, ?, ?, ?, ?)').run(
         op.opId,
         user.id,
@@ -34,7 +37,11 @@ export function applyOps(
         Date.now(),
       )
       if (error) results.push({ opId: op.opId, status: 'rejected', error })
-      else {
+      else if (isAlbumOp(op)) {
+        recordChange(db, library, op.albumId, op.type === 'DeleteAlbum' ? 'delete' : 'upsert', 'album')
+        enqueue('album', op.albumId)
+        results.push({ opId: op.opId, status: 'applied' })
+      } else {
         recordChange(db, library, op.assetId, 'upsert')
         // Where a photo is deleted lives in where its files are, not in its sidecar.
         if (op.type !== 'SetTrashed') enqueue('sidecar', op.assetId)
@@ -45,7 +52,7 @@ export function applyOps(
   })()
 }
 
-function apply(db: Db, folder: Library, library: string, op: Op): string | null {
+function apply(db: Db, folder: Library, library: string, op: AssetOp): string | null {
   const asset = db.prepare('SELECT library_id, deleted_at, deleted_reason, sidecar_pending FROM asset WHERE id = ?').get(op.assetId) as
     | { library_id: string; deleted_at: number | null; deleted_reason: string | null; sidecar_pending: string | null }
     | undefined
