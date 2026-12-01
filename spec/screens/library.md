@@ -47,7 +47,9 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   out the moment it alone shows, so nothing jumps into place at the end: the move there, at most
   half a cell sideways and whatever the ends of the photos ask up and down, is shared out across
   the way from one density to the next, by cell size, which keeps the one behind reaching both
-  sides of the screen throughout. Tiles a pinch could reveal around the middle of the screen have
+  sides of the screen throughout. A last row a density can't fill is left out of it until the
+  pinch settles there, as Photos does: at the bottom of the library the row the pinch began with
+  fades over the space it leaves, and the new last row appears in it with the grid laid out. Tiles a pinch could reveal around the middle of the screen have
   their thumbnails fetched, small, once the grid holds still, so none shows blank. One pinch carries on through the densities; past the first and last the
   grid gives up to a quarter and springs back. Let go, it settles on the nearest density, or the
   next one in the pinch's direction when flicked. The density holds across grids for the session.

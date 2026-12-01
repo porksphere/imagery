@@ -229,6 +229,10 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     return view
   }()
   private lazy var pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinched(_:)))
+  /// Over the list while a pinch draws every density itself. The list is never transformed: a
+  /// transformed view loses its safe area, and UIKit then moves the list to fit insets of zero,
+  /// sliding the grid mid-pinch and throwing it to the top once the pinch let go.
+  private let backdrop = UIView()
 
   private var dataChanged = false
   private var levelsChanged = false
@@ -266,6 +270,10 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     clipsToBounds = true
     backgroundColor = .systemBackground
     addSubview(collectionView)
+    backdrop.backgroundColor = .systemBackground
+    backdrop.isUserInteractionEnabled = false
+    backdrop.isHidden = true
+    addSubview(backdrop)
     pinch.delegate = self
     addGestureRecognizer(pinch)
   }
@@ -378,7 +386,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    // Mid-pinch the grid is transformed; a new size waits until the pinch settles.
+    backdrop.frame = bounds
+    // Mid-pinch the layers are drawn for this size; a new size waits until the pinch settles.
     guard zoom == nil else {
       return
     }
@@ -429,7 +438,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   /// Content shorter than the space between the bars is pushed down to sit at the bottom, against
   /// the newest, as Photos keeps a short library: the list's own top inset makes up the difference.
   private func applyLift() {
-    // Mid-pinch the list is transformed; the lift follows the density it settles on.
+    // Mid-pinch the lift waits for the density the pinch settles on.
     guard zoom == nil else {
       return
     }
@@ -823,6 +832,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     collectionView.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
     collectionView.isScrollEnabled = false
     pinnedToEnd = false
+    backdrop.isHidden = false
 
     let width = collectionView.bounds.width
     let geometries = levels.map { GridGeometry(width: width, level: $0, count: ids.count) }
@@ -859,6 +869,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       "anchors": plan.anchors.map { [Double($0.x), Double($0.y)] },
       "pitches": pitches.map { Double($0) },
     ]
+    ensureGhost(levelIndex)
     ensureGhost(levelIndex - 1)
     ensureGhost(levelIndex + 1)
     render()
@@ -920,11 +931,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     }
   }
 
-  private func layerView(_ level: Int) -> UIView? {
-    guard let zoom else {
-      return nil
-    }
-    return level == zoom.plan.base ? collectionView : ghosts[level]
+  private func layerView(_ level: Int) -> GhostLevel? {
+    zoom == nil ? nil : ghosts[level]
   }
 
   /// Each density the pinch is between is drawn: the sparser one in front, fading out across the
@@ -959,7 +967,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
         continue
       }
       let placed = placement(level, zoom: zoom, point: point, shift: shift)
-      let rows = (view as? GhostLevel)?.rows
+      let rows = view.rows
       row += [
         Double(level), Double(level == front ? 1 - fade : 1), Double(placed.scale),
         Double(placed.transform.tx), Double(placed.transform.ty),
@@ -982,11 +990,9 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       view.alpha = alpha
       view.layer.zPosition = level == front ? 1 : 0
       view.transform = placed.transform
-      if let ghost = view as? GhostLevel {
-        // A quarter of a screen beyond what shows, so the rows coming in have their pictures.
-        let margin = bounds.height * 0.25 / placed.scale
-        ghost.cover(from: placed.top - margin, to: placed.bottom + margin)
-      }
+      // A quarter of a screen beyond what shows, so the rows coming in have their pictures.
+      let margin = bounds.height * 0.25 / placed.scale
+      view.cover(from: placed.top - margin, to: placed.bottom + margin)
     }
     CATransaction.commit()
   }
@@ -1053,22 +1059,27 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   }
 
   private func ensureGhost(_ level: Int) {
-    guard let zoom, level >= 0, level < zoom.pitches.count, level < levels.count, level != zoom.plan.base, ghosts[level] == nil else {
+    guard let zoom, level >= 0, level < zoom.pitches.count, level < levels.count, ghosts[level] == nil else {
       return
     }
+    // A density the pinch is heading for leaves out a last row it can't fill, as Photos does: it
+    // appears once the grid is laid out at that density, and the row the pinch began with fades.
     let ids = self.ids
+    let geometry = zoom.geometries[level]
+    let partial = ids.count % geometry.columns
+    let drawn = level == zoom.plan.base || ids.count < geometry.columns ? ids.count : ids.count - partial
     let localIDs = self.localIDs
     let favorites = self.favorites
     let durations = self.durations
     let thumbhashes = self.thumbhashes
     let fit = aspectFit
     let radius = levels[level].radius
-    let pixels = zoom.geometries[level].tile * scale
+    let pixels = geometry.tile * scale
     let ghost = GhostLevel(
       frame: CGRect(origin: .zero, size: collectionView.bounds.size),
-      geometry: zoom.geometries[level],
+      geometry: geometry,
       offset: zoom.plan.offsets[level],
-      count: ids.count,
+      count: drawn,
       thumbnails: thumbnails
     ) { index in
       TileContent(
@@ -1093,17 +1104,14 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     guard let zoom else {
       return
     }
+    self.zoom = nil
     CATransaction.begin()
     CATransaction.setDisableActions(true)
-    collectionView.transform = .identity
-    collectionView.alpha = 1
-    collectionView.isHidden = false
-    collectionView.layer.zPosition = 0
     if target != zoom.plan.base, target < levels.count {
       levelIndex = target
       layout.level = levels[target]
-      applyLift()
       collectionView.layoutIfNeeded()
+      applyLift()
       collectionView.contentOffset = CGPoint(x: 0, y: zoom.plan.offsets[target])
       collectionView.layoutIfNeeded()
       refreshVisibleTiles()
@@ -1112,7 +1120,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       ghost.dispose()
     }
     ghosts = [:]
-    self.zoom = nil
+    backdrop.isHidden = true
     collectionView.isScrollEnabled = true
     pinnedToEnd = abs(collectionView.contentOffset.y - bottomBound) < 1
     let firstCell = collectionView.indexPathsForVisibleItems.min()

@@ -387,10 +387,13 @@ with its own layout, thumbnails from `PHCachingImageManager` with each asset's s
 far kept by id, the long-press menu and preview, and the pinch. A React Native list tried first
 could not pinch: the other densities had to be drawn by image views that only started loading as
 the pinch began, so the screen went blank mid-pinch, and handing back to the list was an
-asynchronous scroll that never landed cleanly. Natively the pinch scales the collection view
-itself, draws the other densities as tile layers that take their pictures from the same cache, and
-on release lays the collection view out at the chosen density and scroll offset in the same
-transaction as the layers go. TypeScript still owns the list (ids and badges as props), the
+asynchronous scroll that never landed cleanly. Natively the pinch draws every density, the one it
+began on included, as tile layers that take their pictures from the same cache, over the
+collection view, and on release lays the collection view out at the chosen density and scroll
+offset in the same transaction as the layers go. The collection view itself is never transformed:
+a transformed view loses its safe area, so UIKit moved the list to fit insets of zero, sliding the
+grid mid-pinch at the ends of the library, and the bar following the list threw it to the top once
+the pinch let go. TypeScript still owns the list (ids and badges as props), the
 densities, the menu's actions and opening the viewer, which asks the grid where a tile is
 (`tileRect`) to fly the photo home.
 

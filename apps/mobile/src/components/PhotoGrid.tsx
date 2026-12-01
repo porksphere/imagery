@@ -69,6 +69,16 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   )
   const overPhotos = assets.length > 0
   const inTrash = scope.kind === 'trash'
+  // A new options object updates the native header, which puts the bar's large title mode back;
+  // the grid renders again on every pinch, so the options change only with what they say.
+  const screenOptions = useMemo(
+    () => ({
+      title,
+      headerLargeTitleStyle: overPhotos ? { color: 'white' } : undefined,
+      headerTitleStyle: overPhotos ? { color: 'white' } : undefined,
+    }),
+    [title, overPhotos],
+  )
 
   // The timeline's scopes are read by the grid itself, from the database; an album's photos are
   // the photo library's and are handed to it.
@@ -117,13 +127,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
 
   return (
     <>
-      <Stack.Screen
-        options={{
-          title,
-          headerLargeTitleStyle: overPhotos ? { color: 'white' } : undefined,
-          headerTitleStyle: overPhotos ? { color: 'white' } : undefined,
-        }}
-      />
+      <Stack.Screen options={screenOptions} />
       {NavBarTitle && (
         <NavBarTitle
           subtitle={done || assets.length > 0 ? itemCount(assets.length) : undefined}
