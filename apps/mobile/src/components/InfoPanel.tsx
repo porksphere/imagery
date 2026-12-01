@@ -59,7 +59,7 @@ function aperture(value: number): string {
 
 /** Where the photo is kept and where its backup stands, with what can be done about it. */
 function storageLine(storage: Storage): { symbol: SFSymbol; text: string; action?: { label: string; run: 'backup' | 'remove' | 'download' } } {
-  if (!storage.local) return { symbol: 'icloud', text: 'On your server only', action: { label: 'Download to iPhone', run: 'download' } }
+  if (!storage.local) return { symbol: 'icloud', text: 'On your server only', action: { label: 'Download', run: 'download' } }
   if (storage.backed) return { symbol: 'checkmark.icloud', text: 'Backed up', action: { label: 'Remove from iPhone', run: 'remove' } }
   switch (storage.backup) {
     case 'uploading':
@@ -85,10 +85,10 @@ function StorageRow({ id }: { id: string }) {
     <View style={[styles.section, styles.divided, styles.header]}>
       <View style={styles.storage}>
         <SymbolView name={line.symbol} tintColor={PlatformColor('secondaryLabel')} size={17} />
-        <Text style={styles.detail}>{line.text}</Text>
+        <Text style={styles.storageText}>{line.text}</Text>
       </View>
       {line.action && (
-        <Pressable onPress={run} accessibilityRole="button">
+        <Pressable onPress={run} accessibilityRole="button" accessibilityHint={line.action.run === 'download' ? 'Saves it to this iPhone' : undefined} style={styles.actionButton}>
           <Text style={styles.action}>{line.action.label}</Text>
         </Pressable>
       )}
@@ -226,6 +226,8 @@ const styles = StyleSheet.create({
   detail: { color: PlatformColor('secondaryLabel'), fontSize: 17 },
   marks: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   storage: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  storageText: { color: PlatformColor('secondaryLabel'), fontSize: 17, flexShrink: 1 },
+  actionButton: { flexShrink: 0 },
   action: { color: PlatformColor('link'), fontSize: 17 },
   badge: { borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4, backgroundColor: PlatformColor('tertiarySystemFill') },
   badgeText: { color: PlatformColor('label'), fontSize: 13, fontWeight: '500' },

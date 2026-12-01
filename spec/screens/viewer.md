@@ -45,7 +45,7 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   slides down off them.
   On a card: the day, date and time over the file's name; signed in, where the photo is kept, with
   what can be done about it: backed up (Remove from iPhone), not backed up (Back Up), waiting,
-  backing up, couldn't back up (Try Again), or only on the server (Download to iPhone), kept
+  backing up, couldn't back up (Try Again), or only on the server (Download), kept
   current as the backup runs and the server's feed arrives; the camera ("Apple iPhone 13") with the file's format and a mark for a portrait; the lens ("Wide
   Camera — 26 mm ƒ1.6") over megapixels, pixel size and file size; and a row of ISO, focal length,
   exposure compensation, aperture and shutter speed. Then a map of where it was taken, with the
