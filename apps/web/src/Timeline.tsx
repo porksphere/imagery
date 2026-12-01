@@ -1,11 +1,12 @@
 import type { TimelineBucket } from '@imagery/contracts'
-import { X } from 'lucide-react'
+import { Archive, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddToAlbum } from './AlbumPicker.tsx'
 import { applyOps, bucket as fetchBucket, buckets as fetchBuckets, newId } from './api.ts'
 import { monthTitle } from './format.ts'
 import { GAP, type GridItem, rowHeightFor, TileGrid, useSelection, useWidth } from './Grid.tsx'
 import { estimateHeight, justify } from './justify.ts'
+import { setArchived, setTrashed, useLibraryVersion } from './library.ts'
 import { Viewer, type ViewerItem } from './Viewer.tsx'
 
 /** A month's photos as the grid draws them. */
@@ -30,6 +31,7 @@ export function Timeline() {
   const [open, setOpen] = useState<string | null>(null)
   const requested = useRef(new Set<string>())
   const selection = useSelection()
+  const version = useLibraryVersion()
 
   const refresh = useCallback(async () => {
     const { buckets } = await fetchBuckets()
@@ -52,6 +54,17 @@ export function Timeline() {
     const timer = setInterval(refresh, 10_000)
     return () => clearInterval(timer)
   }, [refresh])
+
+  // Archived or deleted here: the months on hand are read again at once, not at the next look.
+  useEffect(() => {
+    if (version === 0) return
+    void refresh()
+    for (const month of requested.current) {
+      fetchBucket(month)
+        .then((b) => setLoaded((now) => ({ ...now, [month]: b })))
+        .catch(() => {})
+    }
+  }, [version, refresh])
 
   const load = useCallback((month: string) => {
     if (requested.current.has(month)) return
@@ -94,6 +107,13 @@ export function Timeline() {
 
   const picked = useMemo(() => [...selection.selected], [selection.selected])
 
+  // A photo archived or deleted from the viewer leaves Photos: the viewer goes on to the next.
+  const leaveWith = async (id: string, act: () => Promise<boolean>) => {
+    const index = items.findIndex((i) => i.id === id)
+    const next = items[index + 1] ?? items[index - 1]
+    if (await act()) setOpen(next?.id ?? null)
+  }
+
   return (
     <main className="timeline" ref={ref}>
       <div className="page-head">
@@ -105,6 +125,22 @@ export function Timeline() {
             <h1>{picked.length === 0 ? 'Select photos' : `${picked.length.toLocaleString()} selected`}</h1>
             <span className="spacer" />
             <AddToAlbum assetIds={picked} onDone={selection.end} />
+            <button
+              className="quiet icon labelled"
+              disabled={picked.length === 0}
+              onClick={async () => (await setArchived(picked, true)) && selection.end()}
+            >
+              <Archive size={20} />
+              <span>Archive</span>
+            </button>
+            <button
+              className="quiet icon labelled"
+              disabled={picked.length === 0}
+              onClick={async () => (await setTrashed(picked, true)) && selection.end()}
+            >
+              <Trash2 size={20} />
+              <span>Delete</span>
+            </button>
           </>
         ) : (
           <>
@@ -147,7 +183,17 @@ export function Timeline() {
           onNavigate={setOpen}
           onClose={() => setOpen(null)}
           onFavorite={setFavorite}
-          actions={<AddToAlbum assetIds={[open]} dark />}
+          actions={
+            <>
+              <AddToAlbum assetIds={[open]} dark />
+              <button className="quiet icon on-dark" onClick={() => void leaveWith(open, () => setArchived([open], true))} aria-label="Archive" title="Archive">
+                <Archive size={20} />
+              </button>
+              <button className="quiet icon on-dark" onClick={() => void leaveWith(open, () => setTrashed([open], true))} aria-label="Delete" title="Delete">
+                <Trash2 size={20} />
+              </button>
+            </>
+          }
         />
       )}
     </main>

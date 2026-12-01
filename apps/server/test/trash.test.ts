@@ -64,7 +64,7 @@ describe("Imagery's trash", () => {
     assert.equal(result.results[0]!.status, 'applied')
     assert.ok(existsSync(join(h.root, 'Alice', '2026', 'beach.jpg')))
     assert.ok(existsSync(join(h.root, 'Alice', '2026', 'beach.jpg.xmp')))
-    assert.ok(!existsSync(join(h.root, TRASH_DIR, asset.id, 'Alice', '2026', 'beach.jpg')))
+    assert.ok(!existsSync(join(h.root, TRASH_DIR, asset.id)), 'the emptied folder in the trash goes too')
     const back = (await h.assets()).get(asset.id)!
     assert.equal(back.deletedAt, null)
     assert.equal(back.path, 'Alice/2026/beach.jpg')

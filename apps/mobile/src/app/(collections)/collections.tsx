@@ -30,7 +30,17 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Pinned({ scope, title, size, badge }: { scope: Scope; title: string; size: number; badge?: 'heart.fill' | 'trash.fill' }) {
+function Pinned({
+  scope,
+  title,
+  size,
+  badge,
+}: {
+  scope: Scope
+  title: string
+  size: number
+  badge?: 'heart.fill' | 'trash.fill' | 'archivebox.fill'
+}) {
   const { assets } = useAssets(scope)
   return <PinnedCard title={title} cover={assets.at(-1)?.id} badge={badge} size={size} onPress={() => open(scope, title)} />
 }
@@ -82,6 +92,7 @@ function CollectionsBody() {
       )}
       {account && (
         <Section title="Utilities">
+          <Pinned scope={{ kind: 'archive' }} title="Archive" size={size} badge="archivebox.fill" />
           <Pinned scope={{ kind: 'trash' }} title="Recently Deleted" size={size} badge="trash.fill" />
         </Section>
       )}

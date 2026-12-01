@@ -2,7 +2,18 @@ import { router, Stack } from 'expo-router'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PlatformColor, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, recoverAssets, setFavorite, shareAsset } from '@/lib/actions'
+import {
+  addToAlbum,
+  copyAsset,
+  deleteAssets,
+  deleteForever,
+  duplicateAsset,
+  recoverAssets,
+  setFavorite,
+  shareAsset,
+  trashedIds,
+} from '@/lib/actions'
+import { setArchived } from '@/lib/archive'
 import { useAccount } from '@/core/account'
 import { database } from '@/core/db'
 import { useAlbums } from '@/lib/albums'
@@ -59,6 +70,12 @@ function runMenu(id: string, action: GridMenuAction, album?: string) {
       return removeFromIPhone([id])
     case 'download':
       return downloadToIPhone([id])
+    case 'archive':
+      return setArchived([id], true)
+    case 'unarchive':
+      return setArchived([id], false)
+    case 'deleteForever':
+      return deleteForever([id])
   }
 }
 
@@ -99,6 +116,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   )
   const overPhotos = assets.length > 0
   const inTrash = scope.kind === 'trash'
+  const inArchive = scope.kind === 'archive'
 
   // The timeline's scopes are read by the grid itself, from the database; an album's photos are
   // the photo library's and are handed to it.
@@ -180,6 +198,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
         onDone={endSelecting}
         addable={addable}
         album={scope.kind === 'serverAlbum' ? scope.id : null}
+        inArchive={inArchive}
       />
       {/* Its own module's, not the header's: a new count sets the subtitle and nothing else. */}
       {NavBarTitle && (
@@ -227,6 +246,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
               serverUrl={account?.url ?? null}
               serverToken={account?.token ?? null}
               trash={inTrash}
+              archived={inArchive}
               onOpen={(e) => open(e.nativeEvent)}
               onToggle={(e) => toggle(e.nativeEvent.id)}
               onMenu={(e) => void runMenu(e.nativeEvent.id, e.nativeEvent.action, e.nativeEvent.album)}
@@ -245,7 +265,13 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
             {done && assets.length === 0 && (
               <View style={styles.center} pointerEvents="box-none">
                 <Text style={styles.empty}>
-                  {inTrash ? 'Nothing deleted on your server' : filter === 'all' ? 'No photos yet' : 'Nothing matches this filter'}
+                  {inTrash
+                    ? 'Nothing deleted on your server'
+                    : inArchive
+                      ? 'Nothing archived'
+                      : filter === 'all'
+                        ? 'No photos yet'
+                        : 'Nothing matches this filter'}
                 </Text>
                 <LimitedAccessNote />
               </View>
@@ -284,6 +310,8 @@ interface GridHeaderProps {
   addable: { id: string; title: string }[]
   /** The Imagery album this grid shows, if it shows one: its bar can rename and delete it. */
   album: string | null
+  /** The grid shows the archive: Select unarchives rather than archives. */
+  inArchive: boolean
 }
 
 /**
@@ -307,6 +335,7 @@ const GridHeader = memo(function GridHeader({
   onDone,
   addable,
   album,
+  inArchive,
 }: GridHeaderProps) {
   const screenOptions = useMemo(
     () => ({
@@ -336,6 +365,16 @@ const GridHeader = memo(function GridHeader({
               Aspect Ratio Grid
             </Stack.Toolbar.MenuAction>
           </Stack.Toolbar.Menu>
+          {inTrash && (
+            <Stack.Toolbar.Menu inline>
+              <Stack.Toolbar.MenuAction icon="arrow.uturn.backward" onPress={() => void recoverAssets(trashedIds())}>
+                Recover All
+              </Stack.Toolbar.MenuAction>
+              <Stack.Toolbar.MenuAction icon="trash" destructive onPress={() => void deleteForever(trashedIds(), 'Delete All')}>
+                Delete All
+              </Stack.Toolbar.MenuAction>
+            </Stack.Toolbar.Menu>
+          )}
           {album && (
             <Stack.Toolbar.Menu inline>
               <Stack.Toolbar.MenuAction
@@ -353,7 +392,16 @@ const GridHeader = memo(function GridHeader({
         <Stack.Toolbar.Button onPress={onSelecting}>{selecting ? 'Done' : 'Select'}</Stack.Toolbar.Button>
       </Stack.Toolbar>
       {selecting && inTrash && (
+        // Photos' Recently Deleted: Delete and Recover at the two ends.
         <Stack.Toolbar>
+          <Stack.Toolbar.Button
+            disabled={selectedIds.length === 0}
+            onPress={async () => {
+              if (await deleteForever(selectedIds)) onDone()
+            }}
+          >
+            Delete
+          </Stack.Toolbar.Button>
           <Stack.Toolbar.Spacer />
           <Stack.Toolbar.Button
             disabled={selectedIds.length === 0}
@@ -363,7 +411,6 @@ const GridHeader = memo(function GridHeader({
           >
             Recover
           </Stack.Toolbar.Button>
-          <Stack.Toolbar.Spacer />
         </Stack.Toolbar>
       )}
       {selecting && !inTrash && (
@@ -375,20 +422,32 @@ const GridHeader = memo(function GridHeader({
             onPress={() => onPhone[0] && shareAsset(onPhone[0])}
           />
           {signedIn && <Stack.Toolbar.Spacer />}
+          {/* Photos' More: Add to Album, and here Archive, which is where Photos keeps Hide. */}
           {signedIn && (
-            <Stack.Toolbar.Menu icon="rectangle.stack.badge.plus" accessibilityLabel="Add to Album" disabled={selectedIds.length === 0}>
-              {addable.map((a) => (
-                <Stack.Toolbar.MenuAction
-                  key={a.id}
-                  icon={a.id === 'new' ? 'plus' : undefined}
-                  onPress={() => {
-                    void addTo(selectedIds, a.id)
-                    onDone()
-                  }}
-                >
-                  {a.title}
-                </Stack.Toolbar.MenuAction>
-              ))}
+            <Stack.Toolbar.Menu icon="ellipsis.circle" accessibilityLabel="More" disabled={selectedIds.length === 0}>
+              <Stack.Toolbar.Menu title="Add to Album" icon="rectangle.stack.badge.plus">
+                {addable.map((a) => (
+                  <Stack.Toolbar.MenuAction
+                    key={a.id}
+                    icon={a.id === 'new' ? 'plus' : undefined}
+                    onPress={() => {
+                      void addTo(selectedIds, a.id)
+                      onDone()
+                    }}
+                  >
+                    {a.title}
+                  </Stack.Toolbar.MenuAction>
+                ))}
+              </Stack.Toolbar.Menu>
+              <Stack.Toolbar.MenuAction
+                icon="archivebox"
+                onPress={() => {
+                  void setArchived(selectedIds, !inArchive)
+                  onDone()
+                }}
+              >
+                {inArchive ? 'Unarchive' : 'Archive'}
+              </Stack.Toolbar.MenuAction>
             </Stack.Toolbar.Menu>
           )}
           {signedIn && <Stack.Toolbar.Spacer />}

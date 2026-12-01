@@ -59,7 +59,7 @@ async function send(what: string, ops: Op[]): Promise<boolean> {
  * Which of these photos the server knows, by its own ids, and which are only on this iPhone. A
  * photo here that is backed up is the server's photo with the same original.
  */
-function resolve(ids: string[]): { server: string[]; local: string[] } {
+export function resolve(ids: string[]): { server: string[]; local: string[] } {
   const db = database()
   const server: string[] = []
   const local: string[] = []

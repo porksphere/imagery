@@ -113,6 +113,53 @@ async function trashOnServer(assetIds: string[]): Promise<void> {
   timelineChanged()
 }
 
+function confirmPermanent(count: number, button: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    Alert.alert(
+      count === 1 ? 'Delete this photo permanently?' : `Delete ${count.toLocaleString()} photos permanently?`,
+      'They will be gone from your server for good. This can’t be undone.',
+      [
+        { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+        { text: button, style: 'destructive', onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    )
+  })
+}
+
+/** Deletes photos in the server's trash for good, after asking. Resolves whether they went. */
+export async function deleteForever(ids: string[], button = 'Delete'): Promise<boolean> {
+  const assetIds = ids.filter(isRemote).map(remoteAssetId)
+  if (assetIds.length === 0 || !(await confirmPermanent(assetIds.length, button))) return false
+  for (const id of ids) assetStore.patch(id, null)
+  return attempt('delete these photos', async () => {
+    const server = serverClient()
+    if (!server) throw new Error('Sign in to your server to delete its photos.')
+    for (let i = 0; i < assetIds.length; i += 500) {
+      const batch = assetIds.slice(i, i + 500)
+      const { results } = await server.applyOps(batch.map((assetId) => ({ type: 'DeleteForever', opId: opId(), assetId })))
+      const refused = results.find((r) => r.status === 'rejected')
+      if (refused) throw new Error(refused.error ?? 'The server refused to delete a photo.')
+      const db = database()
+      db.withTransactionSync(() => {
+        for (const assetId of batch) {
+          db.runSync('DELETE FROM remote_asset WHERE id = ?', assetId)
+          db.runSync('DELETE FROM remote_checksum WHERE asset_id = ?', assetId)
+        }
+      })
+    }
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+    timelineChanged()
+  })
+}
+
+/** Everything in the server's trash, for Delete All and Recover All. */
+export function trashedIds(): string[] {
+  return database()
+    .getAllSync<{ id: string; updated_at: number }>('SELECT id, updated_at FROM remote_asset WHERE deleted_at IS NOT NULL')
+    .map((row) => `imagery://${row.id}?v=${row.updated_at}`)
+}
+
 /** Puts photos deleted on the server back in its library. */
 export async function recoverAssets(ids: string[]): Promise<boolean> {
   const assetIds = ids.filter(isRemote).map(remoteAssetId)

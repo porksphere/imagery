@@ -19,4 +19,5 @@ backup:            { ios: done, android: planned, web: never }    # web: uploads
 server-connect:    { ios: done, android: planned, web: done }
 free-up-space:     { ios: building, android: planned, web: never }    # web: nothing on the device to free
 device-copies:     { ios: building, android: planned, web: never }    # Back Up / Remove from iPhone / Download to iPhone, and the tiles' backup clouds
-trash:             { ios: building, android: planned, web: planned }  # server: done (SetTrashed, 30 days, tombstones); iOS deletes into it and recovers from Recently Deleted
+trash:             { ios: building, android: planned, web: done }     # server: SetTrashed, 30 days, DeleteForever, tombstones; iOS Recently Deleted and web Trash recover and delete for good
+archive:           { ios: building, android: planned, web: done }     # out of the Library, kept in albums; a phone-only photo is backed up first

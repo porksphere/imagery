@@ -173,6 +173,26 @@ export function compactFeed(db: Db, deleteRetentionMs = DELETE_RETENTION_MS): { 
 
 const LISTED = 'deleted_at IS NULL AND ready = 1 AND archived = 0'
 
+/** What the timeline leaves out, for the web's Archive and Trash. */
+export function listAssets(db: Db, libraries: string[], which: 'archive' | 'trash'): AssetV1[] {
+  if (libraries.length === 0) return []
+  const marks = libraries.map(() => '?').join(', ')
+  const where =
+    which === 'archive'
+      ? 'deleted_at IS NULL AND ready = 1 AND archived = 1 ORDER BY taken_local DESC, id DESC'
+      : 'deleted_at IS NOT NULL ORDER BY deleted_at DESC, id DESC'
+  const ids = db.prepare(`SELECT id FROM asset WHERE library_id IN (${marks}) AND ${where}`).all(...libraries) as { id: string }[]
+  const assets: AssetV1[] = []
+  for (const { id } of ids) {
+    const asset = loadAsset(db, id)
+    if (asset) {
+      const { ready: _ready, ...rest } = asset
+      assets.push(rest)
+    }
+  }
+  return assets
+}
+
 export function timelineBuckets(db: Db, libraries: string[]): TimelineBuckets {
   if (libraries.length === 0) return { buckets: [] }
   const marks = libraries.map(() => '?').join(', ')

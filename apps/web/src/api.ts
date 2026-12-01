@@ -3,6 +3,7 @@ import {
   type AlbumList,
   api,
   type ApplyOpsResponse,
+  type AssetList,
   type AuthStatus,
   type LibraryStatus,
   type Op,
@@ -46,6 +47,8 @@ export const confirmMissing = () => call<void>('POST', api.confirmMissing)
 export const applyOps = (ops: Op[]) => call<ApplyOpsResponse>('POST', api.ops, { ops })
 export const albums = () => call<AlbumList>('GET', api.albums)
 export const album = (id: string) => call<AlbumDetail>('GET', api.album(id))
+export const archived = () => call<AssetList>('GET', api.archive)
+export const trashed = () => call<AssetList>('GET', api.trash)
 
 /** Applies ops and throws the server's reason if it refused one. */
 export async function change(ops: Op[]): Promise<void> {

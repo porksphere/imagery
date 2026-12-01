@@ -91,7 +91,7 @@ function forgetServer() {
   const db = database()
   db.withTransactionSync(() => {
     db.execSync(`DELETE FROM remote_asset; DELETE FROM remote_checksum;
-      DELETE FROM album; DELETE FROM album_asset; DELETE FROM album_pending;
+      DELETE FROM album; DELETE FROM album_asset; DELETE FROM album_pending; DELETE FROM archive_pending;
       UPDATE local_asset SET state = 'pending', error = NULL, attempts = 0;
       DELETE FROM kv WHERE key = 'feed.cursor';`)
   })

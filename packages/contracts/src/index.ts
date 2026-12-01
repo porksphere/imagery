@@ -169,6 +169,9 @@ export const Op = z.discriminatedUnion('type', [
   z.object({ type: z.literal('SetArchived'), ...OpBase, value: z.boolean() }),
   /** Deletes the photo into the library's trash, where it stays 30 days, or puts it back. */
   z.object({ type: z.literal('SetTrashed'), ...OpBase, value: z.boolean() }),
+  /** Deletes a photo in the trash for good, before its 30 days are up: its files go, and its
+   *  checksum is kept so a phone that still has it doesn't upload it again. */
+  z.object({ type: z.literal('DeleteForever'), ...OpBase }),
   z.object({ type: z.literal('SetRating'), ...OpBase, value: z.number().int().min(0).max(5).nullable() }),
   z.object({ type: z.literal('SetDescription'), ...OpBase, value: z.string().max(4000).nullable() }),
   z.object({
@@ -193,6 +196,11 @@ export type AssetOp = Exclude<Op, AlbumOp>
 export function isAlbumOp(op: Op): op is AlbumOp {
   return 'albumId' in op
 }
+
+/** Photos the timeline leaves out: those archived, newest first, or those in the trash, the most
+ *  recently deleted first. */
+export const AssetList = z.object({ assets: z.array(AssetV1) })
+export type AssetList = z.infer<typeof AssetList>
 
 /** An album as a list shows it: its name, how many photos, and the one on its card. */
 export const AlbumSummary = z.object({
@@ -255,6 +263,8 @@ export const api = {
   libraryStatus: '/api/library/status',
   confirmMissing: '/api/library/confirm-missing',
   scan: '/api/library/scan',
+  archive: '/api/library/archive',
+  trash: '/api/library/trash',
   albums: '/api/albums',
   album: (id: string) => `/api/albums/${id}`,
 } as const

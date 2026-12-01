@@ -88,7 +88,7 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
      saves its original back into Photos with its date, a Live Photo with its video;
   3. Add to Album ›: signed in, New Album… and then Imagery's albums (a photo not on the server yet
      is backed up and joins the album there once it lands, showing in it meanwhile); signed out, the
-     iPhone's own albums. Select's toolbar has the same menu for the selection;
+     iPhone's own albums. Then Archive, once signed in. Select's More has the same for the selection;
   4. Delete, in red.
 
   Apple's "Ask Siri" row has no counterpart.

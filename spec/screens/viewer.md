@@ -16,7 +16,9 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   They are native bar items (share and more trailing in the top bar, the rest in the bottom
   toolbar), so UIKit lays them along the top and bottom on a phone and in the side column where
   the tabs are. More holds Copy and Duplicate, then Add to Album (as the grid's long press lists
-  it), and Remove from Album when the viewer was opened from one of Imagery's albums.
+  it), Remove from Album when the viewer was opened from one of Imagery's albums, and Archive
+  (Unarchive in the Archive) once signed in. Opened from Recently Deleted, the bottom bar is Delete,
+  for good after asking, and Recover.
 - **Tab bar:** covered by the viewer, whose background fades in over it as the viewer's own buttons
   come up in its place, never hidden: hiding it would re-lay the grid out underneath where the tabs
   are a side column.
@@ -64,5 +66,6 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
 
 - **Android:** a Compose pager with a shared-element transition from the grid.
 - **Web:** arrow keys step, `f` favorites, Escape closes (none of them while a name is being typed
-  or a dialog is open). Add to album in the bar, and in an album, Use as album cover and Remove from
-  album.
+  or a dialog is open). Add to album, Archive and Delete in the bar; in an album, Use as album cover
+  and Remove from album; in the Archive, Unarchive and Delete; in the Trash, Restore and Delete for
+  good.

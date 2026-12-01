@@ -95,6 +95,28 @@ const MIGRATIONS: string[] = [
    CREATE TABLE album_asset (album_id TEXT NOT NULL, asset_id TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (album_id, asset_id));
    CREATE INDEX album_asset_asset ON album_asset (asset_id);
    CREATE TABLE album_pending (album_id TEXT NOT NULL, local_id TEXT NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY (album_id, local_id));`,
+  // Archived photos leave the Library and stay in their albums, as in Google Photos: the view says
+  // which are, rather than leaving them out. A photo on the phone is archived when its server copy
+  // is, or when it was archived here before its backup landed (archive_pending).
+  `CREATE TABLE archive_pending (local_id TEXT PRIMARY KEY, added_at INTEGER NOT NULL);
+   DROP VIEW timeline_v1;
+   CREATE VIEW timeline_v1 AS
+     SELECT 'ph://' || l.id AS id, l.created AS sort, 0 AS remote, l.favorite AS favorite, l.video AS video,
+       l.live AS live, l.screenshot AS screenshot, l.duration_ms AS duration_ms, l.width AS width,
+       l.height AS height, NULL AS thumbhash,
+       EXISTS (SELECT 1 FROM remote_checksum c JOIN remote_asset r ON r.id = c.asset_id
+               WHERE c.checksum = l.checksum AND r.deleted_at IS NULL) AS backed,
+       (EXISTS (SELECT 1 FROM remote_checksum c JOIN remote_asset r ON r.id = c.asset_id
+                WHERE c.checksum = l.checksum AND r.deleted_at IS NULL AND r.archived = 1)
+        OR EXISTS (SELECT 1 FROM archive_pending p WHERE p.local_id = l.id)) AS archived
+     FROM local_asset l
+     UNION ALL
+     SELECT 'imagery://' || r.id || '?v=' || r.updated_at, r.taken_ms, 1, r.favorite, r.kind = 'video',
+       r.kind = 'live', 0, r.duration_ms, r.width, r.height, r.thumbhash, 1, r.archived
+     FROM remote_asset r
+     WHERE r.deleted_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)
+       AND NOT EXISTS (SELECT 1 FROM local_asset l WHERE l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims);`,
 ]
 
 /** A photo's shape whichever way round, to know it again on the other side. */

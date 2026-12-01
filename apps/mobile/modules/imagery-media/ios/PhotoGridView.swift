@@ -292,6 +292,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   }
   /** The server's trash, whose photos can only be recovered. */
   var trash = false
+  /// The grid shows the archive: a photo's long press offers Unarchive in place of Archive.
+  var archived = false
   /// Where the grid reads its photos itself: the app's database, and TypeScript's query against
   /// the timeline view. With a query, `ids` and their badges aren't sent; `generation` says when to
   /// read again.
@@ -1069,7 +1071,10 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       }
     }
     if trash {
-      return UIMenu(children: [action("Recover", "arrow.uturn.backward", "recover")])
+      return UIMenu(children: [
+        UIMenu(options: .displayInline, children: [action("Recover", "arrow.uturn.backward", "recover")]),
+        UIMenu(options: .displayInline, children: [action("Delete Permanently", "trash", "deleteForever", destructive: true)]),
+      ])
     }
     let favoriting = favorite ? action("Unfavorite", "heart.slash", "unfavorite") : action("Favorite", "heart", "favorite")
     let deleting = UIMenu(options: .displayInline, children: [
@@ -1079,9 +1084,14 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     let albums = albumIDs.indices.map { i in
       action(i < albumTitles.count ? albumTitles[i] : "", albumIDs[i] == "new" ? "plus" : nil, "album", album: albumIDs[i])
     }
-    let adding = UIMenu(options: .displayInline, children: albums.isEmpty ? [] : [
-      UIMenu(title: "Add to Album", image: UIImage(systemName: "rectangle.stack.badge.plus"), children: albums),
-    ])
+    // Archiving is the server's, so it is offered once there is one, as Google Photos offers it.
+    let archiving: [UIMenuElement] = serverURL == nil
+      ? []
+      : [archived ? action("Unarchive", "archivebox", "unarchive") : action("Archive", "archivebox", "archive")]
+    let adding = UIMenu(
+      options: .displayInline,
+      children: (albums.isEmpty ? [] : [UIMenu(title: "Add to Album", image: UIImage(systemName: "rectangle.stack.badge.plus"), children: albums)]) + archiving
+    )
     if remote {
       // A photo only on the server can be saved back to this iPhone, Live Photo and all.
       return UIMenu(children: [

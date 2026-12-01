@@ -15,10 +15,17 @@ Everything grouped: Apple Photos' Collections tab (iOS 26/27) is the reference.
     (its photos stay in the library); in Select, its trash button offers Remove from Album or
     Delete, as Photos' does;
   - **On This iPhone:** the iPhone's own albums, from the photo library, to look at only;
-  - **Media types** and **Utilities**. Utilities holds **Recently Deleted** once signed in to a
-    server: the server's trash, its photos deleted in the last 30 days, each one's long press and
-    the viewer offering Recover alone, and Select a Recover button. (Later: Hidden, Duplicates.
-    The phone's own Recently Deleted is Apple's and isn't open to apps.)
+  - **Media types** and **Utilities**. Utilities holds, once signed in to a server:
+    - **Archive:** photos archived, as Google Photos archives them: out of the Library and every
+      list but their albums. A photo's long press, the viewer's More and Select's More archive it,
+      and in the Archive the same three unarchive it. A photo only on this iPhone is backed up and
+      archived on the server once it lands, and leaves the Library at once;
+    - **Recently Deleted:** the server's trash, its photos deleted in the last 30 days. A photo's
+      long press offers Recover and Delete Permanently; the viewer, Delete and Recover at the ends
+      of its bottom bar, and Select the same, as Photos' Recently Deleted does; the bar's menu,
+      Recover All and Delete All. Deleting for good asks first and can't be undone; the server
+      keeps the photo's checksum so a phone that still has it doesn't upload it again.
+    (Later: Hidden, Duplicates. The phone's own Recently Deleted is Apple's and isn't open to apps.)
 - **Cards:** rounded with continuous corners, about 20pt on the small square cards and 26pt on the
   large memory cards. A card's title sits at its bottom-left in white over the picture.
 - **Tap a card:** its photos in the same grid as Library, under the card's title.
@@ -27,9 +34,11 @@ Everything grouped: Apple Photos' Collections tab (iOS 26/27) is the reference.
 
 - **Android:** Material cards, the same sections.
 - **Web:** a sidebar beside the grid, as Google Photos' web has it (a drawer on a narrow window):
-  Photos, Albums, and the account's albums by name with their counts and a button for a new one.
+  Photos, Albums, Archive, Trash, and the account's albums by name with their counts and a button for a new one.
   Albums is a page of cards, a new album's first. An album's page shows its photos in the
   timeline's justified rows, newest first, with Select, rename and delete in its header; selecting,
   Add to album and Remove from album; in its viewer, Add to album, Use as album cover and Remove
   from album. In Photos, Select picks photos and Add to album puts them in an album or a new one,
   as the viewer does for one photo. Each says what it did in a note at the bottom of the window.
+  Archive and Trash are pages of their own in the same rows: Select unarchives or restores, and in
+  the Trash deletes for good; each photo there shows its days left, and Empty trash asks first.

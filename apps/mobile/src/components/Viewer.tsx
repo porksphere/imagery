@@ -19,7 +19,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, recoverAssets, setFavorite, shareAsset } from '@/lib/actions'
+import { addToAlbum, copyAsset, deleteAssets, deleteForever, duplicateAsset, recoverAssets, setFavorite, shareAsset } from '@/lib/actions'
+import { setArchived } from '@/lib/archive'
 import { useAccount } from '@/core/account'
 import { useAlbums } from '@/lib/albums'
 import { addToServerAlbum, promptNewAlbum, removeFromServerAlbum, useServerAlbums } from '@/lib/server-albums'
@@ -551,14 +552,25 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const inTrash = list.scope.kind === 'trash'
   // Shown from one of Imagery's albums: a photo can be taken out of it here.
   const inAlbum = list.scope.kind === 'serverAlbum' ? list.scope.id : null
-  const remove = async () => {
-    if (!(await (inTrash ? recoverAssets([current.id]) : deleteAssets([current.id])))) return
+  const inArchive = list.scope.kind === 'archive'
+  // The photo has left the list the viewer was opened from: on to the next, or back if none.
+  const leaveList = () => {
     if (assets.length <= 1) {
       hideTile(null)
       router.back()
     } else {
       setIndex((i) => Math.min(i, assets.length - 2))
     }
+  }
+  const remove = async () => {
+    if (await (inTrash ? recoverAssets([current.id]) : deleteAssets([current.id]))) leaveList()
+  }
+  const deletePermanently = async () => {
+    if (await deleteForever([current.id])) leaveList()
+  }
+  // Archiving takes a photo out of every list but its albums; unarchiving, out of the archive.
+  const archive = async () => {
+    if ((await setArchived([current.id], !inArchive)) && !inAlbum) leaveList()
   }
 
   const bars = controls && open && !leaving
@@ -658,6 +670,11 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                     Remove from Album
                   </Stack.Toolbar.MenuAction>
                 )}
+                {account && (
+                  <Stack.Toolbar.MenuAction icon="archivebox" onPress={() => void archive()}>
+                    {inArchive ? 'Unarchive' : 'Archive'}
+                  </Stack.Toolbar.MenuAction>
+                )}
               </Stack.Toolbar.Menu>
             )}
           </Stack.Toolbar.Menu>
@@ -665,9 +682,9 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
       )}
       {bars && inTrash && (
         <Stack.Toolbar>
+          <Stack.Toolbar.Button onPress={() => void deletePermanently()}>Delete</Stack.Toolbar.Button>
           <Stack.Toolbar.Spacer />
           <Stack.Toolbar.Button onPress={remove}>Recover</Stack.Toolbar.Button>
-          <Stack.Toolbar.Spacer />
         </Stack.Toolbar>
       )}
       {bars && !inTrash && (

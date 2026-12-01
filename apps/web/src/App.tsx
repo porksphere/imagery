@@ -3,6 +3,7 @@ import { Menu } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { AlbumPage } from './AlbumPage.tsx'
 import { AlbumsPage } from './AlbumsPage.tsx'
+import { ListPage } from './ListPage.tsx'
 import { ApiError, authStatus, logout, me } from './api.ts'
 import { useRoute } from './router.ts'
 import { Sidebar } from './Sidebar.tsx'
@@ -58,6 +59,7 @@ export function App() {
           {route.kind === 'photos' && <Timeline />}
           {route.kind === 'albums' && <AlbumsPage />}
           {route.kind === 'album' && <AlbumPage id={route.id} />}
+          {(route.kind === 'archive' || route.kind === 'trash') && <ListPage which={route.kind} />}
         </div>
       </div>
       <Toasts />

@@ -159,6 +159,9 @@ public class ImageryMediaModule: Module {
       Prop("trash") { (view: PhotoGridView, value: Bool) in
         view.trash = value
       }
+      Prop("archived") { (view: PhotoGridView, value: Bool) in
+        view.archived = value
+      }
       Prop("databasePath") { (view: PhotoGridView, value: String?) in
         view.databasePath = value
       }

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { dirname, extname } from 'node:path'
 import watcher from '@parcel/watcher'
@@ -683,6 +683,7 @@ export class Library {
     this.#db
       .prepare('UPDATE asset SET deleted_at = NULL, deleted_reason = NULL, missing_since = NULL, updated_at = ? WHERE id = ?')
       .run(Date.now(), assetId)
+    removeEmptyDirs(toAbs(this.root, joinRel(TRASH_DIR, assetId)))
     return null
   }
 
@@ -721,29 +722,41 @@ export class Library {
     const old = this.#db
       .prepare("SELECT id, library_id FROM asset WHERE deleted_reason = 'user' AND deleted_at <= ?")
       .all(cutoff) as { id: string; library_id: string }[]
-    const removed: string[] = []
-    for (const asset of old) {
-      const rows = this.#db.prepare('SELECT path, role FROM asset_file WHERE asset_id = ?').all(asset.id) as { path: string; role: string }[]
-      const original = rows.find((r) => r.role === 'original')
-      const paths = [...rows.map((r) => r.path), ...(original ? sidecarsOf(original.path) : [])]
-      const derivatives = this.#db.prepare('SELECT path FROM derivative WHERE asset_id = ?').all(asset.id) as { path: string }[]
-      this.#db.transaction(() => {
-        for (const v of this.#db.prepare('SELECT checksum FROM asset_version WHERE asset_id = ?').all(asset.id) as { checksum: string }[]) {
-          this.#db
-            .prepare('INSERT OR REPLACE INTO tombstone (library_id, checksum, deleted_at) VALUES (?, ?, ?)')
-            .run(asset.library_id, v.checksum, now)
-        }
-        this.#db.prepare('DELETE FROM asset WHERE id = ?').run(asset.id)
-        recordChange(this.#db, asset.library_id, asset.id, 'delete')
-      })()
-      for (const rel of paths) {
-        if (rel.startsWith(`${TRASH_DIR}/`)) rmSync(toAbs(this.root, rel), { force: true })
+    for (const asset of old) this.#purge(asset, now)
+    return old.map((a) => a.id)
+  }
+
+  /** Deletes one photo in the trash for good, now rather than at the end of its days. Says why not, or null. */
+  deleteForever(assetId: string): string | null {
+    if (!this.online()) return 'the library folder is offline'
+    const asset = this.#db.prepare('SELECT id, library_id, deleted_at FROM asset WHERE id = ?').get(assetId) as
+      | { id: string; library_id: string; deleted_at: number | null }
+      | undefined
+    if (!asset) return 'no such photo'
+    if (asset.deleted_at === null) return 'only a photo in the trash can be deleted for good'
+    this.#purge(asset, Date.now())
+    return null
+  }
+
+  #purge(asset: { id: string; library_id: string }, now: number): void {
+    const rows = this.#db.prepare('SELECT path, role FROM asset_file WHERE asset_id = ?').all(asset.id) as { path: string; role: string }[]
+    const original = rows.find((r) => r.role === 'original')
+    const paths = [...rows.map((r) => r.path), ...(original ? sidecarsOf(original.path) : [])]
+    const derivatives = this.#db.prepare('SELECT path FROM derivative WHERE asset_id = ?').all(asset.id) as { path: string }[]
+    this.#db.transaction(() => {
+      for (const v of this.#db.prepare('SELECT checksum FROM asset_version WHERE asset_id = ?').all(asset.id) as { checksum: string }[]) {
+        this.#db
+          .prepare('INSERT OR REPLACE INTO tombstone (library_id, checksum, deleted_at) VALUES (?, ?, ?)')
+          .run(asset.library_id, v.checksum, now)
       }
-      rmSync(toAbs(this.root, joinRel(TRASH_DIR, asset.id)), { recursive: true, force: true })
-      for (const d of derivatives) rmSync(toAbs(this.#config.dataDir, d.path), { force: true })
-      removed.push(asset.id)
+      this.#db.prepare('DELETE FROM asset WHERE id = ?').run(asset.id)
+      recordChange(this.#db, asset.library_id, asset.id, 'delete')
+    })()
+    for (const rel of paths) {
+      if (rel.startsWith(`${TRASH_DIR}/`)) rmSync(toAbs(this.root, rel), { force: true })
     }
-    return removed
+    rmSync(toAbs(this.root, joinRel(TRASH_DIR, asset.id)), { recursive: true, force: true })
+    for (const d of derivatives) rmSync(toAbs(this.#config.dataDir, d.path), { force: true })
   }
 
   waitingToTrash(): number {
@@ -840,4 +853,33 @@ function quickDate(file: DiskFile): TakenDate {
   const fromFolder = dateFromFolder(dirOf(file.rel))
   if (fromFolder) return { ...fromFolder, offset: null, source: 'folder' }
   return dateFromFileTime(file.mtimeMs)
+}
+
+/** Removes a folder left empty, and the empty folders in it; anything else in it stays, and so does it. */
+function removeEmptyDirs(abs: string): boolean {
+  let entries: string[]
+  try {
+    entries = readdirSync(abs)
+  } catch {
+    return false
+  }
+  let empty = true
+  for (const name of entries) {
+    const child = `${abs}/${name}`
+    let isDir = false
+    try {
+      isDir = statSync(child).isDirectory()
+    } catch {
+      empty = false
+      continue
+    }
+    if (!isDir || !removeEmptyDirs(child)) empty = false
+  }
+  if (!empty) return false
+  try {
+    rmdirSync(abs)
+    return true
+  } catch {
+    return false
+  }
 }

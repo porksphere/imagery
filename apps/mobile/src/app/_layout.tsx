@@ -5,6 +5,7 @@ import { useEffect } from 'react'
 import { useColorScheme } from 'react-native'
 import { installBackup } from '@/core/backup'
 import { installServerSync } from '@/core/sync'
+import { installArchive } from '@/lib/archive'
 import { installServerAlbums } from '@/lib/server-albums'
 import { installWatchdog } from '@/lib/trace'
 
@@ -15,6 +16,7 @@ export default function RootLayout() {
   useEffect(installBackup, [])
   useEffect(installServerSync, [])
   useEffect(installServerAlbums, [])
+  useEffect(installArchive, [])
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>

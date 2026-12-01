@@ -41,6 +41,9 @@ export function applyOps(
         recordChange(db, library, op.albumId, op.type === 'DeleteAlbum' ? 'delete' : 'upsert', 'album')
         enqueue('album', op.albumId)
         results.push({ opId: op.opId, status: 'applied' })
+      } else if (op.type === 'DeleteForever') {
+        // Gone, and the feed already says so; there is no sidecar left to write.
+        results.push({ opId: op.opId, status: 'applied' })
       } else {
         recordChange(db, library, op.assetId, 'upsert')
         // Where a photo is deleted lives in where its files are, not in its sidecar.
@@ -59,6 +62,7 @@ function apply(db: Db, folder: Library, library: string, op: AssetOp): string | 
   // Photos in Shared/ belong to everyone; until each person has their own favorites, only an
   // account's own photos change.
   if (!asset || asset.library_id !== library) return 'no such photo in your library'
+  if (op.type === 'DeleteForever') return folder.deleteForever(op.assetId)
   if (op.type === 'SetTrashed') {
     if (op.value) return asset.deleted_at === null ? folder.trash(op.assetId) : null
     if (asset.deleted_at === null) return null

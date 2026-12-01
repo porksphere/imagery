@@ -32,6 +32,8 @@ export type Scope =
   | { kind: 'serverAlbum'; id: string }
   /** The server's trash: photos deleted there in the last 30 days. */
   | { kind: 'trash' }
+  /** Photos archived: out of the Library, still in their albums. */
+  | { kind: 'archive' }
 
 export function scopeKey(scope: Scope): string {
   if (scope.kind === 'album') return `album:${scope.id}`
@@ -42,7 +44,7 @@ export function scopeKey(scope: Scope): string {
 export function scopeFromKey(key: string): Scope {
   if (key.startsWith('album:')) return { kind: 'album', id: key.slice(6) }
   if (key.startsWith('server-album:')) return { kind: 'serverAlbum', id: key.slice(13) }
-  if (key === 'favorites' || key === 'videos' || key === 'screenshots' || key === 'trash') return { kind: key }
+  if (key === 'favorites' || key === 'videos' || key === 'screenshots' || key === 'trash' || key === 'archive') return { kind: key }
   return { kind: 'library' }
 }
 
@@ -94,7 +96,7 @@ export function remoteAssetId(id: string): string {
 }
 
 /** The columns every timeline query returns, in this order; the native grid reads the first five. */
-const COLUMNS = 'id, favorite, video, duration_ms, thumbhash, width, height, live, screenshot, sort, backed'
+const COLUMNS = 'id, favorite, video, duration_ms, thumbhash, width, height, live, screenshot, sort, backed, archived'
 
 function filterClause(filter: Filter): string {
   switch (filter) {
@@ -131,15 +133,21 @@ export function timelineQuery(scope: Scope, filter: Filter = 'all'): string | nu
       UNION ALL SELECT 'ph://' || l.id FROM album_asset m JOIN remote_asset r ON r.id = m.asset_id
         JOIN local_asset l ON l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims WHERE m.album_id = ${album}
       UNION ALL SELECT 'ph://' || local_id FROM album_pending WHERE album_id = ${album}`
+    // An album keeps its archived photos.
     return `SELECT ${COLUMNS} FROM timeline_v1 WHERE id IN (${members}) ${filterClause(filter)} ORDER BY sort, id`
   }
   if (scope.kind === 'trash') {
     return `SELECT 'imagery://' || id || '?v=' || updated_at AS id, favorite, kind = 'video' AS video, duration_ms, thumbhash,
-              width, height, kind = 'live' AS live, 0 AS screenshot, taken_ms AS sort, 1 AS backed
+              width, height, kind = 'live' AS live, 0 AS screenshot, taken_ms AS sort, 1 AS backed, archived
             FROM remote_asset WHERE deleted_at IS NOT NULL ${filterClause(filter)} ORDER BY sort, id`
   }
+  // The archive is its own place; everywhere else but an album leaves archived photos out.
   const scoped =
-    scope.kind === 'favorites' ? 'AND favorite = 1' : scope.kind === 'videos' ? 'AND video = 1' : scope.kind === 'screenshots' ? 'AND screenshot = 1' : ''
+    scope.kind === 'archive'
+      ? 'AND archived = 1'
+      : `AND archived = 0 ${
+          scope.kind === 'favorites' ? 'AND favorite = 1' : scope.kind === 'videos' ? 'AND video = 1' : scope.kind === 'screenshots' ? 'AND screenshot = 1' : ''
+        }`
   const signedIn = getValue('server.user') !== null
   return `SELECT ${COLUMNS} FROM timeline_v1 WHERE 1 = 1 ${signedIn ? '' : 'AND remote = 0'} ${scoped} ${filterClause(filter)}
           ORDER BY sort, id`

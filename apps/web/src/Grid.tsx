@@ -16,6 +16,8 @@ export interface GridItem {
   kind: AssetKind
   durationMs: number | null
   favorite: boolean
+  /** A word at the tile's corner: in the trash, the days it has left. */
+  note?: string
 }
 
 export function useWidth(ref: React.RefObject<HTMLElement | null>): number {
@@ -79,6 +81,7 @@ export function TileGrid({
               {item.kind === 'video' && <span className="badge">{duration(item.durationMs)}</span>}
               {item.kind === 'live' && <span className="badge">LIVE</span>}
               {item.favorite && <Heart className="favorite" size={18} fill="currentColor" aria-label="Favorite" />}
+              {item.note && <span className="note">{item.note}</span>}
               {selecting && (
                 <span className="check" aria-hidden="true">
                   {picked ? <CheckCircle2 size={22} /> : <Circle size={22} />}
