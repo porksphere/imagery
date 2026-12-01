@@ -1,6 +1,6 @@
 import type { AssetKind } from '@imagery/contracts'
 import { ChevronLeft, ChevronRight, Heart, X } from 'lucide-react'
-import { useEffect } from 'react'
+import { type ReactNode, useEffect } from 'react'
 import { originalUrl, previewUrl } from './api.ts'
 import { takenTitle } from './format.ts'
 
@@ -18,9 +18,11 @@ interface ViewerProps {
   onNavigate: (id: string) => void
   onClose: () => void
   onFavorite: (id: string, value: boolean) => void
+  /** More of the bar's buttons, for what the list it was opened from can do to a photo. */
+  actions?: ReactNode
 }
 
-export function Viewer({ items, current, onNavigate, onClose, onFavorite }: ViewerProps) {
+export function Viewer({ items, current, onNavigate, onClose, onFavorite, actions }: ViewerProps) {
   const index = items.findIndex((i) => i.id === current)
   const item = items[index]
   const prev = items[index - 1]
@@ -28,6 +30,8 @@ export function Viewer({ items, current, onNavigate, onClose, onFavorite }: View
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Typing a name, or answering a dialog, isn't steering the viewer.
+      if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('input, textarea, dialog'))) return
       if (e.key === 'Escape') onClose()
       else if (e.key === 'ArrowLeft' && prev) onNavigate(prev.id)
       else if (e.key === 'ArrowRight' && next) onNavigate(next.id)
@@ -46,6 +50,7 @@ export function Viewer({ items, current, onNavigate, onClose, onFavorite }: View
         </button>
         <span>{takenTitle(item.takenLocal)}</span>
         <span className="spacer" />
+        {actions}
         <button
           className={`quiet icon${item.favorite ? ' on' : ''}`}
           onClick={() => onFavorite(item.id, !item.favorite)}

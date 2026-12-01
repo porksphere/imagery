@@ -1,33 +1,35 @@
 import type { TimelineBucket } from '@imagery/contracts'
-import { Heart } from 'lucide-react'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { applyOps, bucket as fetchBucket, buckets as fetchBuckets, thumbnailUrl } from './api.ts'
-import { duration, monthTitle, placeholder } from './format.ts'
+import { X } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AddToAlbum } from './AlbumPicker.tsx'
+import { applyOps, bucket as fetchBucket, buckets as fetchBuckets, newId } from './api.ts'
+import { monthTitle } from './format.ts'
+import { GAP, type GridItem, rowHeightFor, TileGrid, useSelection, useWidth } from './Grid.tsx'
 import { estimateHeight, justify } from './justify.ts'
 import { Viewer, type ViewerItem } from './Viewer.tsx'
 
-const GAP = 4
-
-function useWidth(ref: React.RefObject<HTMLElement | null>): number {
-  const [width, setWidth] = useState(0)
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry!.contentRect.width)))
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [ref])
-  return width
+/** A month's photos as the grid draws them. */
+function gridItems(b: TimelineBucket): GridItem[] {
+  return b.ids.map((id, i) => ({
+    id,
+    version: b.versions[i]!,
+    ratio: b.ratios[i] ?? 1,
+    thumbhash: b.thumbhashes[i] ?? null,
+    kind: b.kinds[i]!,
+    durationMs: b.durations[i] ?? null,
+    favorite: b.favorites[i]!,
+  }))
 }
 
 export function Timeline() {
   const ref = useRef<HTMLDivElement>(null)
   const width = useWidth(ref)
-  const rowHeight = width < 600 ? 120 : 220
+  const rowHeight = rowHeightFor(width)
   const [months, setMonths] = useState<{ month: string; count: number }[] | null>(null)
   const [loaded, setLoaded] = useState<Record<string, TimelineBucket>>({})
   const [open, setOpen] = useState<string | null>(null)
   const requested = useRef(new Set<string>())
+  const selection = useSelection()
 
   const refresh = useCallback(async () => {
     const { buckets } = await fetchBuckets()
@@ -85,13 +87,37 @@ export function Timeline() {
         return next
       })
     flip(value)
-    applyOps([{ type: 'SetFavorite', opId: crypto.randomUUID(), assetId: id, value }])
+    applyOps([{ type: 'SetFavorite', opId: newId(), assetId: id, value }])
       .then(({ results }) => results[0]?.status === 'rejected' && flip(!value))
       .catch(() => flip(!value))
   }, [])
 
+  const picked = useMemo(() => [...selection.selected], [selection.selected])
+
   return (
     <main className="timeline" ref={ref}>
+      <div className="page-head">
+        {selection.selecting ? (
+          <>
+            <button className="quiet icon" onClick={selection.end} aria-label="Cancel selection">
+              <X size={20} />
+            </button>
+            <h1>{picked.length === 0 ? 'Select photos' : `${picked.length.toLocaleString()} selected`}</h1>
+            <span className="spacer" />
+            <AddToAlbum assetIds={picked} onDone={selection.end} />
+          </>
+        ) : (
+          <>
+            <h1>Photos</h1>
+            <span className="spacer" />
+            {months && months.length > 0 && (
+              <button className="quiet" onClick={selection.start}>
+                Select
+              </button>
+            )}
+          </>
+        )}
+      </div>
       {months?.length === 0 && (
         <div className="empty">
           <h2>No photos yet</h2>
@@ -109,9 +135,21 @@ export function Timeline() {
             rowHeight={rowHeight}
             onVisible={load}
             onOpen={setOpen}
+            selecting={selection.selecting}
+            selected={selection.selected}
+            onToggle={selection.toggle}
           />
         ))}
-      {open && <Viewer items={items} current={open} onNavigate={setOpen} onClose={() => setOpen(null)} onFavorite={setFavorite} />}
+      {open && (
+        <Viewer
+          items={items}
+          current={open}
+          onNavigate={setOpen}
+          onClose={() => setOpen(null)}
+          onFavorite={setFavorite}
+          actions={<AddToAlbum assetIds={[open]} dark />}
+        />
+      )}
     </main>
   )
 }
@@ -124,9 +162,12 @@ interface MonthProps {
   rowHeight: number
   onVisible: (month: string) => void
   onOpen: (id: string) => void
+  selecting: boolean
+  selected: ReadonlySet<string>
+  onToggle: (id: string) => void
 }
 
-function Month({ month, count, bucket, width, rowHeight, onVisible, onOpen }: MonthProps) {
+function Month({ month, count, bucket, width, rowHeight, onVisible, onOpen, selecting, selected, onToggle }: MonthProps) {
   const ref = useRef<HTMLElement>(null)
 
   useEffect(() => {
@@ -137,34 +178,22 @@ function Month({ month, count, bucket, width, rowHeight, onVisible, onOpen }: Mo
     return () => observer.disconnect()
   }, [month, onVisible])
 
+  const items = useMemo(() => (bucket ? gridItems(bucket) : null), [bucket])
   const layout = useMemo(() => (bucket ? justify(bucket.ratios, width, rowHeight, GAP) : null), [bucket, width, rowHeight])
   const height = layout?.height ?? estimateHeight(count, width, rowHeight, GAP)
 
   return (
     <section className="month" ref={ref}>
       <h2>{monthTitle(month)}</h2>
-      <div className="grid" style={{ height }}>
-        {bucket &&
-          layout?.tiles.map((t) => {
-            const id = bucket.ids[t.index]!
-            const kind = bucket.kinds[t.index]
-            const hash = placeholder(bucket.thumbhashes[t.index] ?? null)
-            return (
-              <button
-                key={id}
-                className="tile"
-                style={{ left: t.x, top: t.y, width: t.width, height: t.height, backgroundImage: hash && `url(${hash})` }}
-                onClick={() => onOpen(id)}
-                aria-label={kind === 'video' ? 'Video' : 'Photo'}
-              >
-                <img src={thumbnailUrl(id, bucket.versions[t.index]!)} alt="" loading="lazy" decoding="async" onLoad={(e) => e.currentTarget.classList.add('loaded')} />
-                {kind === 'video' && <span className="badge">{duration(bucket.durations[t.index] ?? null)}</span>}
-                {kind === 'live' && <span className="badge">LIVE</span>}
-                {bucket.favorites[t.index] && <Heart className="favorite" size={18} fill="currentColor" aria-label="Favorite" />}
-              </button>
-            )
-          })}
-      </div>
+      <TileGrid
+        items={items}
+        layout={layout}
+        height={height}
+        selecting={selecting}
+        selected={selected}
+        onOpen={onOpen}
+        onToggle={onToggle}
+      />
     </section>
   )
 }

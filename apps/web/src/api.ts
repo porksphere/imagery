@@ -1,4 +1,6 @@
 import {
+  type AlbumDetail,
+  type AlbumList,
   api,
   type ApplyOpsResponse,
   type AuthStatus,
@@ -42,6 +44,27 @@ export const bucket = (month: string) => call<TimelineBucket>('GET', api.bucket(
 export const libraryStatus = () => call<LibraryStatus>('GET', api.libraryStatus)
 export const confirmMissing = () => call<void>('POST', api.confirmMissing)
 export const applyOps = (ops: Op[]) => call<ApplyOpsResponse>('POST', api.ops, { ops })
+export const albums = () => call<AlbumList>('GET', api.albums)
+export const album = (id: string) => call<AlbumDetail>('GET', api.album(id))
+
+/** Applies ops and throws the server's reason if it refused one. */
+export async function change(ops: Op[]): Promise<void> {
+  const { results } = await applyOps(ops)
+  const refused = results.find((r) => r.status === 'rejected')
+  if (refused) throw new Error(refused.error ?? 'The server refused the change.')
+}
+
+/**
+ * A random UUID. Not crypto.randomUUID(): a browser has that only in a secure context, and the web
+ * app is as often opened over plain http on the home network; getRandomValues is everywhere.
+ */
+export function newId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16))
+  bytes[6] = (bytes[6]! & 0x0f) | 0x40
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80
+  const hex = [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
 
 export const thumbnailUrl = (id: string, version: string) => `${api.thumbnail(id)}?v=${version}`
 export const previewUrl = (id: string, version: string) => `${api.preview(id)}?v=${version}`

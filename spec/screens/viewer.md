@@ -63,4 +63,6 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
 ## Differs by platform
 
 - **Android:** a Compose pager with a shared-element transition from the grid.
-- **Web:** arrow keys step, `f` favorites, Escape closes.
+- **Web:** arrow keys step, `f` favorites, Escape closes (none of them while a name is being typed
+  or a dialog is open). Add to album in the bar, and in an album, Use as album cover and Remove from
+  album.

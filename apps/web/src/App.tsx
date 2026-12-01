@@ -1,14 +1,22 @@
 import type { User } from '@imagery/contracts'
+import { Menu } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { AlbumPage } from './AlbumPage.tsx'
+import { AlbumsPage } from './AlbumsPage.tsx'
 import { ApiError, authStatus, logout, me } from './api.ts'
+import { useRoute } from './router.ts'
+import { Sidebar } from './Sidebar.tsx'
 import { SignIn } from './SignIn.tsx'
 import { StatusPill } from './StatusPill.tsx'
 import { Timeline } from './Timeline.tsx'
+import { Toasts } from './toast.tsx'
 
 type Gate = { kind: 'loading' } | { kind: 'signed-out'; setupNeeded: boolean } | { kind: 'signed-in'; user: User }
 
 export function App() {
   const [gate, setGate] = useState<Gate>({ kind: 'loading' })
+  const route = useRoute()
+  const [drawer, setDrawer] = useState(false)
 
   useEffect(() => {
     me()
@@ -27,6 +35,9 @@ export function App() {
   return (
     <div className="app">
       <header className="bar">
+        <button className="quiet icon menu-button" onClick={() => setDrawer(true)} aria-label="Albums and places">
+          <Menu size={22} />
+        </button>
         <span className="wordmark">Imagery</span>
         <StatusPill isAdmin={gate.user.isAdmin} />
         <span className="spacer" />
@@ -41,7 +52,15 @@ export function App() {
           Sign out
         </button>
       </header>
-      <Timeline />
+      <div className="body">
+        <Sidebar route={route} open={drawer} onClose={() => setDrawer(false)} />
+        <div className="content">
+          {route.kind === 'photos' && <Timeline />}
+          {route.kind === 'albums' && <AlbumsPage />}
+          {route.kind === 'album' && <AlbumPage id={route.id} />}
+        </div>
+      </div>
+      <Toasts />
     </div>
   )
 }

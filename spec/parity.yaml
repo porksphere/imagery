@@ -12,8 +12,8 @@ viewer-info:       { ios: done, android: planned, web: planned }  # iOS: EXIF an
 live-photos:       { ios: done, android: planned, web: planned }  # server photos play only on the phone that took them, for now
 grid-dates:        { ios: done, android: planned, web: done }     # the visible dates under the title, month labels on the densest grid
 favorites:         { ios: building, android: planned, web: done }
-collections:       { ios: building, android: planned, web: planned }
-albums:            { ios: building, android: planned, web: planned }  # Imagery's own, on the server (feed, .imagery/albums files); the iPhone's own albums read-only under On This iPhone
+collections:       { ios: building, android: planned, web: done }
+albums:            { ios: building, android: planned, web: done }     # Imagery's own, on the server (feed, .imagery/albums files); the iPhone's own albums read-only under On This iPhone
 search:            { ios: planned, android: planned, web: planned }
 backup:            { ios: done, android: planned, web: never }    # web: uploads instead; iOS: checked in the foreground, the background runner (app closed) not yet
 server-connect:    { ios: done, android: planned, web: done }

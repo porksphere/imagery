@@ -26,4 +26,10 @@ Everything grouped: Apple Photos' Collections tab (iOS 26/27) is the reference.
 ## Differs by platform
 
 - **Android:** Material cards, the same sections.
-- **Web:** a sidebar of albums beside the grid (later).
+- **Web:** a sidebar beside the grid, as Google Photos' web has it (a drawer on a narrow window):
+  Photos, Albums, and the account's albums by name with their counts and a button for a new one.
+  Albums is a page of cards, a new album's first. An album's page shows its photos in the
+  timeline's justified rows, newest first, with Select, rename and delete in its header; selecting,
+  Add to album and Remove from album; in its viewer, Add to album, Use as album cover and Remove
+  from album. In Photos, Select picks photos and Add to album puts them in an album or a new one,
+  as the viewer does for one photo. Each says what it did in a note at the bottom of the window.
