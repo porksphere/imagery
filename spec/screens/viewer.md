@@ -50,7 +50,10 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   town under it, which opens Maps. All of it is read from the photo on the iPhone; a photo only on
   the server has its date and size, and says it is on the server. Photos' Ask Siri, Image Search
   and caption have no counterpart yet.
-- **Video:** plays inline with the system's controls.
+- **Video:** plays as the viewer comes to it, as Photos' does, with the system's controls, and
+  stops when the viewer moves on; its still shows until the video has a picture. A video only in
+  iCloud streams from it rather than downloading first. Not yet: Photos' own scrubber in place of
+  the filmstrip.
 
 ## Differs by platform
 

@@ -1,6 +1,5 @@
 import { GlassView } from 'expo-glass-effect'
 import { Image } from 'expo-image'
-import { Asset } from 'expo-media-library'
 import { router, Stack } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import { useVideoPlayer, VideoView } from 'expo-video'
@@ -25,6 +24,7 @@ import { useAssetDetails, usePlace } from '@/lib/asset-details'
 import { dateTitle, dayTitle, timeTitle } from '@/lib/format'
 import { findAsset, type GridAsset, isRemote, listFromKey, useAssets } from '@/lib/library'
 import { imageSource, remoteVideoSource } from '@/lib/media-source'
+import { noteVideo } from '@/lib/diagnostics'
 import { hideTile, measureTile, type Rect, takeOrigin } from '@/lib/viewer-transition'
 import { LivePhotoView } from '../../modules/imagery-media'
 import { StatusBarCapture } from '../../modules/nav-bar-title'
@@ -153,37 +153,37 @@ function PhotoPage({
 }
 
 function VideoPage({ asset, width, height, onReady, active }: PageProps & { active: boolean }) {
-  // AVPlayer can't read a ph:// URL; the asset's file is asked for once the page is reached. A
-  // video only on the server streams from it.
-  const remote = useMemo(() => remoteVideoSource(asset.id), [asset.id])
-  const [uri, setUri] = useState<string | null>(null)
+  // expo-video plays a ph:// asset itself, asking PhotoKit for it and streaming it from iCloud
+  // where it is only there; a video only on the server streams from it.
+  const source = useMemo(() => remoteVideoSource(asset.id) ?? asset.id, [asset.id])
+  const player = useVideoPlayer(source, (p) => {
+    p.loop = false
+  })
+  const [ready, setReady] = useState(false)
   useEffect(() => {
-    if (isRemote(asset.id)) return
-    let live = true
-    new Asset(asset.id)
-      .getUri()
-      .then((u) => live && setUri(u))
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [asset.id])
-  const player = useVideoPlayer(remote ?? uri)
+    const subscription = player.addListener('statusChange', ({ status, error }) => {
+      noteVideo(asset.id, status, error?.message)
+      if (status === 'readyToPlay') setReady(true)
+    })
+    return () => subscription.remove()
+  }, [player, asset.id])
+  // It plays as the viewer comes to it, as Photos' does, and stops when the viewer moves on.
   useEffect(() => {
-    if (!active) player.pause()
+    if (active) player.play()
+    else player.pause()
   }, [active, player])
-  useEffect(() => {
-    if (uri || remote) onReady?.()
-  }, [uri, remote, onReady])
-  if (!uri && !remote) {
-    const { width: w, height: h } = fitted(asset, { width, height })
-    return (
-      <View style={[styles.page, { width, height }]}>
-        <Image source={imageSource(asset.id)} style={{ width: w, height: h }} contentFit="contain" onLoad={onReady} />
-      </View>
-    )
-  }
-  return <VideoView player={player} style={{ width, height }} contentFit="contain" nativeControls />
+  const { width: w, height: h } = fitted(asset, { width, height })
+  return (
+    <View style={[styles.page, { width, height }]}>
+      <VideoView player={player} style={{ width, height }} contentFit="contain" nativeControls />
+      {/* Its still, until the video has a picture: the player is black before then. */}
+      {!ready && (
+        <View style={[StyleSheet.absoluteFill, styles.page]} pointerEvents="none">
+          <Image source={imageSource(asset.id)} style={{ width: w, height: h }} contentFit="contain" onLoad={onReady} />
+        </View>
+      )}
+    </View>
+  )
 }
 
 /**
@@ -631,7 +631,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                   return (
                     <View style={{ width: page.width + PAGE_GAP, height: page.height }}>
                       {item.video ? (
-                        <VideoPage asset={item} width={page.width} height={page.height} onReady={onReady} active={i === index} />
+                        <VideoPage asset={item} width={page.width} height={page.height} onReady={onReady} active={i === index && settled} />
                       ) : (
                         <PhotoPage
                           asset={item}

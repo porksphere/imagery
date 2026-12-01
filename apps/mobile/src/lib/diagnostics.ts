@@ -7,6 +7,14 @@ import { type PhotoGridHandle, ImageryMedia } from '../../modules/imagery-media'
 /** The grids on screen, by what they show, so a report can ask each for its geometry. */
 const grids = new Map<string, PhotoGridHandle>()
 
+/** The viewer's video players' last few states, with any error, for a video that won't play. */
+const videoEvents: { at: string; id: string; status: string; error?: string }[] = []
+
+export function noteVideo(id: string, status: string, error?: string): void {
+  videoEvents.push({ at: new Date().toISOString(), id: id.slice(0, 48), status, ...(error ? { error } : {}) })
+  if (videoEvents.length > 12) videoEvents.shift()
+}
+
 export function registerGrid(name: string, grid: PhotoGridHandle): () => void {
   grids.set(name, grid)
   return () => {
@@ -37,6 +45,7 @@ export async function diagnosticsReport(): Promise<string> {
       ;(report.grids as Record<string, unknown>)[name] = { error: error instanceof Error ? error.message : String(error) }
     }
   }
+  report.video = videoEvents
   try {
     report.backupRunner = ImageryMedia?.backupStatus?.() ?? null
     report.localAssets = database().getAllSync('SELECT state, count(*) AS n FROM local_asset GROUP BY state')
