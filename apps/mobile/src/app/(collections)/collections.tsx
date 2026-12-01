@@ -3,6 +3,7 @@ import { SymbolView } from 'expo-symbols'
 import type { ReactNode } from 'react'
 import { PlatformColor, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { AccessGate } from '@/components/AccessGate'
+import { useAccount } from '@/core/account'
 import { AlbumCard, PinnedCard } from '@/components/CollectionCard'
 import { type AlbumInfo, useAlbums } from '@/lib/albums'
 import { type Scope, scopeKey, useAssets } from '@/lib/library'
@@ -28,7 +29,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Pinned({ scope, title, size, badge }: { scope: Scope; title: string; size: number; badge?: 'heart.fill' }) {
+function Pinned({ scope, title, size, badge }: { scope: Scope; title: string; size: number; badge?: 'heart.fill' | 'trash.fill' }) {
   const { assets } = useAssets(scope)
   return <PinnedCard title={title} cover={assets.at(-1)?.id} badge={badge} size={size} onPress={() => open(scope, title)} />
 }
@@ -44,6 +45,8 @@ function AlbumTile({ album, size }: { album: AlbumInfo; size: number }) {
 function CollectionsBody() {
   const { width } = useWindowDimensions()
   const albums = useAlbums()
+  // The server's trash, once there is a server.
+  const account = useAccount()
   // Three cards across a phone, as in Photos, and more as the window widens.
   const across = Math.max(3, Math.floor((width - SIDE * 2 + SPACING) / 170))
   const size = (width - SIDE * 2 - SPACING * (across - 1)) / across
@@ -59,6 +62,11 @@ function CollectionsBody() {
           {albums.map((album) => (
             <AlbumTile key={album.id} album={album} size={size} />
           ))}
+        </Section>
+      )}
+      {account && (
+        <Section title="Utilities">
+          <Pinned scope={{ kind: 'trash' }} title="Recently Deleted" size={size} badge="trash.fill" />
         </Section>
       )}
     </ScrollView>

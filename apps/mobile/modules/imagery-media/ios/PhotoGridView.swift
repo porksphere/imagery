@@ -179,6 +179,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   var serverToken: String? {
     didSet { serverChanged = true }
   }
+  /** The server's trash, whose photos can only be recovered. */
+  var trash = false
   /// A new list (another scope or filter) opens at its newest, as a grid does when first shown.
   var listKey = "" {
     didSet {
@@ -548,8 +550,9 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     // Most of the menu's actions are the photo library's; a photo only on the server can be
     // favorited and deleted there, and nothing else yet.
     let remote = GridThumbnails.isRemote(localID)
+    let trash = self.trash
     let actions: UIContextMenuActionProvider = { [weak self] _ in
-      self?.menu(id: id, favorite: favorite, remote: remote)
+      self?.menu(id: id, favorite: favorite, remote: remote, trash: trash)
     }
     return UIContextMenuConfiguration(
       identifier: id as NSString,
@@ -598,7 +601,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     return controller
   }
 
-  private func menu(id: String, favorite: Bool, remote: Bool) -> UIMenu {
+  private func menu(id: String, favorite: Bool, remote: Bool, trash: Bool) -> UIMenu {
     func action(_ title: String, _ symbol: String?, _ name: String, destructive: Bool = false, album: String? = nil) -> UIAction {
       UIAction(
         title: title,
@@ -611,6 +614,9 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
         }
         self?.onMenu(payload)
       }
+    }
+    if trash {
+      return UIMenu(children: [action("Recover", "arrow.uturn.backward", "recover")])
     }
     let favoriting = favorite ? action("Unfavorite", "heart.slash", "unfavorite") : action("Favorite", "heart", "favorite")
     let deleting = UIMenu(options: .displayInline, children: [

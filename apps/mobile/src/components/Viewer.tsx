@@ -7,7 +7,7 @@ import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } 
 import { Alert, FlatList, PlatformColor, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler'
 import Animated, { runOnJS, runOnUI, useAnimatedStyle } from 'react-native-reanimated'
-import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, setFavorite, shareAsset } from '@/lib/actions'
+import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, recoverAssets, setFavorite, shareAsset } from '@/lib/actions'
 import { useAlbums } from '@/lib/albums'
 import { dayTitle, duration, timeTitle } from '@/lib/format'
 import { findAsset, type GridAsset, isRemote, listFromKey, useAssets } from '@/lib/library'
@@ -274,8 +274,9 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
     Alert.alert('Info', lines.join('\n'))
   }
 
+  const inTrash = list.scope.kind === 'trash'
   const remove = async () => {
-    if (!(await deleteAssets([current.id]))) return
+    if (!(await (inTrash ? recoverAssets([current.id]) : deleteAssets([current.id])))) return
     if (assets.length <= 1) {
       hideTile(null)
       router.back()
@@ -331,7 +332,14 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
           </Stack.Toolbar.Menu>
         </Stack.Toolbar>
       )}
-      {bars && (
+      {bars && inTrash && (
+        <Stack.Toolbar>
+          <Stack.Toolbar.Spacer />
+          <Stack.Toolbar.Button onPress={remove}>Recover</Stack.Toolbar.Button>
+          <Stack.Toolbar.Spacer />
+        </Stack.Toolbar>
+      )}
+      {bars && !inTrash && (
         <Stack.Toolbar>
           <Stack.Toolbar.Spacer />
           <Stack.Toolbar.Button

@@ -24,6 +24,8 @@ export type Scope =
   | { kind: 'videos' }
   | { kind: 'screenshots' }
   | { kind: 'album'; id: string }
+  /** The server's trash: photos deleted there in the last 30 days. */
+  | { kind: 'trash' }
 
 export function scopeKey(scope: Scope): string {
   return scope.kind === 'album' ? `album:${scope.id}` : scope.kind
@@ -31,7 +33,7 @@ export function scopeKey(scope: Scope): string {
 
 export function scopeFromKey(key: string): Scope {
   if (key.startsWith('album:')) return { kind: 'album', id: key.slice(6) }
-  if (key === 'favorites' || key === 'videos' || key === 'screenshots') return { kind: key }
+  if (key === 'favorites' || key === 'videos' || key === 'screenshots' || key === 'trash') return { kind: key }
   return { kind: 'library' }
 }
 
@@ -112,17 +114,20 @@ function sameShot(created: number, width: number, height: number): string {
  * so the phone's own photo is never shown twice. Nothing while signed out.
  */
 function remoteOnly(scope: Scope, device: GridAsset[]): GridAsset[] {
-  if (scope.kind !== 'library' && scope.kind !== 'favorites' && scope.kind !== 'videos') return []
+  if (scope.kind !== 'library' && scope.kind !== 'favorites' && scope.kind !== 'videos' && scope.kind !== 'trash') return []
   if (!getValue('server.user')) return []
   let rows: RemoteRow[]
   try {
     rows = database().getAllSync<RemoteRow>(
-      `SELECT r.id, r.kind, r.taken_local, r.taken_offset, r.width, r.height, r.duration_ms, r.favorite, r.updated_at
-       FROM remote_asset r
-       WHERE r.deleted_at IS NULL AND r.archived = 0
-         ${scope.kind === 'favorites' ? 'AND r.favorite = 1' : ''}
-         ${scope.kind === 'videos' ? "AND r.kind = 'video'" : ''}
-         AND NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)`,
+      scope.kind === 'trash'
+        ? `SELECT r.id, r.kind, r.taken_local, r.taken_offset, r.width, r.height, r.duration_ms, r.favorite, r.updated_at
+           FROM remote_asset r WHERE r.deleted_at IS NOT NULL`
+        : `SELECT r.id, r.kind, r.taken_local, r.taken_offset, r.width, r.height, r.duration_ms, r.favorite, r.updated_at
+           FROM remote_asset r
+           WHERE r.deleted_at IS NULL AND r.archived = 0
+             ${scope.kind === 'favorites' ? 'AND r.favorite = 1' : ''}
+             ${scope.kind === 'videos' ? "AND r.kind = 'video'" : ''}
+             AND NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)`,
     )
   } catch {
     return []
@@ -219,6 +224,12 @@ class AssetStore {
 
   async #fetch(key: string, generation: number): Promise<void> {
     const assets: GridAsset[] = []
+    // The server's trash holds nothing of the phone's.
+    if (key === 'trash') {
+      this.#device.set(key, [])
+      this.#set(key, { assets: merged(scopeFromKey(key), []), done: true, generation })
+      return
+    }
     for (let offset = 0; ; offset += PAGE) {
       const page = await query(scopeFromKey(key)).limit(PAGE).offset(offset).exeForMetadata()
       if (generation !== this.#generation) return

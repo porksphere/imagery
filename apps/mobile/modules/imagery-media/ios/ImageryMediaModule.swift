@@ -104,6 +104,9 @@ public class ImageryMediaModule: Module {
       Prop("serverToken") { (view: PhotoGridView, value: String?) in
         view.serverToken = value
       }
+      Prop("trash") { (view: PhotoGridView, value: Bool) in
+        view.trash = value
+      }
 
       OnViewDidUpdateProps { (view: PhotoGridView) in
         view.apply()

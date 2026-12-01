@@ -1,4 +1,5 @@
 import { Image } from 'expo-image'
+import { imageSource } from '@/lib/media-source'
 import { SymbolView, type SFSymbol } from 'expo-symbols'
 import { PlatformColor, Pressable, StyleSheet, Text, View } from 'react-native'
 
@@ -13,7 +14,7 @@ export function PinnedCard({ title, cover, badge, size, onPress }: {
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title}>
       <View style={[styles.card, { width: size, height: size }]}>
-        {cover ? <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
+        {cover ? <Image source={imageSource(cover)} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
         {badge && <SymbolView name={badge} tintColor="white" size={22} style={styles.badge} />}
         <Text style={styles.overlayTitle} numberOfLines={2}>
           {title}
@@ -35,7 +36,7 @@ export function AlbumCard({ title, count, cover, size, onPress }: {
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title} style={{ width: size }}>
       <View style={[styles.card, { width: size, height: size }]}>
         {cover ? (
-          <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" />
+          <Image source={imageSource(cover)} style={StyleSheet.absoluteFill} contentFit="cover" />
         ) : (
           <SymbolView name="photo.on.rectangle" tintColor={PlatformColor('tertiaryLabel')} size={40} style={styles.empty} />
         )}

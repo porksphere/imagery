@@ -2,7 +2,7 @@ import { router, Stack } from 'expo-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PlatformColor, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, setFavorite, shareAsset } from '@/lib/actions'
+import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, recoverAssets, setFavorite, shareAsset } from '@/lib/actions'
 import { useAccount } from '@/core/account'
 import { useAlbums } from '@/lib/albums'
 import { duration, itemCount } from '@/lib/format'
@@ -31,6 +31,8 @@ function runMenu(id: string, action: GridMenuAction, album?: string) {
       return album ? addToAlbum(id, album) : undefined
     case 'delete':
       return deleteAssets([id])
+    case 'recover':
+      return recoverAssets([id])
   }
 }
 
@@ -65,6 +67,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
     [title, key],
   )
   const overPhotos = assets.length > 0
+  const inTrash = scope.kind === 'trash'
 
   const items = useMemo(
     () => ({
@@ -143,7 +146,21 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
           {selecting ? 'Done' : 'Select'}
         </Stack.Toolbar.Button>
       </Stack.Toolbar>
-      {selecting && (
+      {selecting && inTrash && (
+        <Stack.Toolbar>
+          <Stack.Toolbar.Spacer />
+          <Stack.Toolbar.Button
+            disabled={selectedIds.length === 0}
+            onPress={async () => {
+              if (await recoverAssets(selectedIds)) endSelecting()
+            }}
+          >
+            Recover
+          </Stack.Toolbar.Button>
+          <Stack.Toolbar.Spacer />
+        </Stack.Toolbar>
+      )}
+      {selecting && !inTrash && (
         <Stack.Toolbar>
           <Stack.Toolbar.Button
             icon="square.and.arrow.up"
@@ -195,6 +212,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
                 listKey={key}
                 serverUrl={account?.url ?? null}
                 serverToken={account?.token ?? null}
+                trash={inTrash}
                 onOpen={(e) => open(e.nativeEvent)}
                 onToggle={(e) => toggle(e.nativeEvent.id)}
                 onMenu={(e) => void runMenu(e.nativeEvent.id, e.nativeEvent.action, e.nativeEvent.album)}
@@ -208,7 +226,9 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
           )}
           {done && assets.length === 0 && (
             <View style={styles.center} pointerEvents="box-none">
-              <Text style={styles.empty}>{filter === 'all' ? 'No photos yet' : 'Nothing matches this filter'}</Text>
+              <Text style={styles.empty}>
+                {inTrash ? 'Nothing deleted on your server' : filter === 'all' ? 'No photos yet' : 'Nothing matches this filter'}
+              </Text>
               <LimitedAccessNote />
             </View>
           )}

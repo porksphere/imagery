@@ -55,7 +55,7 @@ export interface TileRect {
   height: number
 }
 
-export type GridMenuAction = 'copy' | 'duplicate' | 'share' | 'favorite' | 'unfavorite' | 'album' | 'delete'
+export type GridMenuAction = 'copy' | 'duplicate' | 'share' | 'favorite' | 'unfavorite' | 'album' | 'delete' | 'recover'
 
 export interface PhotoGridHandle {
   /** The tile's rect in the window, scrolled into view first if it is out of sight. */
@@ -88,6 +88,8 @@ export interface PhotoGridProps extends ViewProps {
   /** Where `imagery://` tiles, photos only on the server, are fetched from, with the session's token. */
   serverUrl: string | null
   serverToken: string | null
+  /** The server's trash: a tile's long press offers Recover alone. */
+  trash: boolean
   onOpen?: (event: NativeSyntheticEvent<{ id: string } & Partial<TileRect>>) => void
   onToggle?: (event: NativeSyntheticEvent<{ id: string }>) => void
   onMenu?: (event: NativeSyntheticEvent<{ id: string; action: GridMenuAction; album?: string }>) => void

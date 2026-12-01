@@ -101,6 +101,28 @@ async function trashOnServer(assetIds: string[]): Promise<void> {
   remoteChanged()
 }
 
+/** Puts photos deleted on the server back in its library. */
+export async function recoverAssets(ids: string[]): Promise<boolean> {
+  const assetIds = ids.filter(isRemote).map(remoteAssetId)
+  if (assetIds.length === 0) return false
+  for (const id of ids) assetStore.patch(id, null)
+  return attempt('recover these photos', async () => {
+    const server = serverClient()
+    if (!server) throw new Error('Sign in to your server to recover its photos.')
+    for (let i = 0; i < assetIds.length; i += 500) {
+      const batch = assetIds.slice(i, i + 500)
+      const { results } = await server.applyOps(batch.map((assetId) => ({ type: 'SetTrashed', opId: opId(), assetId, value: false })))
+      const refused = results.find((r) => r.status === 'rejected')
+      if (refused) throw new Error(refused.error ?? 'The server refused to recover a photo.')
+      const db = database()
+      db.withTransactionSync(() => {
+        for (const assetId of batch) db.runSync('UPDATE remote_asset SET deleted_at = NULL WHERE id = ?', assetId)
+      })
+    }
+    remoteChanged()
+  })
+}
+
 /**
  * Deletes photos as Photos does, everywhere: those on this iPhone through iOS's own prompt, and the
  * server's copies, or photos only on the server, into the server's trash for 30 days. Where a photo
