@@ -54,6 +54,7 @@ final class NavBarTitleView: ExpoView {
   var topEdge: String?
   /// The bar stays put as the page scrolls, never minimizing (iOS 27), as Photos keeps its grid's.
   var keepBar = false
+  private var minimizationApplied = false
 
   private weak var navigationItem: UINavigationItem?
   private weak var bar: UINavigationBar?
@@ -80,6 +81,7 @@ final class NavBarTitleView: ExpoView {
       return
     }
     navigationItem = item
+    minimizationApplied = false
     modeObservation = item.observe(\.largeTitleDisplayMode, options: [.new]) { [weak self] _, _ in
       self?.apply()
       // react-native-screens sets the bar's minimization after the mode in the same update.
@@ -121,7 +123,10 @@ final class NavBarTitleView: ExpoView {
         navigationItem.subtitle = wanted
       }
     }
-    applyMinimization()
+    if !minimizationApplied {
+      minimizationApplied = true
+      applyMinimization()
+    }
     if window != nil, let bar {
       BarClaims.claim(bar, by: self)
     }
@@ -137,13 +142,9 @@ final class NavBarTitleView: ExpoView {
       return
     }
     if #available(iOS 27.0, *) {
-      // Read by key: whether the item's own may be nil isn't a question for this to answer.
-      let current = navigationItem.value(forKey: "navigationBarMinimization") as? UIBarMinimization
-      if current?.minimizationBehavior != .never {
-        let minimization = UIBarMinimization()
-        minimization.minimizationBehavior = .never
-        navigationItem.navigationBarMinimization = minimization
-      }
+      var minimization = UIBarMinimization()
+      minimization.minimizationBehavior = .never
+      navigationItem.navigationBarMinimization = minimization
     }
   }
 
