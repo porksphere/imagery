@@ -34,11 +34,14 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   reached by swiping hands the opening over to it as the strip moves along. Not yet: Photos' fade at
   the strip's ends.
 - **Live Photos:** play while held, as Photos', and a moment of one plays as the viewer comes to it.
-- **Info:** a swipe up slides the photo up until its top meets the top of the screen, and the info
-  comes up from the bottom under it, filling the lower half, following the finger; let go past
-  halfway, or flicked, it opens, and otherwise goes back. The info button does the same and, filled
-  while the info is up, takes it away again, as do a tap on the photo and a swipe down. The title,
-  pills and filmstrip go while it is up. On a card: the day, date and time over the file's name;
+- **Info:** a swipe up brings the info up from the bottom into the lower half, following the
+  finger, as the photo grows to the screen's width and settles centred in the top half (a tall
+  screenshot shows its middle); let go past a third of the way, or flicked up, it opens, and
+  otherwise goes back. Open, the photo and the info are one page: scrolling the info carries the
+  photo up off the top, it coasts when flicked, and pulling it down past its start, or flicking it
+  down there, puts the photo back. The info button does the same and, filled while the info is up,
+  takes it away again, as does a tap on the photo. The title, pills and filmstrip go while it is up.
+  On a card: the day, date and time over the file's name;
   the camera ("Apple iPhone 13") with the file's format and a mark for a portrait; the lens ("Wide
   Camera — 26 mm ƒ1.6") over megapixels, pixel size and file size; and a row of ISO, focal length,
   exposure compensation, aperture and shutter speed. Then a map of where it was taken, with the

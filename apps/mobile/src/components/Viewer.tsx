@@ -15,6 +15,7 @@ import Animated, {
   runOnUI,
   useAnimatedStyle,
   useSharedValue,
+  withDecay,
   withTiming,
 } from 'react-native-reanimated'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -37,9 +38,11 @@ const PAGE_GAP = 40
 // the photo's info.
 const CLOSE_DISTANCE = 0.08
 const CLOSE_VELOCITY = 800
-/** The info panel's share of the screen, under the photo slid up to the top, as Photos lays it out. */
+/** How far the info comes up before it scrolls, as a share of the screen: Photos' lower half. */
 const INFO_SHARE = 0.5
 const INFO_TIMING = { duration: 320, easing: Easing.out(Easing.cubic) }
+/** A drag of the info faster than this (points a second) opens or closes it, however far it went. */
+const INFO_FLICK = 500
 
 /** Photos' title capsule, on glass: the town over the date and time where the photo says where it
  *  was taken, and otherwise the day over the time. */
@@ -205,15 +208,25 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const [leaving, setLeaving] = useState(false)
   const [zoomed, setZoomed] = useState(false)
   const [playToken, setPlayToken] = useState(0)
-  // The info panel: mounted while any of it shows, open once it has come all the way up.
+  // The info panel: mounted while any of it shows, open once it has come up.
   const [infoShown, setInfoShown] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)
-  const info = useSharedValue(0)
+  // How far the info has come up, in points. Up to `reveal` the photo grows to the screen's width
+  // and slides into the top half as the panel comes up under it, as Photos does; past it, the photo
+  // and the panel scroll up together, one page, until the panel's end is in view.
+  const infoY = useSharedValue(0)
   const infoOn = useSharedValue(false)
-  const photoTop = useSharedValue(0)
-  const panelHeight = useSharedValue(0)
-  // What a vertical drag is doing: 0 undecided, 1 taking the photo away, 2 the info panel.
+  const reveal = useSharedValue(0)
+  const panelLength = useSharedValue(0)
+  const fillScale = useSharedValue(1)
+  const fillShift = useSharedValue(0)
+  // What a vertical drag is doing: 0 undecided, 1 taking the photo away, 2 the info.
   const dragMode = useSharedValue(0)
+  const dragStart = useSharedValue(0)
+  // The drag's own speed (points a second, down positive): the release's isn't always reported.
+  const dragSpeed = useSharedValue(0)
+  const dragLastY = useSharedValue(0)
+  const dragLastTime = useSharedValue(0)
   const root = useRef<ComponentRef<typeof View>>(null)
   const pager = useRef<FlatList<GridAsset>>(null)
   const started = useRef(false)
@@ -234,16 +247,66 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
     setInfoShown(true)
     setInfoOpen(true)
     infoOn.value = true
-    info.value = withTiming(1, INFO_TIMING)
-  }, [info, infoOn])
+    infoY.value = withTiming(reveal.value, INFO_TIMING)
+  }, [infoY, infoOn, reveal])
 
   const hideInfo = useCallback(() => {
     setInfoOpen(false)
     infoOn.value = false
-    info.value = withTiming(0, INFO_TIMING, (done) => {
+    infoY.value = withTiming(0, INFO_TIMING, (done) => {
       if (done) runOnJS(setInfoShown)(false)
     })
-  }, [info, infoOn])
+  }, [infoY, infoOn])
+
+  // The info's drag, shared by the photo and the panel, made once.
+  const infoDrag = useMemo(() => {
+    const settleTo = (target: number) => {
+      'worklet'
+      infoOn.value = target > 0
+      runOnJS(setInfoOpen)(target > 0)
+      infoY.value = withTiming(target, INFO_TIMING, (done) => {
+        if (done && target === 0) runOnJS(setInfoShown)(false)
+      })
+    }
+    return {
+      start: () => {
+        'worklet'
+        dragStart.value = infoY.value
+        dragSpeed.value = 0
+        dragLastTime.value = 0
+      },
+      follow: (translationY: number) => {
+        'worklet'
+        const now = Date.now()
+        const dt = now - dragLastTime.value
+        const speed = dt > 0 ? ((translationY - dragLastY.value) / dt) * 1000 : 0
+        dragSpeed.value = dragLastTime.value === 0 || dt > 100 ? 0 : dragSpeed.value * 0.4 + speed * 0.6
+        dragLastY.value = translationY
+        dragLastTime.value = now
+        const max = Math.max(reveal.value, panelLength.value)
+        const y = dragStart.value - translationY
+        infoY.value = y < 0 ? 0 : y > max ? max + (y - max) * 0.25 : y
+      },
+      release: (canceled: boolean, velocityY: unknown) => {
+        'worklet'
+        const shown = reveal.value
+        const max = Math.max(shown, panelLength.value)
+        const y = infoY.value
+        const v = typeof velocityY === 'number' && velocityY !== 0 ? velocityY : dragSpeed.value
+        if (!infoOn.value) {
+          settleTo(!canceled && (v < -INFO_FLICK || (v < INFO_FLICK && y > shown * 0.35)) ? shown : 0)
+        } else if (y < shown * 0.8 || (v > INFO_FLICK && y < shown * 1.1)) {
+          settleTo(0)
+        } else if (y > max) {
+          infoY.value = withTiming(max, INFO_TIMING)
+        } else if (y < shown) {
+          infoY.value = withTiming(shown, INFO_TIMING)
+        } else {
+          infoY.value = withDecay({ velocity: -v, clamp: [shown, max] })
+        }
+      },
+    }
+  }, [infoOn, infoY, reveal, panelLength, dragStart, dragSpeed, dragLastY, dragLastTime])
 
   // The filmstrip moves the viewer through the photos it passes.
   const scrub = useCallback((i: number) => {
@@ -256,11 +319,13 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
     if (!page || !current) return
     f.rest.value = fitted(current, page)
     f.pageHeight.value = page.height
-    // With the info up, the photo slides up until its top meets the top of the screen.
-    photoTop.value = (page.height - fitted(current, page).height) / 2
-    panelHeight.value = Math.round(page.height * INFO_SHARE)
+    // With the info up, the photo fills the screen's width, centred in what the panel leaves.
+    const shown = Math.round(page.height * INFO_SHARE)
+    reveal.value = shown
+    fillScale.value = Math.max(1, page.width / Math.max(1, fitted(current, page).width))
+    fillShift.value = (page.height - shown) / 2 - page.height / 2
     if (started.current && !closing.current) hideTile(current.id)
-  }, [page, current, f, photoTop, panelHeight])
+  }, [page, current, f, reveal, fillScale, fillShift])
 
   useEffect(() => () => hideTile(null), [])
 
@@ -310,10 +375,10 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const close = useCallback(async () => {
     if (closing.current || !page || !current) return
     closing.current = true
-    if (info.value > 0) {
+    if (infoY.value > 0) {
       setInfoOpen(false)
       infoOn.value = false
-      info.value = withTiming(0, { duration: 180, easing: Easing.out(Easing.cubic) })
+      infoY.value = withTiming(0, { duration: 180, easing: Easing.out(Easing.cubic) })
       await new Promise((resolve) => setTimeout(resolve, 180))
       setInfoShown(false)
     }
@@ -327,7 +392,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
       requestAnimationFrame(() => router.back())
     }
     runOnUI(flyHome)(f, inPage(tile, page), done)
-  }, [page, current, f, info, infoOn])
+  }, [page, current, f, infoY, infoOn])
 
   // The tile is measured as the drag starts, so a release flies home without waiting on it.
   const beginDrag = useCallback(() => {
@@ -357,6 +422,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
         if (dragMode.value === 0) {
           if (infoOn.value || e.translationY < 0) {
             dragMode.value = 2
+            infoDrag.start()
             runOnJS(setInfoShown)(true)
           } else {
             dragMode.value = 1
@@ -367,29 +433,22 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
         if (dragMode.value === 1) {
           drag(f, e.translationX, e.translationY)
         } else {
-          const travel = Math.max(1, panelHeight.value)
-          const from = infoOn.value ? 1 : 0
-          info.value = Math.min(1, Math.max(0, from - e.translationY / travel))
+          infoDrag.follow(e.translationY)
         }
       },
-      onDeactivate: (e: { canceled: boolean; translationY: number; velocityY: number }) => {
+      onDeactivate: (e: { canceled?: boolean; translationY: number; velocityY?: number }) => {
         'worklet'
         if (dragMode.value === 2) {
-          const up = e.velocityY < -CLOSE_VELOCITY || (e.velocityY < CLOSE_VELOCITY && info.value > 0.5)
-          const target = !e.canceled && up ? 1 : e.canceled && infoOn.value ? 1 : 0
-          infoOn.value = target === 1
-          runOnJS(setInfoOpen)(target === 1)
-          info.value = withTiming(target, INFO_TIMING, (done) => {
-            if (done && target === 0) runOnJS(setInfoShown)(false)
-          })
           dragMode.value = 0
+          infoDrag.release(e.canceled === true, e.velocityY)
           return
         }
         dragMode.value = 0
+        const velocity = typeof e.velocityY === 'number' ? e.velocityY : 0
         const away =
-          !e.canceled &&
+          e.canceled !== true &&
           e.translationY > 0 &&
-          (e.translationY > CLOSE_DISTANCE * f.pageHeight.value || e.velocityY > CLOSE_VELOCITY)
+          (e.translationY > CLOSE_DISTANCE * f.pageHeight.value || velocity > CLOSE_VELOCITY)
         if (away) {
           runOnJS(close)()
         } else {
@@ -398,15 +457,44 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
         }
       },
     }),
-    [settled, zoomed, f, beginDrag, close, endDrag, dragMode, infoOn, info, panelHeight],
+    [settled, zoomed, f, beginDrag, close, endDrag, dragMode, infoOn, infoDrag],
   )
   const pan = usePanGesture(panConfig)
 
-  const pagesStyle = useAnimatedStyle(() => ({
-    opacity: f.pages.value,
-    transform: [{ translateY: -photoTop.value * info.value }],
-  }))
-  const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -panelHeight.value * info.value }] }))
+  // The panel takes the same drag: scrolling the info moves the photo with it, and pulling it down
+  // past its start puts the photo back.
+  const panelPanConfig = useMemo(
+    () => ({
+      enabled: infoShown,
+      activeOffsetY: [-8, 8] as [number, number],
+      failOffsetX: [-20, 20] as [number, number],
+      onActivate: () => {
+        'worklet'
+        infoDrag.start()
+      },
+      onUpdate: (e: { translationY: number }) => {
+        'worklet'
+        infoDrag.follow(e.translationY)
+      },
+      onDeactivate: (e: { canceled?: boolean; velocityY?: number }) => {
+        'worklet'
+        infoDrag.release(e.canceled === true, e.velocityY)
+      },
+    }),
+    [infoShown, infoDrag],
+  )
+  const panelPan = usePanGesture(panelPanConfig)
+
+  const pagesStyle = useAnimatedStyle(() => {
+    const shown = reveal.value
+    const y = infoY.value
+    const p = shown > 0 ? Math.min(1, y / shown) : 0
+    return {
+      opacity: f.pages.value,
+      transform: [{ translateY: fillShift.value * p - Math.max(0, y - shown) }, { scale: 1 + (fillScale.value - 1) * p }],
+    }
+  })
+  const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -infoY.value }] }))
 
   if (!current) return null
 
@@ -557,14 +645,21 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
             </Animated.View>
           </GestureDetector>
         )}
+        {infoShown && page && (
+          <GestureDetector gesture={panelPan}>
+            <Animated.View
+              style={[styles.panel, { top: page.height, minHeight: Math.round(page.height * INFO_SHARE) }, panelStyle]}
+              onLayout={(e) => {
+                panelLength.value = e.nativeEvent.layout.height
+              }}
+            >
+              <SafeAreaView edges={['left', 'right', 'bottom']}>
+                <InfoPanel id={current.id} />
+              </SafeAreaView>
+            </Animated.View>
+          </GestureDetector>
+        )}
       </GestureHandlerRootView>
-      {infoShown && page && (
-        <Animated.View style={[styles.panel, { top: page.height, height: Math.round(page.height * INFO_SHARE) }, panelStyle]}>
-          <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.fill}>
-            <InfoPanel id={current.id} />
-          </SafeAreaView>
-        </Animated.View>
-      )}
       {bars && settled && !infoShown && (
         <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} style={styles.top} pointerEvents="box-none">
           <SafeAreaView edges={['top', 'left', 'right']} pointerEvents="box-none">

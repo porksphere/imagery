@@ -2,7 +2,7 @@ import { Image } from 'expo-image'
 import * as Linking from 'expo-linking'
 import { SymbolView } from 'expo-symbols'
 import { useEffect, useState } from 'react'
-import { PixelRatio, PlatformColor, Pressable, ScrollView, StyleSheet, Text, useColorScheme, View } from 'react-native'
+import { PixelRatio, PlatformColor, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
 import { useAssetDetails, usePlace } from '@/lib/asset-details'
 import { findAsset, isRemote } from '@/lib/library'
 import { type AssetDetails, ImageryMedia } from '../../modules/imagery-media'
@@ -92,7 +92,8 @@ function MapCard({ latitude, longitude, place }: { latitude: number; longitude: 
 }
 
 /**
- * Photos' info panel, under the photo slid up to the top: when it was taken and the file's name;
+ * Photos' info panel, under the photo slid up into the top half (the viewer scrolls it, with the
+ * photo, as one page): when it was taken and the file's name;
  * the camera, with the file's format and a mark for a portrait; the lens, megapixels, size and
  * file size, and a row of the exposure; then a map of where it was taken. All of it is read from
  * the photo on the iPhone; one only on the server shows what its feed carries.
@@ -125,7 +126,7 @@ export function InfoPanel({ id }: { id: string }) {
   const name = d?.filename?.replace(/\.[^.]+$/, '')
 
   return (
-    <ScrollView contentContainerStyle={styles.content}>
+    <View style={styles.content}>
       <View style={styles.card}>
         <View style={styles.section}>
           <Text style={styles.title}>{dateLine(d?.created ?? asset?.created)}</Text>
@@ -168,7 +169,7 @@ export function InfoPanel({ id }: { id: string }) {
       {d?.latitude !== undefined && d.longitude !== undefined && (
         <MapCard latitude={d.latitude} longitude={d.longitude} place={place} />
       )}
-    </ScrollView>
+    </View>
   )
 }
 
