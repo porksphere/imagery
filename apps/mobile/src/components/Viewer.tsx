@@ -7,7 +7,16 @@ import { useVideoPlayer, VideoView } from 'expo-video'
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, PlatformColor, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler'
-import Animated, { FadeIn, FadeOut, runOnJS, runOnUI, useAnimatedStyle } from 'react-native-reanimated'
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeOut,
+  runOnJS,
+  runOnUI,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, recoverAssets, setFavorite, shareAsset } from '@/lib/actions'
 import { useAlbums } from '@/lib/albums'
@@ -19,6 +28,7 @@ import { hideTile, measureTile, type Rect, takeOrigin } from '@/lib/viewer-trans
 import { LivePhotoView } from '../../modules/imagery-media'
 import { StatusBarCapture } from '../../modules/nav-bar-title'
 import { Filmstrip } from './Filmstrip'
+import { InfoPanel } from './InfoPanel'
 import { Backdrop, drag, fitted, flyBack, flyHome, flyIn, Flyer, lift, settle, useFlight } from './PhotoFlight'
 
 /** Between two photos as they pass, as Photos leaves it. */
@@ -27,6 +37,9 @@ const PAGE_GAP = 40
 // the photo's info.
 const CLOSE_DISTANCE = 0.08
 const CLOSE_VELOCITY = 800
+/** The info panel's share of the screen, under the photo slid up to the top, as Photos lays it out. */
+const INFO_SHARE = 0.5
+const INFO_TIMING = { duration: 320, easing: Easing.out(Easing.cubic) }
 
 /** Photos' title capsule, on glass: the town over the date and time where the photo says where it
  *  was taken, and otherwise the day over the time. */
@@ -192,6 +205,15 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const [leaving, setLeaving] = useState(false)
   const [zoomed, setZoomed] = useState(false)
   const [playToken, setPlayToken] = useState(0)
+  // The info panel: mounted while any of it shows, open once it has come all the way up.
+  const [infoShown, setInfoShown] = useState(false)
+  const [infoOpen, setInfoOpen] = useState(false)
+  const info = useSharedValue(0)
+  const infoOn = useSharedValue(false)
+  const photoTop = useSharedValue(0)
+  const panelHeight = useSharedValue(0)
+  // What a vertical drag is doing: 0 undecided, 1 taking the photo away, 2 the info panel.
+  const dragMode = useSharedValue(0)
   const root = useRef<ComponentRef<typeof View>>(null)
   const pager = useRef<FlatList<GridAsset>>(null)
   const started = useRef(false)
@@ -208,9 +230,20 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
     currentId.current = current?.id
   }, [current])
 
-  const openInfo = useCallback(() => {
-    if (currentId.current) router.push({ pathname: '/photo/info', params: { id: currentId.current } })
-  }, [])
+  const showInfo = useCallback(() => {
+    setInfoShown(true)
+    setInfoOpen(true)
+    infoOn.value = true
+    info.value = withTiming(1, INFO_TIMING)
+  }, [info, infoOn])
+
+  const hideInfo = useCallback(() => {
+    setInfoOpen(false)
+    infoOn.value = false
+    info.value = withTiming(0, INFO_TIMING, (done) => {
+      if (done) runOnJS(setInfoShown)(false)
+    })
+  }, [info, infoOn])
 
   // The filmstrip moves the viewer through the photos it passes.
   const scrub = useCallback((i: number) => {
@@ -223,8 +256,11 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
     if (!page || !current) return
     f.rest.value = fitted(current, page)
     f.pageHeight.value = page.height
+    // With the info up, the photo slides up until its top meets the top of the screen.
+    photoTop.value = (page.height - fitted(current, page).height) / 2
+    panelHeight.value = Math.round(page.height * INFO_SHARE)
     if (started.current && !closing.current) hideTile(current.id)
-  }, [page, current, f])
+  }, [page, current, f, photoTop, panelHeight])
 
   useEffect(() => () => hideTile(null), [])
 
@@ -274,6 +310,13 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const close = useCallback(async () => {
     if (closing.current || !page || !current) return
     closing.current = true
+    if (info.value > 0) {
+      setInfoOpen(false)
+      infoOn.value = false
+      info.value = withTiming(0, { duration: 180, easing: Easing.out(Easing.cubic) })
+      await new Promise((resolve) => setTimeout(resolve, 180))
+      setInfoShown(false)
+    }
     setLeaving(true)
     setSettled(false)
     runOnUI(lift)(f)
@@ -284,7 +327,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
       requestAnimationFrame(() => router.back())
     }
     runOnUI(flyHome)(f, inPage(tile, page), done)
-  }, [page, current, f])
+  }, [page, current, f, info, infoOn])
 
   // The tile is measured as the drag starts, so a release flies home without waiting on it.
   const beginDrag = useCallback(() => {
@@ -298,6 +341,8 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   }, [])
 
   // Kept between renders: the handler takes a new config as a new gesture, dropping a drag under way.
+  // A drag down takes the photo away; up, it slides the photo up and the info panel up under it,
+  // as Photos does, and with the panel up a drag either way moves it.
   const panConfig = useMemo(
     () => ({
       enabled: settled && !zoomed,
@@ -305,37 +350,63 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
       failOffsetX: [-15, 15] as [number, number],
       onActivate: () => {
         'worklet'
-        lift(f)
-        runOnJS(beginDrag)()
+        dragMode.value = 0
       },
       onUpdate: (e: { translationX: number; translationY: number }) => {
         'worklet'
-        drag(f, e.translationX, e.translationY)
+        if (dragMode.value === 0) {
+          if (infoOn.value || e.translationY < 0) {
+            dragMode.value = 2
+            runOnJS(setInfoShown)(true)
+          } else {
+            dragMode.value = 1
+            lift(f)
+            runOnJS(beginDrag)()
+          }
+        }
+        if (dragMode.value === 1) {
+          drag(f, e.translationX, e.translationY)
+        } else {
+          const travel = Math.max(1, panelHeight.value)
+          const from = infoOn.value ? 1 : 0
+          info.value = Math.min(1, Math.max(0, from - e.translationY / travel))
+        }
       },
       onDeactivate: (e: { canceled: boolean; translationY: number; velocityY: number }) => {
         'worklet'
+        if (dragMode.value === 2) {
+          const up = e.velocityY < -CLOSE_VELOCITY || (e.velocityY < CLOSE_VELOCITY && info.value > 0.5)
+          const target = !e.canceled && up ? 1 : e.canceled && infoOn.value ? 1 : 0
+          infoOn.value = target === 1
+          runOnJS(setInfoOpen)(target === 1)
+          info.value = withTiming(target, INFO_TIMING, (done) => {
+            if (done && target === 0) runOnJS(setInfoShown)(false)
+          })
+          dragMode.value = 0
+          return
+        }
+        dragMode.value = 0
         const away =
           !e.canceled &&
           e.translationY > 0 &&
           (e.translationY > CLOSE_DISTANCE * f.pageHeight.value || e.velocityY > CLOSE_VELOCITY)
-        const info =
-          !e.canceled &&
-          e.translationY < 0 &&
-          (-e.translationY > CLOSE_DISTANCE * f.pageHeight.value || -e.velocityY > CLOSE_VELOCITY)
         if (away) {
           runOnJS(close)()
         } else {
           flyBack(f)
           runOnJS(endDrag)()
-          if (info) runOnJS(openInfo)()
         }
       },
     }),
-    [settled, zoomed, f, beginDrag, close, endDrag, openInfo],
+    [settled, zoomed, f, beginDrag, close, endDrag, dragMode, infoOn, info, panelHeight],
   )
   const pan = usePanGesture(panConfig)
 
-  const pagesStyle = useAnimatedStyle(() => ({ opacity: f.pages.value }))
+  const pagesStyle = useAnimatedStyle(() => ({
+    opacity: f.pages.value,
+    transform: [{ translateY: -photoTop.value * info.value }],
+  }))
+  const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -panelHeight.value * info.value }] }))
 
   if (!current) return null
 
@@ -366,7 +437,8 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
       <Stack.Screen
         options={{
           headerShown: bars,
-          headerTitle: () => <TitleCapsule asset={current} />,
+          // With the info up the title goes, as in Photos: the panel says when and where.
+          headerTitle: () => (infoShown ? <View /> : <TitleCapsule asset={current} />),
           // Photos takes the status bar away with the controls (on the folded Duo, the control bar's
           // clock and signal); a drag away leaves it as it is.
           statusBarHidden: !controls,
@@ -423,7 +495,11 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
             accessibilityLabel={current.favorite ? 'Unfavorite' : 'Favorite'}
             onPress={() => setFavorite(current.id, !current.favorite)}
           />
-          <Stack.Toolbar.Button icon="info.circle" accessibilityLabel="Info" onPress={openInfo} />
+          <Stack.Toolbar.Button
+            icon={infoOpen ? 'info.circle.fill' : 'info.circle'}
+            accessibilityLabel="Info"
+            onPress={infoOpen ? hideInfo : showInfo}
+          />
           <Stack.Toolbar.Button icon="slider.horizontal.3" accessibilityLabel="Edit" disabled />
           <Stack.Toolbar.Spacer />
           <Stack.Toolbar.Button icon="trash" accessibilityLabel="Delete" onPress={remove} />
@@ -447,7 +523,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                 initialScrollIndex={start}
                 getItemLayout={(_, i) => ({ length: page.width + PAGE_GAP, offset: (page.width + PAGE_GAP) * i, index: i })}
                 keyExtractor={(a) => a.id}
-                extraData={`${index}:${page.width}:${page.height}:${playToken}`}
+                extraData={`${index}:${page.width}:${page.height}:${playToken}:${infoOpen}`}
                 windowSize={3}
                 initialNumToRender={1}
                 maxToRenderPerBatch={2}
@@ -468,7 +544,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                           width={page.width}
                           height={page.height}
                           onReady={onReady}
-                          onTap={() => setControls((c) => !c)}
+                          onTap={infoOpen ? hideInfo : () => setControls((c) => !c)}
                           onZoom={i === index ? setZoomed : ignore}
                           active={i === index && settled}
                           playToken={i === index ? playToken : 0}
@@ -482,14 +558,21 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
           </GestureDetector>
         )}
       </GestureHandlerRootView>
-      {bars && settled && (
+      {infoShown && page && (
+        <Animated.View style={[styles.panel, { top: page.height, height: Math.round(page.height * INFO_SHARE) }, panelStyle]}>
+          <SafeAreaView edges={['left', 'right', 'bottom']} style={styles.fill}>
+            <InfoPanel id={current.id} />
+          </SafeAreaView>
+        </Animated.View>
+      )}
+      {bars && settled && !infoShown && (
         <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} style={styles.top} pointerEvents="box-none">
           <SafeAreaView edges={['top', 'left', 'right']} pointerEvents="box-none">
             <Pills asset={current} onLive={() => setPlayToken((t) => t + 1)} />
           </SafeAreaView>
         </Animated.View>
       )}
-      {bars && settled && assets.length > 1 && (
+      {bars && settled && !infoShown && assets.length > 1 && (
         <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(120)} style={styles.bottom} pointerEvents="box-none">
           <SafeAreaView edges={['left', 'right', 'bottom']} pointerEvents="box-none">
             <View style={styles.strip}>
@@ -508,6 +591,8 @@ function ignore() {}
 const styles = StyleSheet.create({
   root: { flex: 1 },
   marker: { position: 'absolute', width: 0, height: 0 },
+  fill: { flex: 1 },
+  panel: { position: 'absolute', left: 0, right: 0, backgroundColor: PlatformColor('systemBackground') },
   live: { position: 'absolute' },
   top: { position: 'absolute', top: 0, left: 0, right: 0 },
   bottom: { position: 'absolute', bottom: 0, left: 0, right: 0 },

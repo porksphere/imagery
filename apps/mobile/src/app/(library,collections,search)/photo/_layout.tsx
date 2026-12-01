@@ -13,17 +13,6 @@ export default function ViewerStack() {
         headerShadowVisible: false,
         contentStyle: { backgroundColor: 'transparent' },
       }}
-    >
-      {/* Photos' info: a sheet up over the photo, from the info button or a swipe up. */}
-      <Stack.Screen
-        name="info"
-        options={{
-          presentation: 'formSheet',
-          sheetAllowedDetents: [0.55, 1],
-          sheetGrabberVisible: true,
-          headerShown: false,
-        }}
-      />
-    </Stack>
+    />
   )
 }

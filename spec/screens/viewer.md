@@ -26,16 +26,25 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   the grid underneath; let go past 8% of the screen, or flicked, it flies into its tile, and
   otherwise springs back. The bars go as the drag starts.
 - **Filmstrip** along the bottom, over the photo and above the toolbar, with the controls: narrow
-  crops 20 by 30pt, 3pt apart, the current photo at its own shape (up to twice as wide as tall)
-  with 7pt either side. It follows the photo shown; dragging it moves the viewer through the photos
-  it passes, and a tap goes to one.
+  crops 20 by 30pt, 3pt apart, rounded 3.5pt, and the photo in focus opened out to its own shape
+  (square at least, up to twice as wide as tall) with 12pt either side, in the middle of the strip.
+  Dragged, it closes up to a row of equal crops and the viewer follows the photo passing the middle,
+  with a selection tick for each; let go, the photo in the middle opens out and pushes the others
+  aside over a quarter of a second, staying exactly in the middle. A tap goes to a photo, and a photo
+  reached by swiping hands the opening over to it as the strip moves along. Not yet: Photos' fade at
+  the strip's ends.
 - **Live Photos:** play while held, as Photos', and a moment of one plays as the viewer comes to it.
-- **Info:** the info button, or a swipe up, brings up a sheet: the day, date and time; the camera
-  ("Apple iPhone 15 Pro") with the file's format, its file name, the lens ("Main Camera — 24 mm
-  ƒ1.78"), megapixels, pixel size and file size, and a row of ISO, focal length, exposure
-  compensation, aperture and shutter speed; then a map of where it was taken, with the town under
-  it, which opens Maps. All of it is read from the photo on the iPhone; a photo only on the server
-  has its date and size, and says it is on the server.
+- **Info:** a swipe up slides the photo up until its top meets the top of the screen, and the info
+  comes up from the bottom under it, filling the lower half, following the finger; let go past
+  halfway, or flicked, it opens, and otherwise goes back. The info button does the same and, filled
+  while the info is up, takes it away again, as do a tap on the photo and a swipe down. The title,
+  pills and filmstrip go while it is up. On a card: the day, date and time over the file's name;
+  the camera ("Apple iPhone 13") with the file's format and a mark for a portrait; the lens ("Wide
+  Camera — 26 mm ƒ1.6") over megapixels, pixel size and file size; and a row of ISO, focal length,
+  exposure compensation, aperture and shutter speed. Then a map of where it was taken, with the
+  town under it, which opens Maps. All of it is read from the photo on the iPhone; a photo only on
+  the server has its date and size, and says it is on the server. Photos' Ask Siri, Image Search
+  and caption have no counterpart yet.
 - **Video:** plays inline with the system's controls.
 
 ## Differs by platform
