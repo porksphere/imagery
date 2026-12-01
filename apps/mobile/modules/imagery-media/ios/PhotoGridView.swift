@@ -464,9 +464,15 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     reportVisible()
   }
 
+  /// The densest grid, where months are marked and a short library rests at the top; none for a
+  /// grid of one density.
+  private var densestLevel: Int {
+    levels.count > 1 ? levels.count - 1 : -1
+  }
+
   /// Months are marked over the densest grid alone, where the photos are too small to tell apart.
   private func updateMarks() {
-    layout.showsMarks = levels.count > 1 && levelIndex == levels.count - 1
+    layout.showsMarks = levelIndex == densestLevel
   }
 
   /// Tells TypeScript the dates in view when they change by a day, or the newest photo comes into or
@@ -666,7 +672,9 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       return
     }
     let system = systemInsets
-    let lift = ZoomMath.lift(geometry, height: collectionView.bounds.height, insetTop: system.top, insetBottom: system.bottom)
+    // Photos keeps a short library against the newest at the bottom, but rests its densest grid at
+    // the top, under the title.
+    let lift = levelIndex == densestLevel ? 0 : ZoomMath.lift(geometry, height: collectionView.bounds.height, insetTop: system.top, insetBottom: system.bottom)
     if abs(collectionView.contentInset.top - lift) > 0.5 {
       collectionView.contentInset.top = lift
     }
@@ -805,7 +813,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     at indexPath: IndexPath
   ) -> UICollectionReusableView {
     let view = collectionView.dequeueReusableSupplementaryView(ofKind: kind, withReuseIdentifier: MonthLabelView.reuse, for: indexPath)
-    (view as? MonthLabelView)?.text = indexPath.item < layout.marks.count ? layout.marks[indexPath.item].text : nil
+    (view as? MonthLabelView)?.text = indexPath.item < layout.shownMarks.count ? layout.shownMarks[indexPath.item].text : nil
     return view
   }
 
@@ -1090,7 +1098,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       offset: offset,
       height: collectionView.bounds.height,
       insetTop: inset.top,
-      insetBottom: inset.bottom
+      insetBottom: inset.bottom,
+      topAligned: densestLevel
     )
     let pitches = geometries.map(\.pitch)
     zoom = Zoom(

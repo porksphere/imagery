@@ -37,7 +37,8 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   at rest on a phone. It opens at the newest, the last row resting on the bottom inset with nothing
   under it (no count of photos and videos: the subtitle already counts the items); a library too
   short to fill the screen at a density sits at the bottom, against the newest, with the space
-  above it, as in Photos, and holds there
+  above it, as in Photos (but on the densest grid, which rests at the top, under the title, with
+  the space below), and holds there
   as photos arrive until the reader scrolls away. A tile out of sight when the viewer closes on its
   photo is scrolled into the middle first. Where the tabs are a column beside the grid (the folded
   Duo's control bar), the photos stop at the column and the scroll indicator stands past it, at the
@@ -64,8 +65,9 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   their thumbnails fetched, small, once the grid holds still, so none shows blank. One pinch carries on through the densities; past the first and last the
   grid gives up to a quarter and springs back. Let go, it settles on the nearest density, or the
   next one in the pinch's direction when flicked. The density holds across grids for the session.
-  On the densest grid each month is labelled over its first photo ("Jul 2023"), white over the
-  photos. Not yet: Years, Months and All at the bottom.
+  On the densest grid each month is labelled at the grid's left edge on the row it begins on, the
+  month white and the year grey ("Jul 2026"), 17pt semibold on a dark capsule; down the grid, a
+  month whose label would run into the last one shown is left unlabelled, as Photos does. Not yet: Years, Months and All at the bottom.
 - **Cell badges:** a white filled heart at the bottom-left of a favorite; a video's duration at the
   bottom-right. Neither on tiles under 60pt, the nine and seventeen across.
 - **Tap:** the photo alone flies out of its tile onto the screen, the tile's square crop opening

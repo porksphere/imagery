@@ -32,10 +32,11 @@ struct GridGeometry {
   }
 }
 
-/// Where a month begins in the grid, and its label ("Jul 2023").
+/// Where a month begins in the grid, and its label ("Jul 2023") with the width it is drawn at.
 struct GridMark: Equatable {
   let index: Int
   let text: String
+  var width: CGFloat = 0
 }
 
 /// Months and days of the photos' dates, in the phone's time zone, fast enough to run over a whole
@@ -54,7 +55,8 @@ enum GridMonths {
       let month = monthKey(ms)
       if month != previous {
         previous = month
-        marks.append(GridMark(index: index, text: formatter.string(from: Date(timeIntervalSince1970: ms / 1000))))
+        let text = formatter.string(from: Date(timeIntervalSince1970: ms / 1000))
+        marks.append(GridMark(index: index, text: text, width: MonthLabelView.width(of: text)))
       }
     }
     return marks
@@ -81,25 +83,40 @@ enum GridMonths {
   }
 }
 
-/// A month's label over its first photo on the densest grid, as Photos marks a zoomed-out library.
+/// A month's label on the densest grid, as Photos marks a zoomed-out library: at the left edge of
+/// the row the month begins on, the month in white and the year in grey, on a dark capsule.
 final class MonthLabelView: UICollectionReusableView {
   static let reuse = "month"
+  static let height: CGFloat = 28
+  private static let padding: CGFloat = 12
+  private static let font = UIFont.systemFont(ofSize: 17, weight: .semibold)
   private let label = UILabel()
 
+  static func width(of text: String) -> CGFloat {
+    ceil((text as NSString).size(withAttributes: [.font: font]).width) + padding * 2
+  }
+
   var text: String? {
-    get { label.text }
-    set { label.text = newValue }
+    didSet {
+      guard let text else {
+        label.attributedText = nil
+        return
+      }
+      let styled = NSMutableAttributedString(string: text, attributes: [.font: Self.font, .foregroundColor: UIColor.white])
+      // The year, wherever the locale puts it, in grey.
+      if let year = text.range(of: "\\d{4}", options: .regularExpression) {
+        styled.addAttribute(.foregroundColor, value: UIColor.white.withAlphaComponent(0.55), range: NSRange(year, in: text))
+      }
+      label.attributedText = styled
+    }
   }
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     isUserInteractionEnabled = false
-    label.font = .systemFont(ofSize: 12, weight: .semibold)
-    label.textColor = .white
-    label.layer.shadowColor = UIColor.black.cgColor
-    label.layer.shadowOpacity = 0.7
-    label.layer.shadowRadius = 2
-    label.layer.shadowOffset = CGSize(width: 0, height: 0.5)
+    backgroundColor = UIColor.black.withAlphaComponent(0.6)
+    layer.cornerCurve = .continuous
+    label.textAlignment = .center
     addSubview(label)
   }
 
@@ -109,6 +126,7 @@ final class MonthLabelView: UICollectionReusableView {
 
   override func layoutSubviews() {
     super.layoutSubviews()
+    layer.cornerRadius = bounds.height / 2
     label.frame = bounds
   }
 }
@@ -116,7 +134,9 @@ final class MonthLabelView: UICollectionReusableView {
 /// The grid's layout: square tiles at one density, oldest first, row after row.
 final class GridLayout: UICollectionViewLayout {
   static let monthKind = "month"
-  private static let markSize = CGSize(width: 72, height: 16)
+  /// From the left edge, and the least room kept between one label and the next.
+  private static let markInset: CGFloat = 12
+  private static let markSpacing: CGFloat = 6
 
   /// Where each month begins, drawn only while `showsMarks`.
   var marks: [GridMark] = [] {
@@ -126,6 +146,9 @@ final class GridLayout: UICollectionViewLayout {
       }
     }
   }
+  /// The marks drawn at this density: down the grid, each that clears the one above it, as Photos
+  /// skips the months too close to the last it labelled.
+  private(set) var shownMarks: [GridMark] = []
   var showsMarks = false {
     didSet {
       if showsMarks != oldValue {
@@ -152,6 +175,24 @@ final class GridLayout: UICollectionViewLayout {
     }
     count = collectionView.numberOfSections > 0 ? collectionView.numberOfItems(inSection: 0) : 0
     geometry = GridGeometry(width: width(of: collectionView), level: level, count: count)
+    shownMarks = []
+    if showsMarks, geometry.pitch > 0 {
+      var below = -CGFloat.greatestFiniteMagnitude
+      for mark in marks where mark.index < count {
+        let top = markFrame(mark).minY
+        if top >= below {
+          shownMarks.append(mark)
+          below = top + MonthLabelView.height + Self.markSpacing
+        }
+      }
+    }
+  }
+
+  /// On the row the month begins on, centred on it, at the grid's left edge.
+  private func markFrame(_ mark: GridMark) -> CGRect {
+    let row = CGFloat(mark.index / geometry.columns) * geometry.pitch
+    let height = MonthLabelView.height
+    return CGRect(x: Self.markInset, y: row + (geometry.tile - height) / 2, width: mark.width, height: height)
   }
 
   /// Across the list less its insets at the sides, where a column stands beside it.
@@ -181,19 +222,22 @@ final class GridLayout: UICollectionViewLayout {
       attributes.frame = geometry.frame(at: index)
       result.append(attributes)
     }
-    if showsMarks, !marks.isEmpty {
+    if showsMarks, !shownMarks.isEmpty {
+      // A label stands up to a row above and below its own, so the rows either side are looked at.
+      let from = max(0, first - geometry.columns)
+      let to = last + geometry.columns
       var lower = 0
-      var upper = marks.count
+      var upper = shownMarks.count
       while lower < upper {
         let middle = (lower + upper) / 2
-        if marks[middle].index < first {
+        if shownMarks[middle].index < from {
           lower = middle + 1
         } else {
           upper = middle
         }
       }
       var i = lower
-      while i < marks.count, marks[i].index <= last {
+      while i < shownMarks.count, shownMarks[i].index <= to {
         if let attributes = layoutAttributesForSupplementaryView(ofKind: Self.monthKind, at: IndexPath(item: i, section: 0)) {
           result.append(attributes)
         }
@@ -204,15 +248,11 @@ final class GridLayout: UICollectionViewLayout {
   }
 
   override func layoutAttributesForSupplementaryView(ofKind elementKind: String, at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
-    guard elementKind == Self.monthKind, showsMarks, indexPath.item < marks.count else {
+    guard elementKind == Self.monthKind, showsMarks, indexPath.item < shownMarks.count else {
       return nil
     }
-    let tile = geometry.frame(at: marks[indexPath.item].index)
-    let width = collectionViewContentSize.width
-    let size = Self.markSize
     let attributes = UICollectionViewLayoutAttributes(forSupplementaryViewOfKind: elementKind, with: indexPath)
-    // Over the month's first photo, kept inside the grid where that photo ends a row.
-    attributes.frame = CGRect(x: max(0, min(tile.minX + 3, width - size.width - 3)), y: tile.minY + 2, width: size.width, height: size.height)
+    attributes.frame = markFrame(shownMarks[indexPath.item])
     attributes.zIndex = 1
     return attributes
   }
@@ -305,7 +345,8 @@ enum ZoomMath {
     offset: CGFloat,
     height: CGFloat,
     insetTop: CGFloat,
-    insetBottom: CGFloat
+    insetBottom: CGFloat,
+    topAligned: Int = -1
   ) -> Plan {
     let g = geometries[base]
     let contentY = focal.y + offset
@@ -320,8 +361,10 @@ enum ZoomMath {
     var anchors: [CGPoint] = []
     for (j, level) in geometries.enumerated() {
       let ay = CGFloat(index / level.columns) * level.pitch + v * level.pitch
-      // Content shorter than the screen sits at the bottom, against the newest, as in Photos.
-      let bottom = level.height + insetBottom - height
+      // Content shorter than the screen sits at the bottom, against the newest, as in Photos, but
+      // for the density that rests at the top.
+      let end = level.height + insetBottom - height
+      let bottom = j == topAligned ? max(-insetTop, end) : end
       let top = min(-insetTop, bottom)
       let at = j == base ? offset : min(bottom, max(top, ay - focal.y))
       offsets.append(at)
