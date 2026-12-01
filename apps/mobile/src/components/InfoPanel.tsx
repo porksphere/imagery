@@ -1,9 +1,11 @@
 import { Image } from 'expo-image'
 import * as Linking from 'expo-linking'
-import { SymbolView } from 'expo-symbols'
+import { type SFSymbol, SymbolView } from 'expo-symbols'
 import { useEffect, useState } from 'react'
 import { PixelRatio, PlatformColor, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
-import { useAssetDetails, usePlace } from '@/lib/asset-details'
+import { useAccount } from '@/core/account'
+import { type Storage, useAssetDetails, usePlace, useStorage } from '@/lib/asset-details'
+import { backUp, downloadToIPhone, removeFromIPhone } from '@/lib/back-up'
 import { findAsset, isRemote } from '@/lib/library'
 import { type AssetDetails, ImageryMedia } from '../../modules/imagery-media'
 
@@ -55,6 +57,45 @@ function aperture(value: number): string {
   return `ƒ${value.toFixed(2).replace(/0$/, '')}`
 }
 
+/** Where the photo is kept and where its backup stands, with what can be done about it. */
+function storageLine(storage: Storage): { symbol: SFSymbol; text: string; action?: { label: string; run: 'backup' | 'remove' | 'download' } } {
+  if (!storage.local) return { symbol: 'icloud', text: 'On your server only', action: { label: 'Download to iPhone', run: 'download' } }
+  if (storage.backed) return { symbol: 'checkmark.icloud', text: 'Backed up', action: { label: 'Remove from iPhone', run: 'remove' } }
+  switch (storage.backup) {
+    case 'uploading':
+      return { symbol: 'icloud.and.arrow.up', text: 'Backing up…' }
+    case 'queued':
+      return { symbol: 'icloud.and.arrow.up', text: 'Waiting to back up' }
+    case 'failed':
+      return { symbol: 'exclamationmark.icloud', text: 'Couldn’t back up', action: { label: 'Try Again', run: 'backup' } }
+    default:
+      return { symbol: 'icloud.slash', text: 'Not backed up', action: { label: 'Back Up', run: 'backup' } }
+  }
+}
+
+function StorageRow({ id }: { id: string }) {
+  const storage = useStorage(id)
+  const line = storageLine(storage)
+  const run = () => {
+    if (line.action?.run === 'backup') backUp([id])
+    else if (line.action?.run === 'remove') void removeFromIPhone([id])
+    else if (line.action?.run === 'download') void downloadToIPhone([id])
+  }
+  return (
+    <View style={[styles.section, styles.divided, styles.header]}>
+      <View style={styles.storage}>
+        <SymbolView name={line.symbol} tintColor={PlatformColor('secondaryLabel')} size={17} />
+        <Text style={styles.detail}>{line.text}</Text>
+      </View>
+      {line.action && (
+        <Pressable onPress={run} accessibilityRole="button">
+          <Text style={styles.action}>{line.action.label}</Text>
+        </Pressable>
+      )}
+    </View>
+  )
+}
+
 function exposureTime(seconds: number): string {
   return seconds >= 1 ? `${seconds.toFixed(seconds < 10 ? 1 : 0)} s` : `1/${Math.round(1 / seconds)} s`
 }
@@ -99,6 +140,7 @@ function MapCard({ latitude, longitude, place }: { latitude: number; longitude: 
  * the photo on the iPhone; one only on the server shows what its feed carries.
  */
 export function InfoPanel({ id }: { id: string }) {
+  const account = useAccount()
   const asset = findAsset(id)
   const local = !isRemote(id)
   const d = useAssetDetails(id, true)
@@ -131,8 +173,8 @@ export function InfoPanel({ id }: { id: string }) {
         <View style={styles.section}>
           <Text style={styles.title}>{dateLine(d?.created ?? asset?.created)}</Text>
           {name ? <Text style={styles.secondary}>{name}</Text> : null}
-          {!local && <Text style={styles.secondary}>On your server</Text>}
         </View>
+        {account && <StorageRow id={id} />}
         {(camera || d?.format) && (
           <View style={[styles.section, styles.divided, styles.header]}>
             <Text style={styles.title}>{camera ?? kind}</Text>
@@ -183,6 +225,8 @@ const styles = StyleSheet.create({
   secondary: { color: PlatformColor('secondaryLabel'), fontSize: 17 },
   detail: { color: PlatformColor('secondaryLabel'), fontSize: 17 },
   marks: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  storage: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  action: { color: PlatformColor('link'), fontSize: 17 },
   badge: { borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4, backgroundColor: PlatformColor('tertiarySystemFill') },
   badgeText: { color: PlatformColor('label'), fontSize: 13, fontWeight: '500' },
   round: {

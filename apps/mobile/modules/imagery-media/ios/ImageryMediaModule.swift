@@ -57,6 +57,10 @@ public class ImageryMediaModule: Module {
       BackupEngine.shared.forget()
     }
 
+    Function("backupState") { (localID: String) -> String? in
+      BackupEngine.shared.store.badge(for: localID)
+    }
+
     AsyncFunction("assetDetails") { (localID: String, exif: Bool) async -> [String: Any]? in
       await AssetDetails.read(localID, exif: exif)
     }

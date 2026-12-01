@@ -64,6 +64,9 @@ interface ImageryMediaModule {
   retryFailedBackups(): void
   /** Signed out, or another server: the queue and its files are dropped. */
   forgetBackup(): void
+  /** Where a photo is on its way to the server: waiting, going up, or failed for good; null when
+   *  it isn't in the queue. */
+  backupState(localId: string): 'queued' | 'uploading' | 'failed' | null
   /** What the info panel says about a photo on this iPhone; with `exif`, what the camera recorded
    *  too, read from the original (left out for one only in iCloud). Null for an unknown asset. */
   assetDetails(localId: string, exif: boolean): Promise<AssetDetails | null>

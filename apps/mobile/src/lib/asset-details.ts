@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useReducer, useState } from 'react'
 import { type AssetDetails, ImageryMedia } from '../../modules/imagery-media'
-import { isRemote } from './library'
+import { isBackedUp } from '@/core/backup'
+import { isRemote, useTimelineGeneration } from './library'
 
 // Read once per asset for the session: the title asks for the place, the info panel for the rest.
 const details = new Map<string, Promise<AssetDetails | null>>()
@@ -58,4 +59,32 @@ export function usePlace(asset: AssetDetails | null): string | null {
     }
   }, [key, latitude, longitude])
   return value && value.key === key ? value.place : null
+}
+
+export interface Storage {
+  /** On this iPhone. */
+  local: boolean
+  /** Safely on the server: a server photo with the original's checksum, not in its trash. */
+  backed: boolean
+  /** On its way to the server. */
+  backup: 'queued' | 'uploading' | 'failed' | null
+}
+
+/** Where a photo is kept, kept current as backups move and the server's library changes. */
+export function useStorage(id: string): Storage {
+  const generation = useTimelineGeneration()
+  const [tick, bump] = useReducer((n: number) => n + 1, 0)
+  useEffect(() => {
+    const subscription = ImageryMedia?.addListener?.('onBackupChange', () => bump())
+    return () => subscription?.remove()
+  }, [])
+  const local = !isRemote(id)
+  // Read on each render: the generation and the runner's notices are what make one.
+  void generation
+  void tick
+  return {
+    local,
+    backed: !local || isBackedUp(id),
+    backup: local ? (ImageryMedia?.backupState?.(id.replace(/^ph:\/\//, '')) ?? null) : null,
+  }
 }
