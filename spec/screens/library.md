@@ -41,7 +41,9 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   photo is scrolled into the middle first. Where the tabs are a column beside the grid (the folded
   Duo's control bar), the photos stop at the column and the scroll indicator stands past it, at the
   screen's edge. Nothing scrolls the grid but the reader: a tap on the status bar takes it to the
-  top, as in Photos, and nothing else does.
+  top, as in Photos, and nothing else does; not even that through a pinch and for a moment and a
+  half after it, since on the folded Duo the status bar is in the control bar beside the grid, where
+  a pinch's finger can come down.
 - **Pinch:** moves between densities, 3, 5, 9 and 17 across on a phone (counted off Photos), and
   out past three to one photo a row: gaps of five, five, five, three and no device pixels, corners
   of seven, seven, seven, four and none. A grid opens at three across. Server photos a row wide

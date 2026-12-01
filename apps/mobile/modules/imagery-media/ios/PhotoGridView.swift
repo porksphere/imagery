@@ -6,6 +6,11 @@ private final class GridCollectionView: UICollectionView {
   var insetsChanged: (() -> Void)?
   /// Until when a scroll to the top is the reader's own, from a tap on the status bar.
   var scrollToTopAllowedUntil: CFTimeInterval = 0
+  /// Until when nothing may take the grid to its top, not even the status bar: through a pinch and
+  /// a moment after it settles. On the folded Duo the status bar is in the control bar beside the
+  /// grid, where a pinch's finger can come down and lift as a tap on it.
+  var quietUntil: CFTimeInterval = 0
+  private var lastNote: CFTimeInterval = 0
   /// What the report's times count from: the last pinch's start.
   var clock: CFTimeInterval = 0
   /// Moves the grid didn't make itself, with what asked for them, for the diagnostics report.
@@ -17,11 +22,26 @@ private final class GridCollectionView: UICollectionView {
     insetsChanged?()
   }
 
-  /// The grid's own moves go through here, so that any other is noted.
+  /// The grid's own moves go through here, so that any other is noted; a long one of its own is
+  /// noted too, with what asked for it.
   func place(_ y: CGFloat) {
+    if abs(y - super.contentOffset.y) > bounds.height {
+      note(to: y, animated: false, blocked: false, own: true)
+    }
     moving = true
     contentOffset = CGPoint(x: -adjustedContentInset.left, y: y)
     moving = false
+  }
+
+  /// UIKit asking whether a tap on the status bar may take the grid to its top.
+  func mayScrollToTop() -> Bool {
+    let now = CACurrentMediaTime()
+    let allowed = now > quietUntil
+    note(to: -adjustedContentInset.top, animated: true, blocked: !allowed, own: false, statusBar: true)
+    if allowed {
+      scrollToTopAllowedUntil = now + 1
+    }
+    return allowed
   }
 
   func forgetMoves() {
@@ -31,7 +51,10 @@ private final class GridCollectionView: UICollectionView {
   override var contentOffset: CGPoint {
     get { super.contentOffset }
     set {
-      if !moving, !isTracking, !isDragging, !isDecelerating, abs(newValue.y - super.contentOffset.y) > 100 {
+      // A move nobody's finger made: its first frame is noted (an animation's frames follow it).
+      if !moving, !isTracking, !isDragging, !isDecelerating, abs(newValue.y - super.contentOffset.y) > 20,
+        CACurrentMediaTime() - lastNote > 0.4
+      {
         note(to: newValue.y, animated: false, blocked: false)
       }
       super.contentOffset = newValue
@@ -43,9 +66,10 @@ private final class GridCollectionView: UICollectionView {
   // animated scroll to the top from anywhere else is refused, and noted with what asked.
   override func setContentOffset(_ offset: CGPoint, animated: Bool) {
     if animated, !moving {
+      let now = CACurrentMediaTime()
       let toTop = offset.y <= -adjustedContentInset.top + 1
       let far = super.contentOffset.y - offset.y > bounds.height
-      let blocked = toTop && far && CACurrentMediaTime() > scrollToTopAllowedUntil
+      let blocked = toTop && ((far && now > scrollToTopAllowedUntil) || now < quietUntil)
       note(to: offset.y, animated: true, blocked: blocked)
       if blocked {
         return
@@ -54,7 +78,8 @@ private final class GridCollectionView: UICollectionView {
     super.setContentOffset(offset, animated: animated)
   }
 
-  private func note(to y: CGFloat, animated: Bool, blocked: Bool) {
+  private func note(to y: CGFloat, animated: Bool, blocked: Bool, own: Bool = false, statusBar: Bool = false) {
+    lastNote = CACurrentMediaTime()
     guard foreignMoves.count < 12 else {
       return
     }
@@ -67,6 +92,9 @@ private final class GridCollectionView: UICollectionView {
       "to": Double(y),
       "animated": animated,
       "blocked": blocked,
+      "own": own,
+      "statusBar": statusBar,
+      "quiet": CACurrentMediaTime() < quietUntil,
       "stack": stack,
     ])
   }
@@ -280,6 +308,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   private static let flick: CGFloat = 0.6
   private static let settleStiffness: CGFloat = 24
   private static let settleLongest: CGFloat = 0.6
+  private static let quietAfterPinch: CFTimeInterval = 1.5
 
   private let layout = GridLayout()
   private let thumbnails = GridThumbnails()
@@ -681,8 +710,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   }
 
   func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
-    collectionView.scrollToTopAllowedUntil = CACurrentMediaTime() + 1
-    return true
+    zoom == nil && collectionView.mayScrollToTop()
   }
 
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
@@ -1067,6 +1095,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     traceStart = CACurrentMediaTime()
     collectionView.clock = traceStart
     collectionView.forgetMoves()
+    collectionView.quietUntil = .infinity
     lastPinch = [
       "bounds": [Double(bounds.width), Double(bounds.height)],
       "contentSize": [Double(collectionView.contentSize.width), Double(collectionView.contentSize.height)],
@@ -1332,6 +1361,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     ghosts = [:]
     backdrop.isHidden = true
     collectionView.isScrollEnabled = true
+    collectionView.quietUntil = CACurrentMediaTime() + Self.quietAfterPinch
     pinnedToEnd = abs(collectionView.contentOffset.y - bottomBound) < 1
     let firstCell = collectionView.indexPathsForVisibleItems.min()
     let firstFrame = firstCell.flatMap { collectionView.cellForItem(at: $0) }.map { $0.convert($0.bounds, to: self) }

@@ -136,19 +136,28 @@ final class NavBarTitleView: ExpoView {
     if controller.contentScrollView(for: .top) !== scroll {
       controller.setContentScrollView(scroll, for: .top)
     }
+    // Set only where it differs: the subtitle comes through here as the grid scrolls.
     let effect = scroll.topEdgeEffect
+    let hidden = topEdge == "hidden"
+    if effect.isHidden != hidden {
+      effect.isHidden = hidden
+    }
+    guard !hidden else {
+      return
+    }
     switch topEdge {
-    case "hidden":
-      effect.isHidden = true
     case "hard":
-      effect.isHidden = false
-      effect.style = .hard
+      if effect.style != .hard {
+        effect.style = .hard
+      }
     case "soft":
-      effect.isHidden = false
-      effect.style = .soft
+      if effect.style != .soft {
+        effect.style = .soft
+      }
     default:
-      effect.isHidden = false
-      effect.style = .automatic
+      if effect.style != .automatic {
+        effect.style = .automatic
+      }
     }
   }
 }
