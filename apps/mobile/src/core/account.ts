@@ -24,6 +24,12 @@ function notify() {
   for (const listener of listeners) listener()
 }
 
+/** Calls `listener` whenever the account changes: signed in, signed out, another server. */
+export function onAccountChange(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
 export function loadAccount(): Promise<Account | null> {
   loaded ??= (async () => {
     const url = getValue('server.url')

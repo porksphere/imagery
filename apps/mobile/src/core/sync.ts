@@ -1,7 +1,48 @@
 import type { AssetV1, FeedEvent } from '@imagery/contracts'
+import { AppState } from 'react-native'
+import { loadAccount, onAccountChange, serverClient } from './account'
 import { database, dims, getValue, setValue } from './db'
 import type { ServerClient } from './server'
 import { remoteChanged } from '@/lib/library'
+
+/** How often the server's library is read again while the app is on screen. */
+const SYNC_INTERVAL_MS = 60_000
+
+let syncing: Promise<void> | null = null
+
+/**
+ * Reads the server's changes into the phone's copy, once at a time: whatever asks while a read is
+ * under way waits for that one. Backup is not involved: a phone signed in with backup off still
+ * shows what is on the server.
+ */
+export function syncServer(): Promise<void> {
+  if (syncing) return syncing
+  const server = serverClient()
+  if (!server) return Promise.resolve()
+  syncing = syncFeed(server)
+    .catch(() => {})
+    .finally(() => {
+      syncing = null
+    })
+  return syncing
+}
+
+let installed = false
+
+/** The server's library is read as the app starts and signs in, comes back to the front, and every
+ *  minute while it is on screen; the server has no way to tell the phone yet. */
+export function installServerSync(): void {
+  if (installed) return
+  installed = true
+  void loadAccount().then(() => syncServer())
+  onAccountChange(() => void syncServer())
+  AppState.addEventListener('change', (state) => {
+    if (state === 'active') void syncServer()
+  })
+  setInterval(() => {
+    if (AppState.currentState === 'active') void syncServer()
+  }, SYNC_INTERVAL_MS)
+}
 
 /**
  * Brings the phone's copy of the server's library up to date from the change feed. Each page is
