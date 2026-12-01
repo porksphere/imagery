@@ -4,11 +4,12 @@ import { PlatformColor, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, recoverAssets, setFavorite, shareAsset } from '@/lib/actions'
 import { useAccount } from '@/core/account'
+import { database } from '@/core/db'
 import { useAlbums } from '@/lib/albums'
 import { duration, itemCount } from '@/lib/format'
 import { gapFor, levelsFor, radiusFor, useGridLevel } from '@/lib/grid-levels'
 import { useAspectRatioGrid } from '@/lib/grid-options'
-import { FILTERS, type Filter, isRemote, listKey, type Scope, useAssets } from '@/lib/library'
+import { FILTERS, type Filter, isRemote, listKey, type Scope, timelineQuery, useAssets, useTimelineGeneration } from '@/lib/library'
 import { registerGrid } from '@/lib/diagnostics'
 import { noteOrigin, useHiddenTile } from '@/lib/viewer-transition'
 import { type GridMenuAction, type PhotoGridHandle, PhotoGridView } from '../../modules/imagery-media'
@@ -69,13 +70,20 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   const overPhotos = assets.length > 0
   const inTrash = scope.kind === 'trash'
 
+  // The timeline's scopes are read by the grid itself, from the database; an album's photos are
+  // the photo library's and are handed to it.
+  const query = useMemo(() => timelineQuery(scope, filter), [scope, filter, account])
+  const generation = useTimelineGeneration()
   const items = useMemo(
-    () => ({
-      ids: assets.map((a) => a.id),
-      favorites: assets.map((a) => a.favorite),
-      durations: assets.map((a) => (a.video ? duration(a.duration) : '')),
-    }),
-    [assets],
+    () =>
+      query
+        ? null
+        : {
+            ids: assets.map((a) => a.id),
+            favorites: assets.map((a) => a.favorite),
+            durations: assets.map((a) => (a.video ? duration(a.duration) : '')),
+          },
+    [assets, query],
   )
   const shape = useMemo(() => ({ gaps: densities.map(gapFor), radii: densities.map(radiusFor) }), [densities])
   const albumIds = useMemo(() => albums.map((a) => a.id), [albums])
@@ -196,9 +204,12 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
               <PhotoGridView
                 ref={grid}
                 style={StyleSheet.absoluteFill}
-                ids={items.ids}
-                favorites={items.favorites}
-                durations={items.durations}
+                ids={items?.ids}
+                favorites={items?.favorites}
+                durations={items?.durations}
+                databasePath={query ? database().databasePath : null}
+                query={query}
+                generation={generation}
                 columns={densities}
                 gaps={shape.gaps}
                 radii={shape.radii}

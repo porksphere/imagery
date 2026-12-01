@@ -394,11 +394,23 @@ transaction as the layers go. TypeScript still owns the list (ids and badges as 
 densities, the menu's actions and opening the viewer, which asks the grid where a tile is
 (`tileRect`) to fly the photo home.
 
-The timeline is merged in TypeScript (`src/lib/library.ts`): the phone's photos, and the server's
-copy from the feed less what the phone has, matched on the original's checksum and, before a
-photo is hashed, on its capture second and shape. A server photo's grid id is
-`imagery://<asset id>?v=<version>`; the grid fetches its thumbnail from the server with the
-session's token through a disk cache, and the viewer its preview, or a video's original.
+Nothing about the library is worked out again whole. The phone's photos are kept in the device
+database from PhotoKit's persistent change history (`LibraryChanges.swift`, `src/core/device.ts`):
+each look asks for what changed since a stored token, and reads the whole library only the first
+time or when PhotoKit has let the token go. The server's copy arrives through the feed, a page at a
+time from a cursor. The timeline is a versioned view over the two (`timeline_v1`, in `src/core/db.ts`):
+the phone's photos and the server's that aren't on the phone, matched on the original's checksum
+and, before a photo is hashed, on its capture second and shape, with indexes for both. The native
+grid reads it itself, read-only beside the app's connection (`TimelineReader.swift`), with a query
+TypeScript writes per scope and filter (`timelineQuery`), whenever a generation number says a table
+changed; the list never crosses to JavaScript and back, and the grid keeps the photo at the top
+where it was. Only an album, the photo library's own, is still read from PhotoKit and handed over.
+
+A server photo's grid id is `imagery://<asset id>?v=<version>`. Its ThumbHash, about 25 bytes,
+comes with the feed and is painted at once (`ThumbHash.swift`, the reference decoder ported and
+checked byte for byte against it); the grid fetches the ~400px thumbnail with the session's token
+when the tile comes into view, through a disk cache, and the viewer the preview, or streams a
+video's original. Nothing else of a server photo is stored on the phone.
 
 Backup runs in the media kit's background runner (`BackupEngine` in `modules/imagery-media`), as
 the media kit section above has it. TypeScript (`src/core/backup.ts`) reads the feed, scans the

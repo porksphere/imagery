@@ -20,7 +20,8 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   aren't on the phone (freed up, or from another device), in one timeline by when they were taken.
   A server photo is matched to the phone's own by its original's checksum, and before the phone
   has hashed it, by when it was taken (to the second) and its shape, so nothing shows twice. Server
-  photos come from its thumbnails and previews. They can be favorited and deleted, on the server, from
+  photos come from its thumbnails and previews, each painted first as its ThumbHash, a blurred
+  sketch of it that comes with the feed, so a tile is never blank while its thumbnail loads. They can be favorited and deleted, on the server, from
   their long press (the preview, Favorite and Delete) and the viewer; the photo library's other
   actions (share, copy, add to album) wait for the server's own (phase 3).
 - **Delete:** everywhere, as Photos deletes from iCloud. A photo only on the phone goes through

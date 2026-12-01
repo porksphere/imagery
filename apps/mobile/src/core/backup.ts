@@ -1,12 +1,13 @@
 import Constants from 'expo-constants'
-import { addListener, AssetField, MediaType, Query } from 'expo-media-library'
+import { addListener } from 'expo-media-library'
 import { useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
 import { deleteFromDevice } from '@/lib/actions'
-import { remoteChanged } from '@/lib/library'
+import { remoteChanged, timelineChanged } from '@/lib/library'
 import { type BackupRunnerStatus, ImageryMedia } from '../../modules/imagery-media'
 import { type Account, loadAccount, serverClient } from './account'
 import { database, getValue, setValue } from './db'
+import { syncDevice } from './device'
 import { ServerError } from './server'
 import { syncFeed } from './sync'
 
@@ -33,7 +34,6 @@ export interface BackupStatus {
   message: string | null
 }
 
-const PAGE = 1000
 const ATTEMPTS = 3
 /** How long the feed is left between assets finishing before it is read for them. */
 const SETTLE_MS = 1500
@@ -147,7 +147,7 @@ async function pass(): Promise<void> {
   } catch (error) {
     return update(stopped(error))
   }
-  await scanLibrary()
+  if (await syncDevice()) timelineChanged()
   refreshCounts()
   const waiting = database().getAllSync<{ id: string; created: number }>(
     `SELECT id, created FROM local_asset l
@@ -220,48 +220,6 @@ function stopped(error: unknown): Partial<BackupStatus> {
   }
   if (error instanceof ServerError && error.status === 0) return { phase: 'offline', message: error.message }
   return { phase: 'paused', message: messageOf(error) }
-}
-
-/** The library as PhotoKit has it now: new items join the queue, and deleted ones leave it. */
-async function scanLibrary(): Promise<void> {
-  const db = database()
-  const seen = new Set<string>()
-  const upsert = db.prepareSync(
-    `INSERT INTO local_asset (id, modified, created, video) VALUES ($id, $modified, $created, $video)
-     ON CONFLICT (id) DO UPDATE SET modified = excluded.modified, created = excluded.created, video = excluded.video`,
-  )
-  try {
-    for (let offset = 0; ; offset += PAGE) {
-      const page = await new Query()
-        .orderBy({ key: AssetField.CREATION_TIME, ascending: true })
-        .limit(PAGE)
-        .offset(offset)
-        .exeForMetadata()
-      db.withTransactionSync(() => {
-        for (const item of page) {
-          // An original's bytes never change in PhotoKit (an edit is a new rendition), so its
-          // checksum is kept however often the item is modified.
-          const id = item.id.replace(/^ph:\/\//, '')
-          seen.add(id)
-          upsert.executeSync({
-            $id: id,
-            $modified: item.modificationTime ?? 0,
-            $created: item.creationTime ?? 0,
-            $video: item.mediaType === MediaType.VIDEO ? 1 : 0,
-          })
-        }
-      })
-      if (page.length < PAGE) break
-    }
-  } finally {
-    upsert.finalizeSync()
-  }
-  const gone = db.getAllSync<{ id: string }>('SELECT id FROM local_asset').filter((row) => !seen.has(row.id))
-  if (gone.length > 0) {
-    db.withTransactionSync(() => {
-      for (const row of gone) db.runSync('DELETE FROM local_asset WHERE id = ?', row.id)
-    })
-  }
 }
 
 /**

@@ -29,7 +29,29 @@ type ImageryMediaEvents = {
   onBackupChange: (status: BackupRunnerStatus) => void
 }
 
+/** What changed in the photo library since a token, as columns: one entry per asset in each. */
+export interface LibraryChanges {
+  /** Everything, rather than what changed: no token was given, or PhotoKit had let it go. */
+  reset: boolean
+  /** The token to ask with next time. */
+  token?: string
+  ids: string[]
+  created: number[]
+  modified: number[]
+  widths: number[]
+  heights: number[]
+  videos: boolean[]
+  lives: boolean[]
+  screenshots: boolean[]
+  /** Milliseconds; 0 for a photo. */
+  durations: number[]
+  favorites: boolean[]
+  deleted: string[]
+}
+
 interface ImageryMediaModule {
+  /** The photo library's changes since `token`, from PhotoKit's persistent change history. */
+  libraryChanges(token: string | null): Promise<LibraryChanges>
   /** What the runner needs to reach the server with no JavaScript running; the token is kept in
    *  the Keychain. Turning backup off drops the uploads under way. */
   configureBackup(url: string | null, token: string | null, enabled: boolean, deviceName: string | null): void
@@ -66,11 +88,17 @@ export interface PhotoGridHandle {
 
 export interface PhotoGridProps extends ViewProps {
   ref?: Ref<PhotoGridHandle>
-  /** The assets in order, as `ph://` ids, with their badges alongside. */
-  ids: string[]
-  favorites: boolean[]
+  /** The assets in order, as `ph://` ids, with their badges alongside: for an album. The timeline's
+   *  scopes are read by the grid itself (`query`). */
+  ids?: string[]
+  favorites?: boolean[]
   /** A video's duration as shown on its tile, empty for a photo. */
-  durations: string[]
+  durations?: string[]
+  /** The app's database and the query the grid reads its photos with (columns: id, favorite,
+   *  video, duration_ms, thumbhash), read again whenever `generation` changes. */
+  databasePath: string | null
+  query: string | null
+  generation: number
   /** The densities a pinch moves between, sparsest first: columns, gaps and corner radii in points. */
   columns: number[]
   gaps: number[]

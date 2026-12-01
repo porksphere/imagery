@@ -93,6 +93,37 @@ final class GridThumbnails {
     cache.object(forKey: identifier as NSString)
   }
 
+  private let placeholders = NSCache<NSString, UIImage>()
+
+  /// The blurred picture a ThumbHash holds, painted until the thumbnail arrives.
+  func placeholder(_ thumbhash: String) -> UIImage? {
+    let key = thumbhash as NSString
+    if let hit = placeholders.object(forKey: key) {
+      return hit
+    }
+    guard let bytes = Data(base64Encoded: thumbhash), let decoded = ThumbHash.decode([UInt8](bytes)),
+      let provider = CGDataProvider(data: Data(decoded.rgba) as CFData),
+      let image = CGImage(
+        width: decoded.width,
+        height: decoded.height,
+        bitsPerComponent: 8,
+        bitsPerPixel: 32,
+        bytesPerRow: decoded.width * 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.last.rawValue),
+        provider: provider,
+        decode: nil,
+        shouldInterpolate: true,
+        intent: .defaultIntent
+      )
+    else {
+      return nil
+    }
+    let placeholder = UIImage(cgImage: image)
+    placeholders.setObject(placeholder, forKey: key)
+    return placeholder
+  }
+
   /// The picture is sharp enough when its shorter side covers the tile's.
   static func sharpness(_ image: UIImage) -> CGFloat {
     min(image.size.width, image.size.height) * image.scale
@@ -233,6 +264,8 @@ struct TileContent {
   var radius: CGFloat
   var fit: Bool
   var pixels: CGFloat
+  /** A photo only on the server: its ThumbHash, painted until the thumbnail arrives. */
+  var thumbhash: String? = nil
 }
 
 /// One tile, in the grid and in the pinch's other densities alike, so the two draw the same.
@@ -283,7 +316,14 @@ final class TileView: UIView {
     } else {
       cancelRequest()
       picture = nil
-      setPicture(thumbnails.cached(next.localID))
+      layer.contents = nil
+      backgroundColor = Self.placeholder
+      if let cached = thumbnails.cached(next.localID) {
+        setPicture(cached)
+      } else if let hash = next.thumbhash, let placeholder = thumbnails.placeholder(hash) {
+        // Not the picture: anything that arrives replaces it.
+        layer.contents = placeholder.cgImage
+      }
     }
     let have = picture.map(GridThumbnails.sharpness) ?? 0
     // The server has one thumbnail size: once it is up there is nothing sharper to ask for.
@@ -313,16 +353,17 @@ final class TileView: UIView {
   }
 
   /// A quick, softer answer arriving after a sharper picture is already up is left out.
+  /// A failed request (nil) leaves what is shown, and a sharper picture is never replaced by a softer one.
   private func setPicture(_ image: UIImage?) {
-    if let image, let picture, GridThumbnails.sharpness(picture) > GridThumbnails.sharpness(image) {
+    guard let image else {
       return
     }
-    if image == nil && picture != nil {
+    if let picture, GridThumbnails.sharpness(picture) > GridThumbnails.sharpness(image) {
       return
     }
     picture = image
-    layer.contents = image?.cgImage
-    backgroundColor = image != nil && content?.fit == true ? .clear : Self.placeholder
+    layer.contents = image.cgImage
+    backgroundColor = content?.fit == true ? .clear : Self.placeholder
   }
 
   private func cancelRequest() {

@@ -37,7 +37,46 @@ const MIGRATIONS = [
    CREATE INDEX remote_checksum_asset ON remote_checksum (asset_id);`,
   // Where on the clock a photo only on the server was taken, to place it among the phone's.
   `ALTER TABLE remote_asset ADD COLUMN taken_offset INTEGER;`,
+  // The timeline as a view (docs/ARCHITECTURE.md: the grid reads a versioned view, timeline_v1):
+  // the phone's photos, read from PhotoKit's change history rather than the whole library each
+  // time, and the server's that aren't on the phone, matched on the original's checksum or, before
+  // the phone has hashed it, on the second it was taken and its shape. Both copies are read again
+  // in full once, to fill the new columns.
+  `ALTER TABLE local_asset ADD COLUMN width INTEGER;
+   ALTER TABLE local_asset ADD COLUMN height INTEGER;
+   ALTER TABLE local_asset ADD COLUMN live INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE local_asset ADD COLUMN screenshot INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE local_asset ADD COLUMN duration_ms INTEGER;
+   ALTER TABLE local_asset ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE local_asset ADD COLUMN shot_sec INTEGER;
+   ALTER TABLE local_asset ADD COLUMN dims TEXT;
+   CREATE INDEX local_asset_created ON local_asset (created);
+   CREATE INDEX local_asset_shot ON local_asset (shot_sec);
+   ALTER TABLE remote_asset ADD COLUMN taken_ms INTEGER;
+   ALTER TABLE remote_asset ADD COLUMN shot_sec INTEGER;
+   ALTER TABLE remote_asset ADD COLUMN dims TEXT;
+   DELETE FROM remote_asset;
+   DELETE FROM remote_checksum;
+   DELETE FROM kv WHERE key IN ('feed.cursor', 'device.token');
+   CREATE VIEW timeline_v1 AS
+     SELECT 'ph://' || l.id AS id, l.created AS sort, 0 AS remote, l.favorite AS favorite, l.video AS video,
+       l.live AS live, l.screenshot AS screenshot, l.duration_ms AS duration_ms, l.width AS width,
+       l.height AS height, NULL AS thumbhash
+     FROM local_asset l
+     UNION ALL
+     SELECT 'imagery://' || r.id || '?v=' || r.updated_at, r.taken_ms, 1, r.favorite, r.kind = 'video',
+       r.kind = 'live', 0, r.duration_ms, r.width, r.height, r.thumbhash
+     FROM remote_asset r
+     WHERE r.deleted_at IS NULL AND r.archived = 0
+       AND NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)
+       AND NOT EXISTS (SELECT 1 FROM local_asset l WHERE l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims);`,
 ]
+
+/** A photo's shape whichever way round, to know it again on the other side. */
+export function dims(width: number | null, height: number | null): string | null {
+  if (!width || !height) return null
+  return `${Math.min(width, height)}x${Math.max(width, height)}`
+}
 
 let db: SQLiteDatabase | null = null
 

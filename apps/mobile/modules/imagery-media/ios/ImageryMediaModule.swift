@@ -7,6 +7,10 @@ public class ImageryMediaModule: Module {
   public func definition() -> ModuleDefinition {
     Name("ImageryMedia")
 
+    AsyncFunction("libraryChanges") { (token: String?) -> [String: Any] in
+      LibraryChanges.since(token)
+    }
+
     Events("onBackupChange")
 
     OnCreate {
@@ -106,6 +110,15 @@ public class ImageryMediaModule: Module {
       }
       Prop("trash") { (view: PhotoGridView, value: Bool) in
         view.trash = value
+      }
+      Prop("databasePath") { (view: PhotoGridView, value: String?) in
+        view.databasePath = value
+      }
+      Prop("query") { (view: PhotoGridView, value: String?) in
+        view.query = value
+      }
+      Prop("generation") { (view: PhotoGridView, value: Int) in
+        view.generation = value
       }
 
       OnViewDidUpdateProps { (view: PhotoGridView) in

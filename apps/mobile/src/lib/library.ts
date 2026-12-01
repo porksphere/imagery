@@ -1,6 +1,8 @@
 import { addListener, Album, AssetField, MediaSubtype, MediaType, Query } from 'expo-media-library'
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { AppState } from 'react-native'
 import { database, getValue } from '@/core/db'
+import { syncDevice } from '@/core/device'
 
 export interface GridAsset {
   /** `ph://<localIdentifier>`, which expo-image loads straight from the photo library, or
@@ -84,101 +86,72 @@ export function remoteAssetId(id: string): string {
   return id.slice('imagery://'.length).split('?')[0]!
 }
 
-interface RemoteRow {
-  id: string
-  kind: string
-  taken_local: string
-  taken_offset: number | null
-  width: number | null
-  height: number | null
-  duration_ms: number | null
-  favorite: number
-  updated_at: number
-}
+/** The columns every timeline query returns, in this order; the native grid reads the first five. */
+const COLUMNS = 'id, favorite, video, duration_ms, thumbhash, width, height, live, screenshot, sort'
 
-/** When a photo was taken, from its wall-clock time and offset; with no offset, the phone's own. */
-function takenAt(local: string, offset: number | null): number | null {
-  const wall = Date.parse(`${local}Z`)
-  if (Number.isNaN(wall)) return null
-  return offset === null ? wall + new Date(wall).getTimezoneOffset() * 60_000 : wall - offset * 60_000
-}
-
-/** A photo by when it was taken, to the second, and its shape, whichever way round. */
-function sameShot(created: number, width: number, height: number): string {
-  return `${Math.round(created / 1000)}:${Math.min(width, height)}x${Math.max(width, height)}`
+function filterClause(filter: Filter): string {
+  switch (filter) {
+    case 'favorites':
+      return 'AND favorite = 1'
+    case 'photos':
+      return 'AND video = 0'
+    case 'videos':
+      return 'AND video = 1'
+    case 'screenshots':
+      return 'AND screenshot = 1'
+    default:
+      return ''
+  }
 }
 
 /**
- * What the server holds that this phone doesn't, for the scopes that span the library: matched on
- * the original's checksum, and, for photos not hashed yet, on when they were taken and their shape,
- * so the phone's own photo is never shown twice. Nothing while signed out.
+ * The SQL a scope's photos are read with, by the native grid and by the lists here alike, against
+ * the timeline view (`timeline_v1`): the phone's photos, and the server's that aren't on it while
+ * signed in. Null for an album, which is the photo library's and read from PhotoKit.
  */
-function remoteOnly(scope: Scope, device: GridAsset[]): GridAsset[] {
-  if (scope.kind !== 'library' && scope.kind !== 'favorites' && scope.kind !== 'videos' && scope.kind !== 'trash') return []
-  if (!getValue('server.user')) return []
-  let rows: RemoteRow[]
-  try {
-    rows = database().getAllSync<RemoteRow>(
-      scope.kind === 'trash'
-        ? `SELECT r.id, r.kind, r.taken_local, r.taken_offset, r.width, r.height, r.duration_ms, r.favorite, r.updated_at
-           FROM remote_asset r WHERE r.deleted_at IS NOT NULL`
-        : `SELECT r.id, r.kind, r.taken_local, r.taken_offset, r.width, r.height, r.duration_ms, r.favorite, r.updated_at
-           FROM remote_asset r
-           WHERE r.deleted_at IS NULL AND r.archived = 0
-             ${scope.kind === 'favorites' ? 'AND r.favorite = 1' : ''}
-             ${scope.kind === 'videos' ? "AND r.kind = 'video'" : ''}
-             AND NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)`,
-    )
-  } catch {
-    return []
+export function timelineQuery(scope: Scope, filter: Filter = 'all'): string | null {
+  if (scope.kind === 'album') return null
+  if (scope.kind === 'trash') {
+    return `SELECT 'imagery://' || id || '?v=' || updated_at AS id, favorite, kind = 'video' AS video, duration_ms, thumbhash,
+              width, height, kind = 'live' AS live, 0 AS screenshot, taken_ms AS sort
+            FROM remote_asset WHERE deleted_at IS NOT NULL ${filterClause(filter)} ORDER BY sort, id`
   }
-  const shots = new Set<string>()
-  for (const asset of device) {
-    if (asset.created === null) continue
-    for (const nudge of [-1000, 0, 1000]) shots.add(sameShot(asset.created + nudge, asset.width, asset.height))
-  }
-  const remote: GridAsset[] = []
-  for (const row of rows) {
-    const created = takenAt(row.taken_local, row.taken_offset)
-    const width = row.width ?? 1
-    const height = row.height ?? 1
-    if (created !== null && shots.has(sameShot(created, width, height))) continue
-    remote.push({
-      id: `imagery://${row.id}?v=${row.updated_at}`,
-      width,
-      height,
-      video: row.kind === 'video',
-      live: row.kind === 'live',
-      screenshot: false,
-      duration: row.duration_ms,
-      created,
-      favorite: row.favorite === 1,
-    })
-  }
-  return remote
+  const scoped =
+    scope.kind === 'favorites' ? 'AND favorite = 1' : scope.kind === 'videos' ? 'AND video = 1' : scope.kind === 'screenshots' ? 'AND screenshot = 1' : ''
+  const signedIn = getValue('server.user') !== null
+  return `SELECT ${COLUMNS} FROM timeline_v1 WHERE 1 = 1 ${signedIn ? '' : 'AND remote = 0'} ${scoped} ${filterClause(filter)}
+          ORDER BY sort, id`
 }
 
-/** The phone's photos and the server's that aren't on it, oldest first. */
-function merged(scope: Scope, device: GridAsset[]): GridAsset[] {
-  const remote = remoteOnly(scope, device)
-  if (remote.length === 0) return device
-  return [...device, ...remote].sort((a, b) => (a.created ?? 0) - (b.created ?? 0))
+interface TimelineRow {
+  id: string
+  favorite: number
+  video: number
+  duration_ms: number | null
+  width: number | null
+  height: number | null
+  live: number
+  screenshot: number
+  sort: number | null
 }
 
-function query(scope: Scope): Query {
-  const q = new Query().orderBy({ key: AssetField.CREATION_TIME, ascending: true })
-  switch (scope.kind) {
-    case 'favorites':
-      return q.eq(AssetField.IS_FAVORITE, true)
-    case 'videos':
-      return q.eq(AssetField.MEDIA_TYPE, MediaType.VIDEO)
-    case 'screenshots':
-      return q.contains(AssetField.MEDIA_SUBTYPES, MediaSubtype.SCREENSHOT)
-    case 'album':
-      return q.album(new Album(scope.id))
-    default:
-      return q
+function fromRow(row: TimelineRow): GridAsset {
+  return {
+    id: row.id,
+    width: row.width ?? 1,
+    height: row.height ?? 1,
+    video: row.video === 1,
+    live: row.live === 1,
+    screenshot: row.screenshot === 1,
+    duration: row.duration_ms,
+    created: row.sort,
+    favorite: row.favorite === 1,
   }
+}
+
+/** An album's photos, from PhotoKit, oldest first. */
+function albumQuery(id: string): Query {
+  return new Query().orderBy({ key: AssetField.CREATION_TIME, ascending: true }).album(new Album(id))
 }
 
 interface Entry {
@@ -190,13 +163,13 @@ interface Entry {
 const EMPTY: Entry = { assets: [], done: false, generation: 0 }
 
 /**
- * Each scope's assets, oldest first as Photos lists them, loaded a page at a time so the grid fills
- * in at once and the viewer finds the same list already there when it opens.
+ * Each scope's photos, oldest first as Photos lists them, so the viewer finds the same list the
+ * grid shows. The timeline's scopes are read from the database, which is brought up to date from
+ * PhotoKit's change history and the server's feed rather than read again whole; an album is read
+ * from PhotoKit a page at a time.
  */
 class AssetStore {
   readonly #entries = new Map<string, Entry>()
-  /** Each scope's own photos, before the server's are merged in. */
-  readonly #device = new Map<string, GridAsset[]>()
   readonly #listeners = new Set<() => void>()
   #generation = 0
 
@@ -218,20 +191,27 @@ class AssetStore {
     const current = this.#entries.get(key)
     if (current && current.generation === this.#generation) return
     const generation = this.#generation
-    this.#set(key, { assets: current?.assets ?? [], done: false, generation })
+    this.#set(key, { assets: current?.assets ?? [], done: current?.done ?? false, generation })
     void this.#fetch(key, generation)
   }
 
   async #fetch(key: string, generation: number): Promise<void> {
-    const assets: GridAsset[] = []
-    // The server's trash holds nothing of the phone's.
-    if (key === 'trash') {
-      this.#device.set(key, [])
-      this.#set(key, { assets: merged(scopeFromKey(key), []), done: true, generation })
+    const scope = scopeFromKey(key)
+    const sql = timelineQuery(scope)
+    if (sql) {
+      let rows: TimelineRow[] = []
+      try {
+        rows = await database().getAllAsync<TimelineRow>(sql)
+      } catch {
+        // Read again at the next change.
+      }
+      if (generation === this.#generation) this.#set(key, { assets: rows.map(fromRow), done: true, generation })
       return
     }
+    if (scope.kind !== 'album') return
+    const assets: GridAsset[] = []
     for (let offset = 0; ; offset += PAGE) {
-      const page = await query(scopeFromKey(key)).limit(PAGE).offset(offset).exeForMetadata()
+      const page = await albumQuery(scope.id).limit(PAGE).offset(offset).exeForMetadata()
       if (generation !== this.#generation) return
       for (const m of page) {
         assets.push({
@@ -247,24 +227,15 @@ class AssetStore {
         })
       }
       const done = page.length < PAGE
-      this.#device.set(key, [...assets])
-      this.#set(key, { assets: merged(scopeFromKey(key), assets), done, generation })
+      this.#set(key, { assets: [...assets], done, generation })
       if (done) return
     }
   }
 
-  /** The library changed outside the app, or by something done in it: every list is read again. */
+  /** Something changed: every list is read again, keeping what it shows until then. */
   invalidate(): void {
     this.#generation++
     for (const key of this.#entries.keys()) this.load(key)
-  }
-
-  /** The server's copy changed, or which photos the phone has hashed: each list is merged again. */
-  remerge(): void {
-    for (const [key, entry] of this.#entries) {
-      const device = this.#device.get(key)
-      if (device) this.#set(key, { ...entry, assets: merged(scopeFromKey(key), device) })
-    }
   }
 
   find(id: string): GridAsset | undefined {
@@ -275,7 +246,7 @@ class AssetStore {
     return undefined
   }
 
-  /** Shows a change at once, before the library's own notice arrives. */
+  /** Shows a change at once, before the database or the library's notice catches up. */
   patch(id: string, change: Partial<GridAsset> | null): void {
     for (const [key, entry] of this.#entries) {
       const index = entry.assets.findIndex((a) => a.id === id)
@@ -284,25 +255,58 @@ class AssetStore {
       if (change === null) assets.splice(index, 1)
       else assets[index] = { ...assets[index]!, ...change }
       this.#set(key, { ...entry, assets })
-      const device = this.#device.get(key)
-      const at = device?.findIndex((a) => a.id === id) ?? -1
-      if (device && at !== -1) {
-        const next = [...device]
-        if (change === null) next.splice(at, 1)
-        else next[at] = { ...next[at]!, ...change }
-        this.#device.set(key, next)
-      }
     }
   }
 }
 
 export const assetStore = new AssetStore()
 
+/** Counts each change to the timeline, so the native grid knows to read it again. */
+let generation = 0
+const generationListeners = new Set<() => void>()
+
+export function useTimelineGeneration(): number {
+  return useSyncExternalStore(
+    (listener) => {
+      generationListeners.add(listener)
+      return () => generationListeners.delete(listener)
+    },
+    () => generation,
+  )
+}
+
+/** The timeline's tables changed: the server's copy, the phone's, or which photos the phone has hashed. */
+export function timelineChanged(): void {
+  generation++
+  for (const listener of generationListeners) listener()
+  assetStore.invalidate()
+}
+
+/** The server's copy of the library changed, or the phone hashed more of its own photos. */
+export function remoteChanged(): void {
+  timelineChanged()
+}
+
 let listening = false
 function listen() {
   if (listening) return
   listening = true
-  addListener(() => assetStore.invalidate())
+  const refresh = () => {
+    void syncDevice().then((changed) => {
+      if (changed) timelineChanged()
+      // An album is PhotoKit's own; any change may be to one.
+      else assetStore.invalidate()
+    })
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined
+  addListener(() => {
+    clearTimeout(timer)
+    timer = setTimeout(refresh, 500)
+  })
+  AppState.addEventListener('change', (state) => {
+    if (state === 'active') refresh()
+  })
+  refresh()
 }
 
 export function useAssets(scope: Scope, filter: Filter = 'all'): Entry {
@@ -316,11 +320,6 @@ export function useAssets(scope: Scope, filter: Filter = 'all'): Entry {
     () => (filter === 'all' ? entry : { ...entry, assets: entry.assets.filter((a) => matches(a, filter)) }),
     [entry, filter],
   )
-}
-
-/** The server's copy of the library changed, or the phone hashed more of its own photos. */
-export function remoteChanged(): void {
-  assetStore.remerge()
 }
 
 export function findAsset(id: string): GridAsset | undefined {

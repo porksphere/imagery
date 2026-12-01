@@ -183,6 +183,22 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   }
   /** The server's trash, whose photos can only be recovered. */
   var trash = false
+  /// Where the grid reads its photos itself: the app's database, and TypeScript's query against
+  /// the timeline view. With a query, `ids` and their badges aren't sent; `generation` says when to
+  /// read again.
+  var databasePath: String? {
+    didSet { databaseChanged = true }
+  }
+  var query: String? {
+    didSet { databaseChanged = true }
+  }
+  var generation = 0 {
+    didSet { databaseChanged = true }
+  }
+  private var thumbhashes: [String?] = []
+  private var databaseChanged = false
+  private let reader = DispatchQueue(label: "com.porksphere.imagery.grid.reader", qos: .userInitiated)
+  private var readToken = 0
   /// A new list (another scope or filter) opens at its newest, as a grid does when first shown.
   var listKey = "" {
     didSet {
@@ -257,6 +273,10 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   // MARK: - Props
 
   func apply() {
+    if databaseChanged {
+      databaseChanged = false
+      readDatabase()
+    }
     if serverChanged {
       serverChanged = false
       if let serverURL, let serverToken {
@@ -279,10 +299,16 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     if dataChanged {
       dataChanged = false
       cancelZoom()
+      // The tile at the top of what shows stays where it is, wherever the change put it in the list.
+      let anchor = pinnedToEnd ? nil : topItem()
       localIDs = ids.map { $0.hasPrefix("ph://") ? String($0.dropFirst(5)) : $0 }
       indexOf = Dictionary(ids.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
       thumbnails.index(localIDs)
       collectionView.reloadData()
+      if let anchor, let index = indexOf[anchor.id] {
+        collectionView.layoutIfNeeded()
+        setOffset(geometry.frame(at: index).minY - anchor.y)
+      }
     }
     if !levels.isEmpty {
       let wanted = min(max(0, requestedLevel), levels.count - 1)
@@ -303,6 +329,47 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       refreshVisibleTiles()
     }
     setNeedsLayout()
+  }
+
+  // MARK: - Reading the database
+
+  /// Runs the query off the main thread; only the newest read is shown.
+  private func readDatabase() {
+    guard let path = databasePath, let query else {
+      return
+    }
+    readToken += 1
+    let token = readToken
+    reader.async { [weak self] in
+      let rows = TimelineReader.read(path: path, query: query)
+      DispatchQueue.main.async {
+        guard let self, self.readToken == token, let rows else {
+          return
+        }
+        self.ids = rows.ids
+        self.favorites = rows.favorites
+        self.durations = zip(rows.videos, rows.durations).map { video, ms in video ? Self.duration(ms ?? 0) : "" }
+        self.thumbhashes = rows.thumbhashes
+        self.apply()
+      }
+    }
+  }
+
+  private static func duration(_ milliseconds: Int) -> String {
+    let total = Int((Double(milliseconds) / 1000).rounded())
+    return "\(total / 60):\(String(format: "%02d", total % 60))"
+  }
+
+  /// The first tile at least partly in view under the bar, and how far down the list's frame it is.
+  private func topItem() -> (id: String, y: CGFloat)? {
+    let g = geometry
+    guard !ids.isEmpty, g.pitch > 0, collectionView.bounds.height > 0 else {
+      return nil
+    }
+    let top = collectionView.contentOffset.y + collectionView.adjustedContentInset.top
+    let row = min(g.rows - 1, max(0, Int(top / g.pitch)))
+    let index = min(ids.count - 1, row * g.columns)
+    return (ids[index], g.frame(at: index).minY - collectionView.contentOffset.y)
   }
 
   // MARK: - Layout and scrolling
@@ -414,7 +481,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       duration: index < durations.count ? durations[index] : "",
       radius: radius,
       fit: aspectFit,
-      pixels: pixels
+      pixels: pixels,
+      thumbhash: index < thumbhashes.count ? thumbhashes[index] : nil
     )
   }
 
@@ -916,6 +984,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     let localIDs = self.localIDs
     let favorites = self.favorites
     let durations = self.durations
+    let thumbhashes = self.thumbhashes
     let fit = aspectFit
     let radius = levels[level].radius
     let pixels = zoom.geometries[level].tile * scale
@@ -933,7 +1002,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
         duration: index < durations.count ? durations[index] : "",
         radius: radius,
         fit: fit,
-        pixels: pixels
+        pixels: pixels,
+        thumbhash: index < thumbhashes.count ? thumbhashes[index] : nil
       )
     }
     ghost.center = CGPoint(x: bounds.midX, y: bounds.midY)

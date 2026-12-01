@@ -6,7 +6,7 @@ import * as Sharing from 'expo-sharing'
 import { Alert } from 'react-native'
 import { serverClient } from '@/core/account'
 import { database } from '@/core/db'
-import { assetStore, isRemote, remoteAssetId, remoteChanged } from './library'
+import { assetStore, isRemote, remoteAssetId, remoteChanged, timelineChanged } from './library'
 
 async function attempt(what: string, work: () => Promise<void>): Promise<boolean> {
   try {
@@ -29,7 +29,13 @@ export async function setFavorite(id: string, value: boolean): Promise<void> {
   void Haptics.selectionAsync()
   const what = value ? 'favorite this photo' : 'unfavorite this photo'
   const ok = await attempt(what, async () => {
-    if (!isRemote(id)) return new Asset(id).setFavorite(value)
+    if (!isRemote(id)) {
+      await new Asset(id).setFavorite(value)
+      // PhotoKit's change history brings it too; written now, the grid shows it at once.
+      database().runSync('UPDATE local_asset SET favorite = ? WHERE id = ?', value ? 1 : 0, id.replace(/^ph:\/\//, ''))
+      timelineChanged()
+      return
+    }
     const server = serverClient()
     if (!server) throw new Error('Sign in to your server to change its photos.')
     const assetId = remoteAssetId(id)
@@ -37,6 +43,7 @@ export async function setFavorite(id: string, value: boolean): Promise<void> {
     if (result?.status === 'rejected') throw new Error(result.error ?? 'The server refused the change.')
     // The feed brings the server's word on it; until then the copy here says what was asked.
     database().runSync('UPDATE remote_asset SET favorite = ? WHERE id = ?', value ? 1 : 0, assetId)
+    timelineChanged()
   })
   if (!ok) assetStore.patch(id, { favorite: !value })
 }
@@ -49,6 +56,11 @@ export async function deleteFromDevice(ids: string[]): Promise<boolean> {
     return false
   }
   for (const id of ids) assetStore.patch(id, null)
+  const db = database()
+  db.withTransactionSync(() => {
+    for (const id of ids) db.runSync('DELETE FROM local_asset WHERE id = ?', id.replace(/^ph:\/\//, ''))
+  })
+  timelineChanged()
   return true
 }
 
@@ -152,11 +164,29 @@ export async function deleteAssets(ids: string[]): Promise<boolean> {
     )
   }
   if (!choice) return false
-  if (onPhone.length > 0 && !(await deleteFromDevice(onPhone))) return false
   const toTrash = choice === 'everywhere' ? [...onServer, ...copies] : []
+  // Marked deleted before the phone's copies go, so the server's never shows in their place.
+  markTrashed(toTrash, Date.now())
+  if (onPhone.length > 0 && !(await deleteFromDevice(onPhone))) {
+    markTrashed(toTrash, null)
+    return false
+  }
   if (toTrash.length === 0) return true
   for (const id of ids.filter(isRemote)) assetStore.patch(id, null)
-  return attempt('delete from your server', () => trashOnServer(toTrash))
+  const ok = await attempt('delete from your server', () => trashOnServer(toTrash))
+  if (!ok) {
+    markTrashed(toTrash, null)
+    timelineChanged()
+  }
+  return ok
+}
+
+function markTrashed(assetIds: string[], at: number | null) {
+  if (assetIds.length === 0) return
+  const db = database()
+  db.withTransactionSync(() => {
+    for (const assetId of assetIds) db.runSync('UPDATE remote_asset SET deleted_at = ? WHERE id = ?', at, assetId)
+  })
 }
 
 export async function shareAsset(id: string): Promise<void> {

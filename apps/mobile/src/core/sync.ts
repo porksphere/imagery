@@ -1,5 +1,5 @@
 import type { AssetV1, FeedEvent } from '@imagery/contracts'
-import { database, getValue, setValue } from './db'
+import { database, dims, getValue, setValue } from './db'
 import type { ServerClient } from './server'
 import { remoteChanged } from '@/lib/library'
 
@@ -47,15 +47,20 @@ function apply(events: FeedEvent[], cursor: string) {
 /** An asset as the server has it, known by every checksum its original has had. */
 export function saveRemote(asset: AssetV1): void {
   const db = database()
+  const taken = takenAt(asset.takenLocal, asset.takenOffset)
   db.runSync(
     `INSERT OR REPLACE INTO remote_asset
-       (id, checksum, kind, taken_local, taken_offset, width, height, duration_ms, thumbhash, favorite, archived, deleted_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, checksum, kind, taken_local, taken_offset, taken_ms, shot_sec, dims, width, height, duration_ms, thumbhash,
+        favorite, archived, deleted_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     asset.id,
     asset.checksum,
     asset.kind,
     asset.takenLocal,
     asset.takenOffset,
+    taken,
+    taken === null ? null : Math.round(taken / 1000),
+    dims(asset.width, asset.height),
     asset.width,
     asset.height,
     asset.durationMs,
@@ -69,4 +74,11 @@ export function saveRemote(asset: AssetV1): void {
   for (const checksum of new Set([asset.checksum, ...asset.checksums])) {
     db.runSync('INSERT OR REPLACE INTO remote_checksum (checksum, asset_id) VALUES (?, ?)', checksum, asset.id)
   }
+}
+
+/** When a photo was taken, from its wall-clock time and offset; with no offset, the phone's own. */
+function takenAt(local: string, offset: number | null): number | null {
+  const wall = Date.parse(`${local}Z`)
+  if (Number.isNaN(wall)) return null
+  return offset === null ? wall + new Date(wall).getTimezoneOffset() * 60_000 : wall - offset * 60_000
 }
