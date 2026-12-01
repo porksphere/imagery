@@ -19,11 +19,10 @@ enum LibraryChanges {
       var upserted = Set<String>()
       var deleted = Set<String>()
       var readable = true
-      changes.enumerateChanges { change, stop in
+      for change in changes {
         guard let details = try? change.changeDetails(for: .asset) else {
           readable = false
-          stop.pointee = true
-          return
+          break
         }
         let touched = details.insertedLocalIdentifiers.union(details.updatedLocalIdentifiers)
         upserted.formUnion(touched)
