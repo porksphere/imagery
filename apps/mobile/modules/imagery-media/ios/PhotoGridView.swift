@@ -1027,10 +1027,11 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       action("Copy", "doc.on.doc", "copy"),
       action("Duplicate", "plus.square.on.square", "duplicate"),
     ])
+    // Backing a photo up by hand, whether backup is on or off, once there is a server to back up to.
     let sharing = UIMenu(options: .displayInline, children: [
       action("Share", "square.and.arrow.up", "share"),
       favoriting,
-    ])
+    ] + (serverURL == nil ? [] : [action("Back Up", "icloud.and.arrow.up", "backup")]))
     let albums = albumIDs.indices.map { i in
       action(i < albumTitles.count ? albumTitles[i] : "", nil, "album", album: albumIDs[i])
     }

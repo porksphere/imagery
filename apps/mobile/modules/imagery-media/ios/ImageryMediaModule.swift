@@ -25,8 +25,8 @@ public class ImageryMediaModule: Module {
       }
     }
 
-    Function("configureBackup") { (url: String?, token: String?, enabled: Bool, deviceName: String?) in
-      BackupConfig(url: url, token: token, enabled: enabled, deviceName: deviceName).save()
+    Function("configureBackup") { (url: String?, token: String?, enabled: Bool, deviceName: String?, automatic: Bool?) in
+      BackupConfig(url: url, token: token, enabled: enabled, deviceName: deviceName, automatic: automatic ?? enabled).save()
       if !enabled {
         BackupEngine.shared.stop(cancel: true)
       }

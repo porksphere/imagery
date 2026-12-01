@@ -77,7 +77,8 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   tile, or fades where the grid has none on screen.
 - **Long press:** the photo lifts into a rounded preview at its own shape, uncropped, over a menu:
   1. a row of three: Copy, Duplicate, Hide;
-  2. Share, Favorite (Unfavorite when it is one);
+  2. Share, Favorite (Unfavorite when it is one), and Back Up while signed in to a server, which
+     backs that photo up whether backup is on or off;
   3. Add To ›, Adjust Info ›;
   4. Delete, in red.
 

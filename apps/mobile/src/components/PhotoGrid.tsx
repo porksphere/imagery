@@ -6,6 +6,7 @@ import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, recoverAssets, set
 import { useAccount } from '@/core/account'
 import { database } from '@/core/db'
 import { useAlbums } from '@/lib/albums'
+import { backUp } from '@/lib/back-up'
 import { dateRange, duration, itemCount } from '@/lib/format'
 import { defaultLevel, gapFor, levelsFor, radiusFor, useGridLevel } from '@/lib/grid-levels'
 import { useAspectRatioGrid } from '@/lib/grid-options'
@@ -34,6 +35,8 @@ function runMenu(id: string, action: GridMenuAction, album?: string) {
       return deleteAssets([id])
     case 'recover':
       return recoverAssets([id])
+    case 'backup':
+      return backUp([id])
   }
 }
 
@@ -138,6 +141,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
         inTrash={inTrash}
         selectedIds={selectedIds}
         onPhone={onPhone}
+        signedIn={account !== null}
         onDone={endSelecting}
       />
       {/* Its own module's, not the header's: a new count sets the subtitle and nothing else. */}
@@ -232,6 +236,7 @@ interface GridHeaderProps {
   inTrash: boolean
   selectedIds: string[]
   onPhone: string[]
+  signedIn: boolean
   onDone: () => void
 }
 
@@ -252,6 +257,7 @@ const GridHeader = memo(function GridHeader({
   inTrash,
   selectedIds,
   onPhone,
+  signedIn,
   onDone,
 }: GridHeaderProps) {
   const screenOptions = useMemo(
@@ -307,6 +313,18 @@ const GridHeader = memo(function GridHeader({
             disabled={onPhone.length !== 1}
             onPress={() => onPhone[0] && shareAsset(onPhone[0])}
           />
+          {signedIn && <Stack.Toolbar.Spacer />}
+          {signedIn && (
+            <Stack.Toolbar.Button
+              icon="icloud.and.arrow.up"
+              accessibilityLabel="Back Up"
+              disabled={onPhone.length === 0}
+              onPress={() => {
+                backUp(onPhone)
+                onDone()
+              }}
+            />
+          )}
           <Stack.Toolbar.Spacer />
           <Stack.Toolbar.Button
             icon="heart"

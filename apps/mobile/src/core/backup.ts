@@ -3,7 +3,7 @@ import { addListener } from 'expo-media-library'
 import { useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
 import { deleteFromDevice } from '@/lib/actions'
-import { remoteChanged, timelineChanged } from '@/lib/library'
+import { isRemote, remoteChanged, timelineChanged } from '@/lib/library'
 import { type BackupRunnerStatus, ImageryMedia } from '../../modules/imagery-media'
 import { type Account, loadAccount, serverClient } from './account'
 import { database, getValue, setValue } from './db'
@@ -31,6 +31,8 @@ export interface BackupStatus {
   failed: number
   /** Items on this iPhone that are safely on the server, and could be removed from it. */
   freeable: number
+  /** Items chosen to back up by hand that haven't gone up yet. */
+  requested: number
   message: string | null
 }
 
@@ -38,7 +40,7 @@ const ATTEMPTS = 3
 /** How long the feed is left between assets finishing before it is read for them. */
 const SETTLE_MS = 1500
 
-let status: BackupStatus = { enabled: false, phase: 'off', total: 0, backedUp: 0, failed: 0, freeable: 0, message: null }
+let status: BackupStatus = { enabled: false, phase: 'off', total: 0, backedUp: 0, failed: 0, freeable: 0, requested: 0, message: null }
 const listeners = new Set<() => void>()
 
 function update(change: Partial<BackupStatus>) {
@@ -56,13 +58,24 @@ export function useBackup(): BackupStatus {
   )
 }
 
-/** The runner needs the server, the token and the switch with no JavaScript running. */
+/** Waiting to go up: not on the server yet, and not given up on. */
+const WAITING = `(state = 'pending' OR state = 'done' OR (state = 'failed' AND attempts < ${ATTEMPTS}))
+  AND NOT (checksum IS NOT NULL AND EXISTS (SELECT 1 FROM remote_checksum r WHERE r.checksum = l.checksum))`
+
+function requestsWaiting(): number {
+  return database().getFirstSync<{ n: number }>(`SELECT count(*) AS n FROM local_asset l WHERE requested = 1 AND ${WAITING}`)?.n ?? 0
+}
+
+/** The runner needs the server, the token and the switch with no JavaScript running. With backup
+ *  off it may still upload the photos chosen by hand, but finds no new ones by itself. */
 function configure(account: Account | null) {
+  const chosen = !status.enabled && account !== null && requestsWaiting() > 0
   ImageryMedia?.configureBackup?.(
     account?.url ?? null,
     account?.token ?? null,
-    status.enabled && account !== null,
+    account !== null && (status.enabled || chosen),
     Constants.deviceName ?? null,
+    status.enabled,
   )
 }
 
@@ -93,8 +106,46 @@ export function installBackup(): void {
 export function setBackupEnabled(on: boolean): void {
   setValue('backup.enabled', on ? '1' : '0')
   update({ enabled: on })
+  // The runner's queue holds the whole library; turned off, only the photos chosen by hand go on.
+  if (!on) ImageryMedia?.forgetBackup?.()
   void loadAccount().then(configure)
   startBackup()
+}
+
+/** Whether a photo on this iPhone is safely on the server already. */
+export function isBackedUp(id: string): boolean {
+  const local = id.replace(/^ph:\/\//, '')
+  return (
+    database().getFirstSync(
+      'SELECT 1 FROM local_asset l JOIN remote_checksum r ON r.checksum = l.checksum WHERE l.id = ?',
+      local,
+    ) !== null
+  )
+}
+
+/**
+ * Backs up the photos chosen, whether backup is on or off: they go to the front of what the runner
+ * does, and one that failed is tried again. Resolves with how many were on this iPhone and not yet
+ * on the server.
+ */
+export function requestBackup(ids: string[]): number {
+  const local = ids.filter((id) => !isRemote(id) && !isBackedUp(id)).map((id) => id.replace(/^ph:\/\//, ''))
+  if (local.length === 0) return 0
+  const db = database()
+  db.withTransactionSync(() => {
+    for (const id of local) {
+      db.runSync(
+        `UPDATE local_asset SET requested = 1,
+           attempts = CASE WHEN state = 'failed' THEN 0 ELSE attempts END,
+           state = CASE WHEN state = 'failed' THEN 'pending' ELSE state END
+         WHERE id = ?`,
+        id,
+      )
+    }
+  })
+  refreshCounts()
+  startBackup()
+  return local.length
 }
 
 /** Signed out, or another server: the runner forgets its queue. */
@@ -135,7 +186,9 @@ async function pass(): Promise<void> {
   const account = await loadAccount()
   configure(account)
   const server = serverClient()
-  if (!status.enabled) return update({ phase: 'off', message: null })
+  // With backup off, a pass backs up only the photos chosen by hand, if there are any.
+  const manual = !status.enabled
+  if (manual && requestsWaiting() === 0) return update({ phase: 'off', message: null })
   if (!account || !server) return update({ phase: 'signed-out', message: null })
   if (!ImageryMedia?.enqueueBackup) {
     return update({ phase: 'unavailable', message: 'This build of Imagery can’t back up the photo library.' })
@@ -149,11 +202,11 @@ async function pass(): Promise<void> {
   }
   if (await syncDevice()) timelineChanged()
   refreshCounts()
+  // Chosen photos first, then (with backup on) everything else, newest first.
   const waiting = database().getAllSync<{ id: string; created: number }>(
     `SELECT id, created FROM local_asset l
-     WHERE (state = 'pending' OR state = 'done' OR (state = 'failed' AND attempts < ${ATTEMPTS}))
-       AND NOT (checksum IS NOT NULL AND EXISTS (SELECT 1 FROM remote_checksum r WHERE r.checksum = l.checksum))
-     ORDER BY created DESC`,
+     WHERE ${WAITING} ${manual ? 'AND requested = 1' : ''}
+     ORDER BY requested DESC, created DESC`,
   )
   ImageryMedia.enqueueBackup(
     waiting.map((row) => row.id),
@@ -178,7 +231,12 @@ function heard(runner: BackupRunnerStatus) {
         .catch(() => {})
     }, SETTLE_MS)
   }
-  if (!status.enabled || status.phase === 'preparing') return
+  if (status.phase === 'preparing') return
+  if (!status.enabled && requestsWaiting() === 0) {
+    // The chosen photos are up: the runner goes back to not uploading.
+    void loadAccount().then(configure)
+    return update({ phase: 'off', message: null })
+  }
   const busy = runner.running || runner.active > 0
   switch (runner.state) {
     case 'off':
@@ -253,7 +311,13 @@ function refreshCounts() {
      FROM local_asset l`,
   )
   const freeable = database().getFirstSync<{ n: number }>(`SELECT count(*) AS n FROM (${FREEABLE})`)
-  update({ total: counts?.total ?? 0, backedUp: counts?.backed ?? 0, failed: counts?.failed ?? 0, freeable: freeable?.n ?? 0 })
+  update({
+    total: counts?.total ?? 0,
+    backedUp: counts?.backed ?? 0,
+    failed: counts?.failed ?? 0,
+    freeable: freeable?.n ?? 0,
+    requested: requestsWaiting(),
+  })
 }
 
 function messageOf(error: unknown): string {

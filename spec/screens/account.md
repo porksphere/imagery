@@ -31,7 +31,12 @@ profile picture.
   original's checksum and it has come back through the feed; one the server has deleted is not
   sent again. Uploads go on after the app is left (a background URLSession), and iOS wakes the app
   now and then (a processing task when on a network, a refresh task) to queue photos taken since
-  and carry on (docs/ARCHITECTURE.md → Background backup on iOS). Not yet: "Waiting for Wi-Fi" and
+  and carry on (docs/ARCHITECTURE.md → Background backup on iOS).
+- **Choosing what backs up:** with the switch off, nothing goes up by itself, but a photo chosen
+  with Back Up (in its long press, in Select's toolbar, or in the viewer's More menu) still does,
+  before anything else when the switch is on; iOS carries on with those after the app is left too,
+  and finds no new photos by itself while the switch is off. The status line then says "Backing up
+  3 chosen items". A photo already on the server says so instead. Not yet: "Waiting for Wi-Fi" and
   "Waiting to charge", which need those settings first; a force-quit app stops until it is opened.
 
 ## States

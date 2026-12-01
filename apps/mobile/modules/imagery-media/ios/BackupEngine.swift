@@ -9,8 +9,11 @@ import UIKit
 struct BackupConfig {
   var url: String?
   var token: String?
+  /// The runner may upload: backup is on, or there are photos chosen to back up with it off.
   var enabled: Bool
   var deviceName: String?
+  /// New photos join the queue by themselves, in a background wake too; off, only chosen ones do.
+  var automatic: Bool
 
   private static let service = "com.porksphere.imagery.backup"
 
@@ -20,7 +23,8 @@ struct BackupConfig {
       url: defaults.string(forKey: "imagery.backup.url"),
       token: readToken(),
       enabled: defaults.bool(forKey: "imagery.backup.enabled"),
-      deviceName: defaults.string(forKey: "imagery.backup.deviceName")
+      deviceName: defaults.string(forKey: "imagery.backup.deviceName"),
+      automatic: defaults.object(forKey: "imagery.backup.automatic") as? Bool ?? defaults.bool(forKey: "imagery.backup.enabled")
     )
   }
 
@@ -29,6 +33,7 @@ struct BackupConfig {
     defaults.set(url, forKey: "imagery.backup.url")
     defaults.set(enabled, forKey: "imagery.backup.enabled")
     defaults.set(deviceName, forKey: "imagery.backup.deviceName")
+    defaults.set(automatic, forKey: "imagery.backup.automatic")
     Self.writeToken(token)
   }
 
@@ -314,7 +319,7 @@ final class BackupEngine: NSObject, URLSessionTaskDelegate, URLSessionDataDelega
 
   /// Photos taken since the newest one TypeScript queued join the queue, for a background wake.
   func detectNew() {
-    guard let newest = Double(store.meta("newest") ?? ""), newest > 0 else {
+    guard BackupConfig.load().automatic, let newest = Double(store.meta("newest") ?? ""), newest > 0 else {
       return
     }
     let options = PHFetchOptions()

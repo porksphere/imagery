@@ -42,6 +42,9 @@ function backupLine(backup: BackupStatus): string {
     case 'preparing':
       return 'Getting ready…'
     case 'uploading':
+      if (!backup.enabled) {
+        return `Backing up ${backup.requested.toLocaleString()} chosen ${backup.requested === 1 ? 'item' : 'items'}`
+      }
       return `Backing up · ${of}`
     case 'paused':
       return backup.message ?? `Paused · ${of} backed up`
@@ -110,7 +113,7 @@ export default function AccountScreen() {
             </Section>
             <Section
               title="Backup"
-              footer="Photos and videos back up newest first, with their Live Photo videos and edits. iOS carries on with the uploads after you leave Imagery, and wakes it now and then to back up new photos."
+              footer="Photos and videos back up newest first, with their Live Photo videos and edits. iOS carries on with the uploads after you leave Imagery, and wakes it now and then to back up new photos. With it off, the photos you choose still back up: Back Up in a photo’s menu, or in Select."
             >
               <Row label="Back Up This iPhone">
                 <Switch value={backup.enabled} onValueChange={setBackupEnabled} />

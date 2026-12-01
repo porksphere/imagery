@@ -19,7 +19,9 @@ import Animated, {
 } from 'react-native-reanimated'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, recoverAssets, setFavorite, shareAsset } from '@/lib/actions'
+import { useAccount } from '@/core/account'
 import { useAlbums } from '@/lib/albums'
+import { backUp } from '@/lib/back-up'
 import { useAssetDetails, usePlace } from '@/lib/asset-details'
 import { dateTitle, dayTitle, timeTitle } from '@/lib/format'
 import { findAsset, type GridAsset, isRemote, listFromKey, useAssets } from '@/lib/library'
@@ -196,6 +198,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const list = listFromKey(scopeKey)
   const { assets } = useAssets(list.scope, list.filter)
   const albums = useAlbums()
+  const account = useAccount()
   // The grid opened this page, so the list is already loaded; where it starts is fixed at open.
   const [start] = useState(() => Math.max(0, assets.findIndex((a) => a.id === id)))
   const [index, setIndex] = useState(start)
@@ -561,6 +564,11 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
               <Stack.Toolbar.MenuAction icon="plus.square.on.square" onPress={() => duplicateAsset(current.id)}>
                 Duplicate
               </Stack.Toolbar.MenuAction>
+              {account && (
+                <Stack.Toolbar.MenuAction icon="icloud.and.arrow.up" onPress={() => backUp([current.id])}>
+                  Back Up
+                </Stack.Toolbar.MenuAction>
+              )}
             </Stack.Toolbar.Menu>
             <Stack.Toolbar.Menu inline>
               <Stack.Toolbar.Menu title="Add to Album" icon="rectangle.stack.badge.plus">

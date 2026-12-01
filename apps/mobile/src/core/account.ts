@@ -73,7 +73,7 @@ export async function signOut(): Promise<void> {
   setValue('server.user', null)
   // The background runner keeps its own copy of the token; it goes too, with its queue.
   ImageryMedia?.forgetBackup?.()
-  ImageryMedia?.configureBackup?.(null, null, false, null)
+  ImageryMedia?.configureBackup?.(null, null, false, null, false)
   account = null
   notify()
   remoteChanged()

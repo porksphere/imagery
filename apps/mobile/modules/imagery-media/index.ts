@@ -54,7 +54,7 @@ interface ImageryMediaModule {
   libraryChanges(token: string | null): Promise<LibraryChanges>
   /** What the runner needs to reach the server with no JavaScript running; the token is kept in
    *  the Keychain. Turning backup off drops the uploads under way. */
-  configureBackup(url: string | null, token: string | null, enabled: boolean, deviceName: string | null): void
+  configureBackup(url: string | null, token: string | null, enabled: boolean, deviceName: string | null, automatic: boolean): void
   /** Assets to back up, by local identifier, with their creation times (ms); one already queued
    *  keeps its state. */
   enqueueBackup(ids: string[], created: number[]): void
@@ -116,7 +116,7 @@ export interface TileRect {
   height: number
 }
 
-export type GridMenuAction = 'copy' | 'duplicate' | 'share' | 'favorite' | 'unfavorite' | 'album' | 'delete' | 'recover'
+export type GridMenuAction = 'copy' | 'duplicate' | 'share' | 'favorite' | 'unfavorite' | 'album' | 'delete' | 'recover' | 'backup'
 
 export interface PhotoGridHandle {
   /** The tile's rect in the window, scrolled into view first if it is out of sight. */

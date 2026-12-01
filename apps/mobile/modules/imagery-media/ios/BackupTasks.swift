@@ -52,6 +52,10 @@ public final class ImageryAppDelegate: ExpoAppDelegateSubscriber {
     processing.requiresNetworkConnectivity = true
     processing.requiresExternalPower = false
     try? BGTaskScheduler.shared.submit(processing)
+    // The short wakes are for finding new photos, which only automatic backup does.
+    guard BackupConfig.load().automatic else {
+      return
+    }
     let refresh = BGAppRefreshTaskRequest(identifier: Self.refresh)
     refresh.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
     try? BGTaskScheduler.shared.submit(refresh)
