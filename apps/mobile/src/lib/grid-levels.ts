@@ -3,12 +3,19 @@ import { useSyncExternalStore } from 'react'
 
 /**
  * The grid's densities, which a pinch moves between. Photos on a phone-width window goes 3, 5, 9
- * and 17 across (counted off a recording); wider windows start wider.
+ * and 17 across (counted off a recording), and a phone opens up further, to one photo a row;
+ * wider windows start wider.
  */
 export function levelsFor(width: number): readonly number[] {
   if (width >= 1000) return [7, 13, 21, 31]
   if (width >= 700) return [5, 9, 17, 25]
-  return [3, 5, 9, 17]
+  return [1, 3, 5, 9, 17]
+}
+
+/** Where a grid opens before the reader has pinched: three across on a phone, past the single
+ *  column, and the sparsest density elsewhere. */
+export function defaultLevel(levels: readonly number[]): number {
+  return levels[0] === 1 && levels.length > 1 ? 1 : 0
 }
 
 const px = (n: number) => PixelRatio.roundToNearestPixel(n / PixelRatio.get())
@@ -41,11 +48,12 @@ export function geometry(width: number, columns: number, count: number): Geometr
   return { columns, gap, tile, pitch: tile + gap, rows: Math.ceil(count / columns) }
 }
 
-// The level is the reader's, kept across grids for the session, as Photos keeps it.
-let level = 0
+// The level is the reader's, kept across grids for the session, as Photos keeps it; none until
+// they pinch, so each grid opens at its default.
+let level: number | null = null
 const listeners = new Set<() => void>()
 
-export function useGridLevel(): [number, (next: number) => void] {
+export function useGridLevel(): [number | null, (next: number) => void] {
   const current = useSyncExternalStore(
     (listener) => {
       listeners.add(listener)

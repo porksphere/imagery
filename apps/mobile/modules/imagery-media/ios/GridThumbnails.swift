@@ -125,6 +125,14 @@ final class GridThumbnails {
   }
 
   /// The picture is sharp enough when its shorter side covers the tile's.
+  /// The short side of the server's thumbnails; a tile wider than that, a photo a row, is drawn
+  /// from its preview instead.
+  static let remoteThumbnailSide: CGFloat = 400
+
+  static func remoteKind(pixels: CGFloat) -> String {
+    pixels > remoteThumbnailSide * 1.1 ? "preview" : "thumbnail"
+  }
+
   static func sharpness(_ image: UIImage) -> CGFloat {
     min(image.size.width, image.size.height) * image.scale
   }
@@ -142,7 +150,7 @@ final class GridThumbnails {
   /// quick one first and the sharp one after, is kept and handed to `deliver` on the main thread.
   func request(_ identifier: String, pixels: CGFloat, _ deliver: @escaping (UIImage?, Bool) -> Void) -> GridRequest? {
     if Self.isRemote(identifier) {
-      guard let url = remoteURL(identifier, kind: "thumbnail") else {
+      guard let url = remoteURL(identifier, kind: Self.remoteKind(pixels: pixels)) else {
         return nil
       }
       let task = fetchRemote(url) { [weak self] image in
@@ -341,8 +349,12 @@ final class TileView: UIView {
       }
     }
     let have = picture.map(GridThumbnails.sharpness) ?? 0
-    // The server has one thumbnail size: once it is up there is nothing sharper to ask for.
-    let wanted = GridThumbnails.isRemote(next.localID) ? 1 : next.pixels * 0.9
+    // The server has a thumbnail and a preview: once the one a tile this size asks for is up,
+    // there is nothing sharper to ask for.
+    let remote = GridThumbnails.isRemote(next.localID)
+    let wanted = remote
+      ? (GridThumbnails.remoteKind(pixels: next.pixels) == "preview" ? GridThumbnails.remoteThumbnailSide + 1 : 1)
+      : next.pixels * 0.9
     if have < wanted && !(waiting && requestedPixels >= wanted) {
       cancelRequest()
       requestToken += 1

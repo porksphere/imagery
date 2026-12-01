@@ -36,8 +36,10 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   above it, as in Photos, and holds there
   as photos arrive until the reader scrolls away. A tile out of sight when the viewer closes on its
   photo is scrolled into the middle first.
-- **Pinch:** moves between densities, 3, 5, 9 and 17 across on a phone (counted off Photos):
-  gaps of five, five, three and no device pixels, corners of seven, seven, four and none. Mid-pinch
+- **Pinch:** moves between densities, 3, 5, 9 and 17 across on a phone (counted off Photos), and
+  out past three to one photo a row: gaps of five, five, five, three and no device pixels, corners
+  of seven, seven, seven, four and none. A grid opens at three across. Server photos a row wide
+  are drawn from their previews, the thumbnails being too small for it. Mid-pinch
   the density the pinch is leaving and the one it is reaching are both on screen at the same cell
   size, their cells on the same lines, so the grid reads as one grid whose cells crossfade from one
   photo into another: the sparser density fades out between 20% and 80% of the way over the denser

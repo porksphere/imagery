@@ -7,7 +7,7 @@ import { useAccount } from '@/core/account'
 import { database } from '@/core/db'
 import { useAlbums } from '@/lib/albums'
 import { duration, itemCount } from '@/lib/format'
-import { gapFor, levelsFor, radiusFor, useGridLevel } from '@/lib/grid-levels'
+import { defaultLevel, gapFor, levelsFor, radiusFor, useGridLevel } from '@/lib/grid-levels'
 import { useAspectRatioGrid } from '@/lib/grid-options'
 import { FILTERS, type Filter, isRemote, listKey, type Scope, timelineQuery, useAssets, useTimelineGeneration } from '@/lib/library'
 import { registerGrid } from '@/lib/diagnostics'
@@ -52,7 +52,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   const [width, setWidth] = useState(0)
   const [storedLevel, setLevel] = useGridLevel()
   const densities = useMemo(() => [...levelsFor(width)], [width])
-  const level = Math.min(storedLevel, densities.length - 1)
+  const level = Math.min(storedLevel ?? defaultLevel(densities), densities.length - 1)
   const key = listKey(scope, filter)
   const [selecting, setSelecting] = useState(false)
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
