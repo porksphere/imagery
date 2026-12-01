@@ -244,7 +244,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   private var ghosts: [Int: GhostLevel] = [:]
   private var settleLink: CADisplayLink?
   private var settleStart: CFTimeInterval = 0
-  private var settleFrom: (size: CGFloat, point: CGPoint) = (0, .zero)
+  private var settleFrom: CGFloat = 0
   private var settleTarget = 0
   /// What the last pinch planned and where it ended, for the diagnostics report.
   private var lastPinch: [String: Any] = [:]
@@ -328,7 +328,9 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       tilesChanged = false
       refreshVisibleTiles()
     }
+    applyLift()
     setNeedsLayout()
+    warmSoon()
   }
 
   // MARK: - Reading the database
@@ -390,6 +392,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
         keep(anchor)
       }
     }
+    applyLift()
     if pinnedToEnd {
       pinToEnd()
     }
@@ -401,6 +404,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   }
 
   private func insetsDidChange() {
+    applyLift()
     if pinnedToEnd {
       pinToEnd()
     }
@@ -413,6 +417,27 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
 
   private var geometry: GridGeometry {
     GridGeometry(width: collectionView.bounds.width, level: layout.level, count: ids.count)
+  }
+
+  /// The bars' and the home indicator's insets, without the lift below.
+  private var systemInsets: (top: CGFloat, bottom: CGFloat) {
+    let adjusted = collectionView.adjustedContentInset
+    let own = collectionView.contentInset
+    return (adjusted.top - own.top, adjusted.bottom - own.bottom)
+  }
+
+  /// Content shorter than the space between the bars is pushed down to sit at the bottom, against
+  /// the newest, as Photos keeps a short library: the list's own top inset makes up the difference.
+  private func applyLift() {
+    // Mid-pinch the list is transformed; the lift follows the density it settles on.
+    guard zoom == nil else {
+      return
+    }
+    let system = systemInsets
+    let lift = ZoomMath.lift(geometry, height: collectionView.bounds.height, insetTop: system.top, insetBottom: system.bottom)
+    if abs(collectionView.contentInset.top - lift) > 0.5 {
+      collectionView.contentInset.top = lift
+    }
   }
 
   private var topBound: CGFloat {
@@ -464,11 +489,39 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
     if !decelerate {
       pinnedToEnd = abs(scrollView.contentOffset.y - bottomBound) < 1
+      warmSoon()
     }
   }
 
   func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
     pinnedToEnd = abs(scrollView.contentOffset.y - bottomBound) < 1
+    warmSoon()
+  }
+
+  private var warmToken = 0
+
+  /// Once the grid holds still, the thumbnails a pinch could show around the middle of the screen
+  /// are fetched, small: the densest grid's worth, so whichever density a pinch reaches, its tiles
+  /// have a picture at once rather than a blank square while PhotoKit answers.
+  private func warmSoon() {
+    warmToken += 1
+    let token = warmToken
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+      guard let self, self.warmToken == token, self.zoom == nil, !self.collectionView.isDragging,
+        !self.collectionView.isDecelerating, let densest = self.levels.last, let middle = self.centerItem()
+      else {
+        return
+      }
+      let dense = GridGeometry(width: self.collectionView.bounds.width, level: densest, count: self.localIDs.count)
+      let rows = Int(ceil(self.collectionView.bounds.height / max(1, dense.pitch) * 1.2))
+      let reach = rows / 2 * dense.columns + dense.columns
+      let first = max(0, middle.index - reach)
+      let last = min(self.localIDs.count - 1, middle.index + reach)
+      guard first <= last else {
+        return
+      }
+      self.thumbnails.warm(Array(self.localIDs[first...last]), pixels: dense.tile * self.scale)
+    }
   }
 
   // MARK: - Tiles
@@ -773,7 +826,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
 
     let width = collectionView.bounds.width
     let geometries = levels.map { GridGeometry(width: width, level: $0, count: ids.count) }
-    let inset = collectionView.adjustedContentInset
+    let inset = systemInsets
     let plan = ZoomMath.plan(
       geometries: geometries,
       base: levelIndex,
@@ -790,7 +843,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       geometries: geometries,
       pitches: pitches,
       size: ZoomMath.rubberBanded(pitches[levelIndex] * scale, pitches),
-      point: focal
+      point: plan.anchors[levelIndex]
     )
     trace = []
     traceStart = CACurrentMediaTime()
@@ -836,7 +889,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     }
     settleTarget = min(last, max(0, target))
     lastPinch["released"] = ["position": Double(position), "velocity": Double(velocity), "target": settleTarget]
-    settleFrom = (zoom.size, zoom.point)
+    settleFrom = zoom.size
     settleStart = CACurrentMediaTime()
     let link = CADisplayLink(target: self, selector: #selector(settleStep))
     link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
@@ -844,7 +897,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     settleLink = link
   }
 
-  /// A critically damped spring from where the pinch let go to the chosen density at rest.
+  /// A critically damped spring from where the pinch let go to the chosen density at rest. Only the
+  /// size springs: where each density is drawn follows from it (`drift`), so at rest it is home.
   @objc private func settleStep() {
     guard var zoom else {
       settleLink?.invalidate()
@@ -853,17 +907,10 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     }
     let t = CGFloat(CACurrentMediaTime() - settleStart)
     let omega = Self.settleStiffness
-    let decay = exp(-omega * t)
     let size = zoom.pitches[settleTarget]
-    let point = zoom.plan.anchors[settleTarget]
-    func spring(_ from: CGFloat, _ to: CGFloat) -> CGFloat {
-      let d = from - to
-      return to + d * (1 + omega * t) * decay
-    }
-    zoom.size = spring(settleFrom.size, size)
-    zoom.point = CGPoint(x: spring(settleFrom.point.x, point.x), y: spring(settleFrom.point.y, point.y))
+    zoom.size = size + (settleFrom - size) * (1 + omega * t) * exp(-omega * t)
     self.zoom = zoom
-    let close = abs(zoom.size - size) < 0.05 && abs(zoom.point.x - point.x) < 0.25 && abs(zoom.point.y - point.y) < 0.25
+    let close = abs(zoom.size - size) < 0.05
     if t >= Self.settleLongest || close {
       settleLink?.invalidate()
       settleLink = nil
@@ -893,24 +940,25 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     let fade = min(1, max(0, (position - CGFloat(front) - ZoomMath.crossfadeFrom) / (ZoomMath.crossfadeTo - ZoomMath.crossfadeFrom)))
     ensureGhost(front)
     ensureGhost(back)
-    // Both move sideways together, so their cells stay on the same lines: by what the front needs
-    // while it shows and by what the back needs as it takes over, and always as far as the back,
-    // which is never smaller than the screen, needs to fill it from side to side.
-    let preferred = sideShift(front, zoom: zoom) * (1 - fade) + sideShift(back, zoom: zoom) * fade
-    let shift = back == front ? preferred : sideShift(back, zoom: zoom, from: preferred)
+    let moved = drift(position, zoom: zoom)
+    let point = CGPoint(x: zoom.point.x + moved.x, y: zoom.point.y + moved.y)
+    // Where the front has drawn in from the screen's sides, the back, never smaller than the
+    // screen, is kept filling them; both move together, so their cells stay on the same lines.
+    // Nothing while the front is at rest and fills the screen itself, and a few points at most.
+    let shift = back == front ? 0 : sideShift(back, zoom: zoom, point: point) * leftRest(front, zoom: zoom)
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     var row: [Double] = [
       (CACurrentMediaTime() - traceStart) * 1000, settleLink == nil ? 0 : 1,
       Double(finger.scale), Double(finger.point.x), Double(finger.point.y), Double(finger.touches),
-      Double(zoom.size), Double(zoom.point.x), Double(zoom.point.y), Double(position), Double(fade), Double(shift),
+      Double(zoom.size), Double(point.x), Double(point.y), Double(position), Double(fade), Double(shift),
     ]
     for level in back == front ? [front, -1] : [front, back] {
       guard level >= 0, let view = layerView(level) else {
         row += [-1, 0, 0, 0, 0, -1, -1]
         continue
       }
-      let placed = placement(level, zoom: zoom, shift: shift)
+      let placed = placement(level, zoom: zoom, point: point, shift: shift)
       let rows = (view as? GhostLevel)?.rows
       row += [
         Double(level), Double(level == front ? 1 - fade : 1), Double(placed.scale),
@@ -930,7 +978,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       guard !view.isHidden else {
         continue
       }
-      let placed = placement(level, zoom: zoom, shift: shift)
+      let placed = placement(level, zoom: zoom, point: point, shift: shift)
       view.alpha = alpha
       view.layer.zPosition = level == front ? 1 : 0
       view.transform = placed.transform
@@ -943,27 +991,55 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     CATransaction.commit()
   }
 
-  /// How far a density has to move sideways to meet the screen's edges: one wider than the screen
-  /// fills it from side to side, one narrower stays inside it. Never more than half a cell, and
-  /// nothing for the density the pinch began on, which scales about the pinch's point untouched.
-  private func sideShift(_ level: Int, zoom: Zoom, from shift: CGFloat = 0) -> CGFloat {
+  /// How far the grid has moved from the pinch's point: each density at rest lies where it will be
+  /// laid out (its anchor), and between two the move follows the cell size, so a density is home
+  /// the moment it alone shows and nothing jumps into place at the end. Shared out by size rather
+  /// than by position, the back's edges travel in straight lines to the screen's and never come
+  /// inside it on the way. The density the pinch began on starts exactly where it was.
+  private func drift(_ position: CGFloat, zoom: Zoom) -> CGPoint {
+    let last = zoom.pitches.count - 1
+    let p = min(CGFloat(last), max(0, position))
+    let i = min(Int(floor(p)), max(0, last - 1))
+    let from = zoom.plan.anchors[i]
+    let to = zoom.plan.anchors[min(i + 1, last)]
+    let span = last == 0 ? 0 : zoom.pitches[i] - zoom.pitches[i + 1]
+    let size = min(zoom.pitches[i], max(last == 0 ? zoom.size : zoom.pitches[i + 1], zoom.size))
+    let t = span > 0 ? (zoom.pitches[i] - size) / span : 0
+    return CGPoint(
+      x: from.x + (to.x - from.x) * t - zoom.point.x,
+      y: from.y + (to.y - from.y) * t - zoom.point.y
+    )
+  }
+
+  /// How far the front density has drawn in from its rest, 0 to 1 across its part of the pinch.
+  private func leftRest(_ level: Int, zoom: Zoom) -> CGFloat {
+    guard level + 1 < zoom.pitches.count else {
+      return 0
+    }
+    let k = zoom.size / zoom.pitches[level]
+    let smallest = zoom.pitches[level + 1] / zoom.pitches[level]
+    return min(1, max(0, (1 - k) / (1 - smallest)))
+  }
+
+  /// How far a density larger than the screen has to move sideways to fill it from side to side.
+  private func sideShift(_ level: Int, zoom: Zoom, point: CGPoint) -> CGFloat {
     let k = max(0.01, zoom.size / zoom.pitches[level])
     let anchor = zoom.plan.anchors[level]
     let leftEdge = k * anchor.x
     let rightEdge = bounds.width - k * (bounds.width - anchor.x)
-    let x = min(max(zoom.point.x + shift, min(leftEdge, rightEdge)), max(leftEdge, rightEdge))
-    return x - zoom.point.x
+    let x = min(max(point.x, min(leftEdge, rightEdge)), max(leftEdge, rightEdge))
+    return x - point.x
   }
 
-  /// Draws a density at the pinch's scale with its anchor under the pinch's point, moved sideways by
-  /// `shift`, and says which of its content the screen then shows, top to bottom.
-  private func placement(_ level: Int, zoom: Zoom, shift: CGFloat) -> (transform: CGAffineTransform, scale: CGFloat, top: CGFloat, bottom: CGFloat) {
+  /// Draws a density at the pinch's scale with its anchor under `point`, moved sideways by `shift`,
+  /// and says which of its content the screen then shows, top to bottom.
+  private func placement(_ level: Int, zoom: Zoom, point: CGPoint, shift: CGFloat) -> (transform: CGAffineTransform, scale: CGFloat, top: CGFloat, bottom: CGFloat) {
     let k = max(0.01, zoom.size / zoom.pitches[level])
     let anchor = zoom.plan.anchors[level]
     let offset = zoom.plan.offsets[level]
     let center = CGPoint(x: bounds.midX, y: bounds.midY)
-    let x = zoom.point.x + shift
-    let y = zoom.point.y
+    let x = point.x + shift
+    let y = point.y
     // A view scales about its centre, so the translation carries the centre's share.
     let transform = CGAffineTransform(
       a: k, b: 0, c: 0, d: k,
@@ -1026,6 +1102,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     if target != zoom.plan.base, target < levels.count {
       levelIndex = target
       layout.level = levels[target]
+      applyLift()
       collectionView.layoutIfNeeded()
       collectionView.contentOffset = CGPoint(x: 0, y: zoom.plan.offsets[target])
       collectionView.layoutIfNeeded()
@@ -1055,6 +1132,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       onLevel(["level": target])
     }
     setNeedsLayout()
+    warmSoon()
   }
 
   /// Puts the grid back at once, as it was before the pinch, when what it shows changes under it.

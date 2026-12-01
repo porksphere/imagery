@@ -31,7 +31,9 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
 - **Grid:** square crops, edge to edge, five device pixels between columns and between rows alike
   (1.67pt on a 3x screen), each cell barely rounded: seven device pixels, continuous. Three columns
   at rest on a phone. It opens at the newest, the last row resting on the bottom inset with nothing
-  under it (no count of photos and videos: the subtitle already counts the items), and holds there
+  under it (no count of photos and videos: the subtitle already counts the items); a library too
+  short to fill the screen at a density sits at the bottom, against the newest, with the space
+  above it, as in Photos, and holds there
   as photos arrive until the reader scrolls away. A tile out of sight when the viewer closes on its
   photo is scrolled into the middle first.
 - **Pinch:** moves between densities, 3, 5, 9 and 17 across on a phone (counted off Photos):
@@ -40,10 +42,13 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   size, their cells on the same lines, so the grid reads as one grid whose cells crossfade from one
   photo into another: the sparser density fades out between 20% and 80% of the way over the denser
   one, which is opaque behind it and shows past the sparser one's edges. The grid scales about the
-  point the pinch began on (moving the two fingers together scales, never pans, it); the densities
-  move sideways together, by at most half a cell, only so the one behind always reaches both sides
-  of the screen. At the end of the photos, space can open under the last row while pinching, and
-  closes as it settles. One pinch carries on through the densities; past the first and last the
+  point the pinch began on (moving the two fingers together scales, never pans, it), or about the
+  nearest photo where the pinch began beyond them. Each density lies exactly where it will be laid
+  out the moment it alone shows, so nothing jumps into place at the end: the move there, at most
+  half a cell sideways and whatever the ends of the photos ask up and down, is shared out across
+  the way from one density to the next, by cell size, which keeps the one behind reaching both
+  sides of the screen throughout. Tiles a pinch could reveal around the middle of the screen have
+  their thumbnails fetched, small, once the grid holds still, so none shows blank. One pinch carries on through the densities; past the first and last the
   grid gives up to a quarter and springs back. Let go, it settles on the nearest density, or the
   next one in the pinch's direction when flicked. The density holds across grids for the session.
   Not yet: the month label over the densest grid and the date under the title at three across,

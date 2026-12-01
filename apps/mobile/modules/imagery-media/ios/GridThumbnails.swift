@@ -169,6 +169,21 @@ final class GridThumbnails {
     return .photo(id)
   }
 
+  private var warming = Set<String>()
+
+  /// Fetches small thumbnails for photos not already held, into the same cache the tiles draw from.
+  /// Photos only on the server are left to their ThumbHashes.
+  func warm(_ identifiers: [String], pixels: CGFloat) {
+    for identifier in identifiers where !Self.isRemote(identifier) && cached(identifier) == nil && !warming.contains(identifier) {
+      warming.insert(identifier)
+      _ = request(identifier, pixels: pixels) { [weak self] _, final in
+        if final {
+          self?.warming.remove(identifier)
+        }
+      }
+    }
+  }
+
   func cancel(_ request: GridRequest) {
     switch request {
     case .photo(let id):

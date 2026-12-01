@@ -154,6 +154,11 @@ enum ZoomMath {
   /// scrolled to bring the photo under the pinch to the pinch's row, as far as its content allows,
   /// and anchored at its own cell under the pinch, at the same spot in that cell as the pinch is in
   /// the photo it began on, so at rest a density is never more than half a cell from where it lies.
+  /// How far content shorter than the space between the bars is pushed down to sit at the bottom.
+  static func lift(_ geometry: GridGeometry, height: CGFloat, insetTop: CGFloat, insetBottom: CGFloat) -> CGFloat {
+    max(0, height - insetTop - insetBottom - geometry.height)
+  }
+
   static func plan(
     geometries: [GridGeometry],
     base: Int,
@@ -169,20 +174,22 @@ enum ZoomMath {
     let row = min(max(g.rows - 1, 0), max(0, Int(floor(contentY / g.pitch))))
     let column = min(g.columns - 1, max(0, Int(floor(focal.x / g.pitch))))
     let index = max(0, min(count - 1, row * g.columns + column))
-    // Where the pinch is in its cell, in cells (tile and gap). Left unclamped: in a gap, or above
-    // the first row, the other densities still have to put their cells on the same lines.
-    let u = (focal.x - CGFloat(column) * g.pitch) / g.pitch
-    let v = (contentY - CGFloat(row) * g.pitch) / g.pitch
+    // Where the pinch is in its cell, in cells (tile and gap). A pinch in the empty space beyond
+    // the photos pivots about the nearest of them.
+    let u = min(1, max(0, (focal.x - CGFloat(column) * g.pitch) / g.pitch))
+    let v = min(1, max(0, (contentY - CGFloat(row) * g.pitch) / g.pitch))
     var offsets: [CGFloat] = []
     var anchors: [CGPoint] = []
     for (j, level) in geometries.enumerated() {
       let ay = CGFloat(index / level.columns) * level.pitch + v * level.pitch
-      let top = -insetTop
-      let bottom = max(top, level.height + insetBottom - height)
+      // Content shorter than the screen sits at the bottom, against the newest, as in Photos.
+      let bottom = level.height + insetBottom - height
+      let top = min(-insetTop, bottom)
       let at = j == base ? offset : min(bottom, max(top, ay - focal.y))
       offsets.append(at)
       if j == base {
-        anchors.append(focal)
+        // The pinch's point itself, or the nearest photo's where it is beyond them.
+        anchors.append(CGPoint(x: (CGFloat(column) + u) * g.pitch, y: (CGFloat(row) + v) * g.pitch - offset))
         continue
       }
       let cell = min(level.columns - 1, max(0, Int((focal.x / level.pitch - u).rounded())))
