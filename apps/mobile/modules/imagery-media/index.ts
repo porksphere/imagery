@@ -64,6 +64,8 @@ interface ImageryMediaModule {
   retryFailedBackups(): void
   /** Signed out, or another server: the queue and its files are dropped. */
   forgetBackup(): void
+  /** The installed build's version and build number, as CI stamped them. */
+  bundleVersion(): { version: string; build: string }
   addListener<E extends keyof ImageryMediaEvents>(event: E, listener: ImageryMediaEvents[E]): { remove(): void }
 }
 

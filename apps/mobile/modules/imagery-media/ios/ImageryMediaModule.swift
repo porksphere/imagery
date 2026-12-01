@@ -57,6 +57,15 @@ public class ImageryMediaModule: Module {
       BackupEngine.shared.forget()
     }
 
+    // The version CI stamps into the built app, which the app config's version never sees.
+    Function("bundleVersion") { () -> [String: String] in
+      let info = Bundle.main.infoDictionary ?? [:]
+      return [
+        "version": info["CFBundleShortVersionString"] as? String ?? "",
+        "build": info["CFBundleVersion"] as? String ?? "",
+      ]
+    }
+
     View(PhotoGridView.self) {
       Events("onOpen", "onToggle", "onMenu", "onLevel")
 

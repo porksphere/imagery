@@ -23,8 +23,8 @@ export function registerGrid(name: string, grid: PhotoGridHandle): () => void {
 export async function diagnosticsReport(): Promise<string> {
   const window = Dimensions.get('window')
   const report: Record<string, unknown> = {
-    app: Constants.expoConfig?.version ?? null,
-    build: Constants.nativeBuildVersion ?? null,
+    app: ImageryMedia?.bundleVersion?.().version || Constants.expoConfig?.version || null,
+    build: ImageryMedia?.bundleVersion?.().build || null,
     os: `${Platform.OS} ${String(Platform.Version)}`,
     window: [window.width, window.height, window.scale],
     safeArea: initialWindowMetrics?.insets ?? null,
