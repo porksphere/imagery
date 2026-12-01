@@ -7,6 +7,7 @@ import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } 
 import { FlatList, PlatformColor, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler'
 import Animated, {
+  cancelAnimation,
   Easing,
   FadeIn,
   FadeOut,
@@ -14,7 +15,7 @@ import Animated, {
   runOnUI,
   useAnimatedStyle,
   useSharedValue,
-  withDecay,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated'
 import { SafeAreaView } from 'react-native-safe-area-context'
@@ -28,6 +29,7 @@ import { dateTitle, dayTitle, timeTitle } from '@/lib/format'
 import { findAsset, type GridAsset, isRemote, listFromKey, useAssets } from '@/lib/library'
 import { imageSource, remoteVideoSource } from '@/lib/media-source'
 import { noteVideo } from '@/lib/diagnostics'
+import { withFling } from '@/lib/fling'
 import { hideTile, measureTile, type Rect, takeOrigin } from '@/lib/viewer-transition'
 import { LivePhotoView } from '../../modules/imagery-media'
 import { StatusBarCapture } from '../../modules/nav-bar-title'
@@ -43,7 +45,13 @@ const CLOSE_DISTANCE = 0.08
 const CLOSE_VELOCITY = 800
 /** How far the info comes up before it scrolls, as a share of the screen: Photos' lower half. */
 const INFO_SHARE = 0.5
-const INFO_TIMING = { duration: 320, easing: Easing.out(Easing.cubic) }
+/** The info moves on springs, as Photos' does: a release carries its speed into the settle, and
+ *  opening it lands with a little give. */
+const INFO_SPRING = { dampingRatio: 0.78, duration: 420 }
+/** Back into an edge it was pulled or flung past, as a scroll view comes back. */
+const INFO_EDGE = { dampingRatio: 1, duration: 380 }
+/** Closing never bounces: past its rest the photo would shrink below the screen's fit. */
+const INFO_CLOSE = { dampingRatio: 1, duration: 360, overshootClamping: true }
 /** A drag of the info faster than this (points a second) opens or closes it, however far it went. */
 const INFO_FLICK = 500
 
@@ -231,6 +239,9 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const dragSpeed = useSharedValue(0)
   const dragLastY = useSharedValue(0)
   const dragLastTime = useSharedValue(0)
+  // A fling that ran past the top of the open info: the photo and the panel go down together, the
+  // photo at its full width, and come back, rather than the photo starting to shrink back to fit.
+  const bouncing = useSharedValue(false)
   const root = useRef<ComponentRef<typeof View>>(null)
   const pager = useRef<FlatList<GridAsset>>(null)
   const started = useRef(false)
@@ -251,30 +262,42 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
     setInfoShown(true)
     setInfoOpen(true)
     infoOn.value = true
-    infoY.value = withTiming(reveal.value, INFO_TIMING)
-  }, [infoY, infoOn, reveal])
+    bouncing.value = false
+    infoY.value = withSpring(reveal.value, INFO_SPRING)
+  }, [infoY, infoOn, reveal, bouncing])
 
   const hideInfo = useCallback(() => {
     setInfoOpen(false)
     infoOn.value = false
-    infoY.value = withTiming(0, INFO_TIMING, (done) => {
+    bouncing.value = false
+    infoY.value = withSpring(0, INFO_CLOSE, (done) => {
       if (done) runOnJS(setInfoShown)(false)
     })
-  }, [infoY, infoOn])
+  }, [infoY, infoOn, bouncing])
 
   // The info's drag, shared by the photo and the panel, made once.
   const infoDrag = useMemo(() => {
-    const settleTo = (target: number) => {
+    // iOS's rubber band: the further past the edge, the less each point of finger moves it.
+    const rubber = (over: number, span: number) => {
+      'worklet'
+      return (1 - 1 / ((over * 0.55) / Math.max(1, span) + 1)) * span
+    }
+    const settleTo = (target: number, velocity: number) => {
       'worklet'
       infoOn.value = target > 0
+      bouncing.value = false
       runOnJS(setInfoOpen)(target > 0)
-      infoY.value = withTiming(target, INFO_TIMING, (done) => {
+      infoY.value = withSpring(target, { ...(target > 0 ? INFO_SPRING : INFO_CLOSE), velocity }, (done) => {
         if (done && target === 0) runOnJS(setInfoShown)(false)
       })
     }
     return {
       start: () => {
         'worklet'
+        cancelAnimation(infoY)
+        // Caught mid-bounce above the top, the drag goes on moving the page; anywhere else it is an
+        // ordinary drag.
+        if (bouncing.value && infoY.value >= reveal.value) bouncing.value = false
         dragStart.value = infoY.value
         dragSpeed.value = 0
         dragLastTime.value = 0
@@ -287,9 +310,12 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
         dragSpeed.value = dragLastTime.value === 0 || dt > 100 ? 0 : dragSpeed.value * 0.4 + speed * 0.6
         dragLastY.value = translationY
         dragLastTime.value = now
-        const max = Math.max(reveal.value, panelLength.value)
+        const shown = reveal.value
+        const max = Math.max(shown, panelLength.value)
         const y = dragStart.value - translationY
-        infoY.value = y < 0 ? 0 : y > max ? max + (y - max) * 0.25 : y
+        if (y > max) infoY.value = max + rubber(y - max, shown)
+        else if (bouncing.value && y < shown) infoY.value = shown - rubber(shown - y, shown)
+        else infoY.value = Math.max(0, y)
       },
       release: (canceled: boolean, velocityY: unknown) => {
         'worklet'
@@ -298,19 +324,28 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
         const y = infoY.value
         const v = typeof velocityY === 'number' && velocityY !== 0 ? velocityY : dragSpeed.value
         if (!infoOn.value) {
-          settleTo(!canceled && (v < -INFO_FLICK || (v < INFO_FLICK && y > shown * 0.35)) ? shown : 0)
+          settleTo(!canceled && (v < -INFO_FLICK || (v < INFO_FLICK && y > shown * 0.35)) ? shown : 0, -v)
+        } else if (bouncing.value && y < shown) {
+          infoY.value = withSpring(shown, { ...INFO_EDGE, velocity: -v }, (done) => {
+            if (done) bouncing.value = false
+          })
         } else if (y < shown * 0.8 || (v > INFO_FLICK && y < shown * 1.1)) {
-          settleTo(0)
+          settleTo(0, -v)
         } else if (y > max) {
-          infoY.value = withTiming(max, INFO_TIMING)
+          infoY.value = withSpring(max, { ...INFO_EDGE, velocity: -v })
         } else if (y < shown) {
-          infoY.value = withTiming(shown, INFO_TIMING)
+          infoY.value = withSpring(shown, { ...INFO_EDGE, velocity: -v })
         } else {
-          infoY.value = withDecay({ velocity: -v, clamp: [shown, max] })
+          // Flung, it coasts, and runs past the top or the end and comes back, as a scroll view
+          // does; the photo keeps its full width while it is past the top.
+          bouncing.value = true
+          infoY.value = withFling(-v, shown, max, () => {
+            bouncing.value = false
+          })
         }
       },
     }
-  }, [infoOn, infoY, reveal, panelLength, dragStart, dragSpeed, dragLastY, dragLastTime])
+  }, [infoOn, infoY, reveal, panelLength, dragStart, dragSpeed, dragLastY, dragLastTime, bouncing])
 
   // The filmstrip moves the viewer through the photos it passes.
   const scrub = useCallback((i: number) => {
@@ -382,6 +417,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
     if (infoY.value > 0) {
       setInfoOpen(false)
       infoOn.value = false
+      bouncing.value = false
       infoY.value = withTiming(0, { duration: 180, easing: Easing.out(Easing.cubic) })
       await new Promise((resolve) => setTimeout(resolve, 180))
       setInfoShown(false)
@@ -396,7 +432,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
       requestAnimationFrame(() => router.back())
     }
     runOnUI(flyHome)(f, inPage(tile, page), done)
-  }, [page, current, f, infoY, infoOn])
+  }, [page, current, f, infoY, infoOn, bouncing])
 
   // The tile is measured as the drag starts, so a release flies home without waiting on it.
   const beginDrag = useCallback(() => {
@@ -491,11 +527,12 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
 
   const pagesStyle = useAnimatedStyle(() => {
     const shown = reveal.value
-    const y = infoY.value
+    const y = bouncing.value ? Math.max(infoY.value, shown) : infoY.value
+    const below = bouncing.value ? Math.max(0, shown - infoY.value) : 0
     const p = shown > 0 ? Math.min(1, y / shown) : 0
     return {
       opacity: f.pages.value,
-      transform: [{ translateY: fillShift.value * p - Math.max(0, y - shown) }, { scale: 1 + (fillScale.value - 1) * p }],
+      transform: [{ translateY: fillShift.value * p - Math.max(0, y - shown) + below }, { scale: 1 + (fillScale.value - 1) * p }],
     }
   })
   const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -infoY.value }] }))

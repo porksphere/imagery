@@ -38,8 +38,10 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   finger, as the photo grows to the screen's width and settles centred in the top half (a tall
   screenshot shows its middle); let go past a third of the way, or flicked up, it opens, and
   otherwise goes back. Open, the photo and the info are one page: scrolling the info carries the
-  photo up off the top, it coasts when flicked, and pulling it down past its start, or flicking it
-  down there, puts the photo back. The info button does the same and, filled while the info is up,
+  photo up off the top, it coasts when flicked, as a scroll view does, and a flick that reaches the
+  top or the end runs past it and springs back, the photo keeping its full width; pulling it down
+  past its start, or flicking it down there, puts the photo back. It moves on springs throughout:
+  a release carries its speed into the settle, and opening lands with a little give. The info button does the same and, filled while the info is up,
   takes it away again, as does a tap on the photo. The title goes while it is up; the filmstrip
   and the pills stay where they are and fade as the panel slides up over them, and come back as it
   slides down off them.
