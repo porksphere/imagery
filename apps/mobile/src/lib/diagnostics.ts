@@ -16,8 +16,9 @@ export function registerGrid(name: string, grid: PhotoGridHandle): () => void {
 
 /**
  * A report of what a screen recording can't show, to paste into a bug report: the grids' insets,
- * bounds and offsets as UIKit has them, the last pinch's plan, and where backup stands. It holds
- * no photos, names or addresses.
+ * bounds and offsets as UIKit has them, the last pinch's plan and every frame of it (each layer's
+ * scale, offset and opacity, and the fingers), and where backup stands. It holds no photos, names
+ * or addresses.
  */
 export async function diagnosticsReport(): Promise<string> {
   const window = Dimensions.get('window')
@@ -43,5 +44,6 @@ export async function diagnosticsReport(): Promise<string> {
   } catch (error) {
     report.backupError = error instanceof Error ? error.message : String(error)
   }
-  return JSON.stringify(report, null, 2)
+  // Compact: the pinch trace is hundreds of rows of numbers, one line each would bury the rest.
+  return JSON.stringify(report)
 }

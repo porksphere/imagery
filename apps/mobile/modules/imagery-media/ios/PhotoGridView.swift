@@ -21,6 +21,8 @@ private final class GhostLevel: UIView {
   private let make: (Int) -> TileContent
   private let count: Int
   private var made: ClosedRange<Int>?
+  /** The rows drawn so far, for the pinch trace. */
+  var rows: ClosedRange<Int>? { made }
 
   init(
     frame: CGRect,
@@ -230,6 +232,18 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   private var settleTarget = 0
   /// What the last pinch planned and where it ended, for the diagnostics report.
   private var lastPinch: [String: Any] = [:]
+  /// The last pinch frame by frame (`traceColumns` names each value), so a recording of it can be
+  /// matched against what was drawn. Kept to the first few seconds.
+  private var trace: [[Double]] = []
+  private var traceStart: CFTimeInterval = 0
+  private var finger: (scale: CGFloat, point: CGPoint, touches: Int) = (1, .zero, 0)
+  private static let traceLimit = 900
+  static let traceColumns = [
+    "ms", "settling", "fingerScale", "fingerX", "fingerY", "touches", "size", "pointX", "pointY", "position",
+    "fade", "shift",
+    "frontLevel", "frontAlpha", "frontScale", "frontTx", "frontTy", "frontFirstRow", "frontLastRow",
+    "backLevel", "backAlpha", "backScale", "backTx", "backTy", "backFirstRow", "backLastRow",
+  ]
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
@@ -510,6 +524,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       "tile": Double(geometry.tile),
       "pitch": Double(geometry.pitch),
       "lastPinch": lastPinch,
+      "traceColumns": Self.traceColumns,
+      "trace": trace,
     ]
   }
 
@@ -661,8 +677,10 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   @objc private func pinched(_ recognizer: UIPinchGestureRecognizer) {
     switch recognizer.state {
     case .began:
+      finger = (recognizer.scale, recognizer.location(in: self), recognizer.numberOfTouches)
       beginZoom(at: recognizer.location(in: self), scale: recognizer.scale)
     case .changed:
+      finger = (recognizer.scale, recognizer.location(in: self), recognizer.numberOfTouches)
       updateZoom(scale: recognizer.scale)
     case .ended:
       endZoom(velocity: recognizer.velocity)
@@ -706,7 +724,12 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       size: ZoomMath.rubberBanded(pitches[levelIndex] * scale, pitches),
       point: focal
     )
+    trace = []
+    traceStart = CACurrentMediaTime()
     lastPinch = [
+      "bounds": [Double(bounds.width), Double(bounds.height)],
+      "contentSize": [Double(collectionView.contentSize.width), Double(collectionView.contentSize.height)],
+      "count": ids.count,
       "focal": [Double(focal.x), Double(focal.y)],
       "base": levelIndex,
       "offset": Double(offset),
@@ -809,6 +832,27 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     let shift = back == front ? preferred : sideShift(back, zoom: zoom, from: preferred)
     CATransaction.begin()
     CATransaction.setDisableActions(true)
+    var row: [Double] = [
+      (CACurrentMediaTime() - traceStart) * 1000, settleLink == nil ? 0 : 1,
+      Double(finger.scale), Double(finger.point.x), Double(finger.point.y), Double(finger.touches),
+      Double(zoom.size), Double(zoom.point.x), Double(zoom.point.y), Double(position), Double(fade), Double(shift),
+    ]
+    for level in back == front ? [front, -1] : [front, back] {
+      guard level >= 0, let view = layerView(level) else {
+        row += [-1, 0, 0, 0, 0, -1, -1]
+        continue
+      }
+      let placed = placement(level, zoom: zoom, shift: shift)
+      let rows = (view as? GhostLevel)?.rows
+      row += [
+        Double(level), Double(level == front ? 1 - fade : 1), Double(placed.scale),
+        Double(placed.transform.tx), Double(placed.transform.ty),
+        Double(rows?.lowerBound ?? -1), Double(rows?.upperBound ?? -1),
+      ]
+    }
+    if trace.count < Self.traceLimit {
+      trace.append(row.map { ($0 * 100).rounded() / 100 })
+    }
     for level in 0..<count {
       guard let view = layerView(level) else {
         continue
@@ -924,6 +968,18 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     self.zoom = nil
     collectionView.isScrollEnabled = true
     pinnedToEnd = abs(collectionView.contentOffset.y - bottomBound) < 1
+    let firstCell = collectionView.indexPathsForVisibleItems.min()
+    let firstFrame = firstCell.flatMap { collectionView.cellForItem(at: $0) }.map { $0.convert($0.bounds, to: self) }
+    lastPinch["committed"] = [
+      "ms": Double((CACurrentMediaTime() - traceStart) * 1000),
+      "target": target,
+      "plannedOffset": Double(zoom.plan.offsets[min(target, zoom.plan.offsets.count - 1)]),
+      "contentOffset": Double(collectionView.contentOffset.y),
+      "contentSize": [Double(collectionView.contentSize.width), Double(collectionView.contentSize.height)],
+      "adjustedContentInset": [Double(collectionView.adjustedContentInset.top), Double(collectionView.adjustedContentInset.bottom)],
+      "firstVisibleItem": firstCell?.item ?? -1,
+      "firstVisibleFrame": firstFrame.map { [Double($0.minX), Double($0.minY), Double($0.width), Double($0.height)] } ?? [],
+    ] as [String: Any]
     CATransaction.commit()
     if target != zoom.plan.base {
       onLevel(["level": target])
