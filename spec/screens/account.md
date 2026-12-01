@@ -40,7 +40,9 @@ profile picture.
   with Back Up (in its long press, in Select's toolbar, or in the viewer's More menu) still does,
   before anything else when the switch is on; iOS carries on with those after the app is left too,
   and finds no new photos by itself while the switch is off. The status line then says "Backing up
-  3 chosen items". A photo already on the server says so instead. Not yet: "Waiting for Wi-Fi" and
+  3 chosen items". A photo already on the server says so instead. Select's toolbar holds the same
+  choices for many photos at once, in one menu: Back Up, Remove from iPhone (a photo not backed up
+  yet stays, and says so) and Download to iPhone. Not yet: "Waiting for Wi-Fi" and
   "Waiting to charge", which need those settings first; a force-quit app stops until it is opened.
 
 ## States

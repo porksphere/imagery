@@ -14,6 +14,8 @@ enum TimelineReader {
     var thumbhashes: [String?] = []
     /// When each was taken, in milliseconds, from the query's tenth column where it has one.
     var dates: [Double] = []
+    /// Whether each is safely on the server, from the eleventh.
+    var backed: [Bool] = []
   }
 
   private static var connections: [String: OpaquePointer] = [:]
@@ -36,6 +38,7 @@ enum TimelineReader {
     }
     var rows = Rows()
     let dated = sqlite3_column_count(statement) > 9
+    let knowsBacked = sqlite3_column_count(statement) > 10
     while sqlite3_step(statement) == SQLITE_ROW {
       guard let id = sqlite3_column_text(statement, 0) else {
         continue
@@ -46,6 +49,7 @@ enum TimelineReader {
       rows.durations.append(sqlite3_column_type(statement, 3) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(statement, 3)))
       rows.thumbhashes.append(sqlite3_column_text(statement, 4).map { String(cString: $0) })
       rows.dates.append(dated ? sqlite3_column_double(statement, 9) : 0)
+      rows.backed.append(knowsBacked && sqlite3_column_int64(statement, 10) != 0)
     }
     return rows
   }

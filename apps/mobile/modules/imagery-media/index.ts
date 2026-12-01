@@ -71,6 +71,9 @@ interface ImageryMediaModule {
   mapSnapshot(latitude: number, longitude: number, width: number, height: number, scale: number, dark: boolean): Promise<string | null>
   /** The town a place is in, or the nearest name there is. */
   placeName(latitude: number, longitude: number): Promise<string | null>
+  /** Saves a photo from the server into the photo library: its original, a Live Photo's video
+   *  with it, dated `created` (ms). Resolves with the new asset's local identifier. */
+  saveToLibrary(originalUrl: string, pairedUrl: string | null, token: string, created: number, video: boolean): Promise<string | null>
   /** The installed build's version and build number, as CI stamped them. */
   bundleVersion(): { version: string; build: string }
   addListener<E extends keyof ImageryMediaEvents>(event: E, listener: ImageryMediaEvents[E]): { remove(): void }
@@ -116,7 +119,18 @@ export interface TileRect {
   height: number
 }
 
-export type GridMenuAction = 'copy' | 'duplicate' | 'share' | 'favorite' | 'unfavorite' | 'album' | 'delete' | 'recover' | 'backup'
+export type GridMenuAction =
+  | 'copy'
+  | 'duplicate'
+  | 'share'
+  | 'favorite'
+  | 'unfavorite'
+  | 'album'
+  | 'delete'
+  | 'recover'
+  | 'backup'
+  | 'removeLocal'
+  | 'download'
 
 export interface PhotoGridHandle {
   /** The tile's rect in the window, scrolled into view first if it is out of sight. */
@@ -135,6 +149,8 @@ export interface PhotoGridProps extends ViewProps {
   durations?: string[]
   /** When each was taken (ms), for an album; the timeline's come with its rows. */
   dates?: number[]
+  /** Whether each is safely on the server, for an album; the timeline's come with its rows. */
+  backed?: boolean[]
   /** The app's database and the query the grid reads its photos with (columns: id, favorite,
    *  video, duration_ms, thumbhash), read again whenever `generation` changes. */
   databasePath: string | null

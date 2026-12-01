@@ -71,7 +71,24 @@ const MIGRATIONS: string[] = [
        AND NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)
        AND NOT EXISTS (SELECT 1 FROM local_asset l WHERE l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims);`,
   // Photos chosen to back up by hand, which go up with automatic backup off too.
-  `ALTER TABLE local_asset ADD COLUMN requested INTEGER NOT NULL DEFAULT 0;`
+  `ALTER TABLE local_asset ADD COLUMN requested INTEGER NOT NULL DEFAULT 0;`,
+  // Whether a photo on the phone is safely on the server (its original's checksum is a server
+  // photo's that isn't in the server's trash), for the menus that back up and free up space.
+  `DROP VIEW timeline_v1;
+   CREATE VIEW timeline_v1 AS
+     SELECT 'ph://' || l.id AS id, l.created AS sort, 0 AS remote, l.favorite AS favorite, l.video AS video,
+       l.live AS live, l.screenshot AS screenshot, l.duration_ms AS duration_ms, l.width AS width,
+       l.height AS height, NULL AS thumbhash,
+       EXISTS (SELECT 1 FROM remote_checksum c JOIN remote_asset r ON r.id = c.asset_id
+               WHERE c.checksum = l.checksum AND r.deleted_at IS NULL) AS backed
+     FROM local_asset l
+     UNION ALL
+     SELECT 'imagery://' || r.id || '?v=' || r.updated_at, r.taken_ms, 1, r.favorite, r.kind = 'video',
+       r.kind = 'live', 0, r.duration_ms, r.width, r.height, r.thumbhash, 1
+     FROM remote_asset r
+     WHERE r.deleted_at IS NULL AND r.archived = 0
+       AND NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)
+       AND NOT EXISTS (SELECT 1 FROM local_asset l WHERE l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims);`
 ]
 
 /** A photo's shape whichever way round, to know it again on the other side. */

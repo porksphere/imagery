@@ -69,6 +69,10 @@ public class ImageryMediaModule: Module {
       await AssetDetails.placeName(latitude: latitude, longitude: longitude)
     }
 
+    AsyncFunction("saveToLibrary") { (originalURL: String, pairedURL: String?, token: String, created: Double, video: Bool) async throws -> String? in
+      try await SaveToLibrary.save(originalURL: originalURL, pairedURL: pairedURL, token: token, created: created, video: video)
+    }
+
     // The version CI stamps into the built app, which the app config's version never sees.
     Function("bundleVersion") { () -> [String: String] in
       let info = Bundle.main.infoDictionary ?? [:]
@@ -92,6 +96,9 @@ public class ImageryMediaModule: Module {
       }
       Prop("dates") { (view: PhotoGridView, value: [Double]) in
         view.dates = value
+      }
+      Prop("backed") { (view: PhotoGridView, value: [Bool]) in
+        view.backed = value
       }
       Prop("columns") { (view: PhotoGridView, value: [Int]) in
         view.columns = value

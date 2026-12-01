@@ -87,7 +87,7 @@ export function remoteAssetId(id: string): string {
 }
 
 /** The columns every timeline query returns, in this order; the native grid reads the first five. */
-const COLUMNS = 'id, favorite, video, duration_ms, thumbhash, width, height, live, screenshot, sort'
+const COLUMNS = 'id, favorite, video, duration_ms, thumbhash, width, height, live, screenshot, sort, backed'
 
 function filterClause(filter: Filter): string {
   switch (filter) {
@@ -113,7 +113,7 @@ export function timelineQuery(scope: Scope, filter: Filter = 'all'): string | nu
   if (scope.kind === 'album') return null
   if (scope.kind === 'trash') {
     return `SELECT 'imagery://' || id || '?v=' || updated_at AS id, favorite, kind = 'video' AS video, duration_ms, thumbhash,
-              width, height, kind = 'live' AS live, 0 AS screenshot, taken_ms AS sort
+              width, height, kind = 'live' AS live, 0 AS screenshot, taken_ms AS sort, 1 AS backed
             FROM remote_asset WHERE deleted_at IS NOT NULL ${filterClause(filter)} ORDER BY sort, id`
   }
   const scoped =

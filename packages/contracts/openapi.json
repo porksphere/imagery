@@ -1801,6 +1801,37 @@
         }
       }
     },
+    "/api/assets/{id}/paired-video": {
+      "get": {
+        "summary": "A Live Photo's video, for saving it back to a device as a Live Photo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "video/quicktime": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error, as { \"error\": string }"
+          }
+        }
+      }
+    },
     "/api/library/status": {
       "get": {
         "summary": "Whether the library folder is there, and how processing is going",

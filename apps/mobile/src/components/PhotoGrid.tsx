@@ -6,7 +6,8 @@ import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, recoverAssets, set
 import { useAccount } from '@/core/account'
 import { database } from '@/core/db'
 import { useAlbums } from '@/lib/albums'
-import { backUp } from '@/lib/back-up'
+import { backedUpIds } from '@/core/backup'
+import { backUp, downloadToIPhone, removeFromIPhone } from '@/lib/back-up'
 import { dateRange, duration, itemCount } from '@/lib/format'
 import { defaultLevel, gapFor, levelsFor, radiusFor, useGridLevel } from '@/lib/grid-levels'
 import { useAspectRatioGrid } from '@/lib/grid-options'
@@ -37,6 +38,10 @@ function runMenu(id: string, action: GridMenuAction, album?: string) {
       return recoverAssets([id])
     case 'backup':
       return backUp([id])
+    case 'removeLocal':
+      return removeFromIPhone([id])
+    case 'download':
+      return downloadToIPhone([id])
   }
 }
 
@@ -81,6 +86,8 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   // the photo library's and are handed to it.
   const query = useMemo(() => timelineQuery(scope, filter), [scope, filter, account])
   const generation = useTimelineGeneration()
+  // An album is the photo library's: which of its photos are on the server is the database's.
+  const backedIds = useMemo(() => (query ? null : backedUpIds()), [query, generation])
   const items = useMemo(
     () =>
       query
@@ -90,8 +97,9 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
             favorites: assets.map((a) => a.favorite),
             durations: assets.map((a) => (a.video ? duration(a.duration) : '')),
             dates: assets.map((a) => a.created ?? 0),
+            backed: assets.map((a) => backedIds?.has(a.id) ?? false),
           },
-    [assets, query],
+    [assets, query, backedIds],
   )
   const shape = useMemo(() => ({ gaps: densities.map(gapFor), radii: densities.map(radiusFor) }), [densities])
   const albumIds = useMemo(() => albums.map((a) => a.id), [albums])
@@ -172,6 +180,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
               favorites={items?.favorites}
               durations={items?.durations}
               dates={items?.dates}
+              backed={items?.backed}
               databasePath={query ? database().databasePath : null}
               query={query}
               generation={generation}
@@ -314,16 +323,38 @@ const GridHeader = memo(function GridHeader({
             onPress={() => onPhone[0] && shareAsset(onPhone[0])}
           />
           {signedIn && <Stack.Toolbar.Spacer />}
+          {/* What's on this iPhone and what's on the server, as Google Photos lets you choose. */}
           {signedIn && (
-            <Stack.Toolbar.Button
-              icon="icloud.and.arrow.up"
-              accessibilityLabel="Back Up"
-              disabled={onPhone.length === 0}
-              onPress={() => {
-                backUp(onPhone)
-                onDone()
-              }}
-            />
+            <Stack.Toolbar.Menu icon="icloud" accessibilityLabel="iPhone and Server">
+              <Stack.Toolbar.MenuAction
+                icon="icloud.and.arrow.up"
+                disabled={onPhone.length === 0}
+                onPress={() => {
+                  backUp(onPhone)
+                  onDone()
+                }}
+              >
+                Back Up
+              </Stack.Toolbar.MenuAction>
+              <Stack.Toolbar.MenuAction
+                icon="iphone.slash"
+                disabled={onPhone.length === 0}
+                onPress={async () => {
+                  if (await removeFromIPhone(onPhone)) onDone()
+                }}
+              >
+                Remove from iPhone
+              </Stack.Toolbar.MenuAction>
+              <Stack.Toolbar.MenuAction
+                icon="square.and.arrow.down"
+                disabled={onPhone.length === selectedIds.length}
+                onPress={async () => {
+                  if (await downloadToIPhone(selectedIds)) onDone()
+                }}
+              >
+                Download to iPhone
+              </Stack.Toolbar.MenuAction>
+            </Stack.Toolbar.Menu>
           )}
           <Stack.Toolbar.Spacer />
           <Stack.Toolbar.Button

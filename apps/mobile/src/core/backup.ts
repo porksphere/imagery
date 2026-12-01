@@ -112,15 +112,24 @@ export function setBackupEnabled(on: boolean): void {
   startBackup()
 }
 
+/** Safely on the server: the original's checksum is a server photo's that isn't in its trash. */
+const BACKED = `EXISTS (SELECT 1 FROM remote_checksum c JOIN remote_asset r ON r.id = c.asset_id
+  WHERE c.checksum = l.checksum AND r.deleted_at IS NULL)`
+
 /** Whether a photo on this iPhone is safely on the server already. */
 export function isBackedUp(id: string): boolean {
   const local = id.replace(/^ph:\/\//, '')
-  return (
-    database().getFirstSync(
-      'SELECT 1 FROM local_asset l JOIN remote_checksum r ON r.checksum = l.checksum WHERE l.id = ?',
-      local,
-    ) !== null
-  )
+  return database().getFirstSync(`SELECT 1 FROM local_asset l WHERE l.id = ? AND ${BACKED}`, local) !== null
+}
+
+/** The photos on this iPhone that are safely on the server, as ph:// ids, for an album's grid. */
+export function backedUpIds(): Set<string> {
+  return new Set(database().getAllSync<{ id: string }>(`SELECT l.id FROM local_asset l WHERE ${BACKED}`).map((row) => `ph://${row.id}`))
+}
+
+/** Backup's counts again, after photos leave this iPhone. */
+export function backupCountsChanged(): void {
+  refreshCounts()
 }
 
 /**

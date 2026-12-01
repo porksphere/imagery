@@ -193,6 +193,27 @@ final class BackupStore {
   }
 
   /// Waiting or retrying, finished, and given up on.
+  /// Each item still to go up, and where it is: queued, going up, or failed for good.
+  func badges() -> [String: String] {
+    var result: [String: String] = [:]
+    run("SELECT id, state, attempts FROM item WHERE state NOT IN ('done', 'skipped')", []) { statement in
+      guard let id = Self.text(statement, 0) else {
+        return
+      }
+      let state = Self.text(statement, 1) ?? "pending"
+      let attempts = Int(sqlite3_column_int64(statement, 2))
+      switch state {
+      case "exporting", "uploading", "completing":
+        result[id] = "uploading"
+      case "failed":
+        result[id] = attempts >= Self.attempts ? "failed" : "queued"
+      default:
+        result[id] = "queued"
+      }
+    }
+    return result
+  }
+
   func counts() -> (waiting: Int, active: Int, done: Int, failed: Int) {
     var result = (waiting: 0, active: 0, done: 0, failed: 0)
     run(

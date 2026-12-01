@@ -289,6 +289,8 @@ struct TileContent {
   var pixels: CGFloat
   /** A photo only on the server: its ThumbHash, painted until the thumbnail arrives. */
   var thumbhash: String? = nil
+  /** Where its backup is, while it has one to do: "queued", "uploading" or "failed". */
+  var backup: String? = nil
 }
 
 /// One tile, in the grid and in the pinch's other densities alike, so the two draw the same.
@@ -305,6 +307,7 @@ final class TileView: UIView {
   private var heart: UIImageView?
   private var durationLabel: UILabel?
   private var check: UIImageView?
+  private var cloud: UIImageView?
   private var selecting = false
   private var selected = false
   private var roomy = true
@@ -445,6 +448,31 @@ final class TileView: UIView {
     durationLabel?.text = duration
     durationLabel?.isHidden = duration.isEmpty
 
+    // A photo waiting to back up, going up, or that couldn't: a cloud at the top right.
+    let backup = roomy ? content?.backup : nil
+    if backup != nil && cloud == nil {
+      let view = UIImageView()
+      view.tintColor = .white
+      Self.shadow(view.layer)
+      addSubview(view)
+      cloud = view
+    }
+    if let cloud {
+      cloud.isHidden = backup == nil
+      let config = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
+      switch backup {
+      case "uploading":
+        cloud.image = UIImage(systemName: "icloud.and.arrow.up.fill", withConfiguration: config)
+        cloud.alpha = 1
+      case "failed":
+        cloud.image = UIImage(systemName: "exclamationmark.icloud.fill", withConfiguration: config)
+        cloud.alpha = 1
+      default:
+        cloud.image = UIImage(systemName: "icloud.and.arrow.up", withConfiguration: config)
+        cloud.alpha = 0.85
+      }
+    }
+
     if selecting && check == nil {
       let view = UIImageView()
       view.tintColor = .white
@@ -490,6 +518,10 @@ final class TileView: UIView {
     if let check {
       check.sizeToFit()
       check.frame.origin = CGPoint(x: bounds.width - check.frame.width - 6, y: bounds.height - check.frame.height - 6)
+    }
+    if let cloud {
+      cloud.sizeToFit()
+      cloud.frame.origin = CGPoint(x: bounds.width - cloud.frame.width - 6, y: 6)
     }
   }
 }

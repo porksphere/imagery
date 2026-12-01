@@ -21,7 +21,8 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, recoverAssets, setFavorite, shareAsset } from '@/lib/actions'
 import { useAccount } from '@/core/account'
 import { useAlbums } from '@/lib/albums'
-import { backUp } from '@/lib/back-up'
+import { isBackedUp } from '@/core/backup'
+import { backUp, downloadToIPhone, removeFromIPhone } from '@/lib/back-up'
 import { useAssetDetails, usePlace } from '@/lib/asset-details'
 import { dateTitle, dayTitle, timeTitle } from '@/lib/format'
 import { findAsset, type GridAsset, isRemote, listFromKey, useAssets } from '@/lib/library'
@@ -556,29 +557,46 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
             disabled={!onPhone}
             onPress={() => shareAsset(current.id)}
           />
-          <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More" disabled={!onPhone}>
-            <Stack.Toolbar.Menu inline>
-              <Stack.Toolbar.MenuAction icon="doc.on.doc" onPress={() => copyAsset(current.id)}>
-                Copy
-              </Stack.Toolbar.MenuAction>
-              <Stack.Toolbar.MenuAction icon="plus.square.on.square" onPress={() => duplicateAsset(current.id)}>
-                Duplicate
-              </Stack.Toolbar.MenuAction>
-              {account && (
-                <Stack.Toolbar.MenuAction icon="icloud.and.arrow.up" onPress={() => backUp([current.id])}>
-                  Back Up
+          <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More" disabled={!onPhone && !account}>
+            {onPhone && (
+              <Stack.Toolbar.Menu inline>
+                <Stack.Toolbar.MenuAction icon="doc.on.doc" onPress={() => copyAsset(current.id)}>
+                  Copy
                 </Stack.Toolbar.MenuAction>
-              )}
-            </Stack.Toolbar.Menu>
-            <Stack.Toolbar.Menu inline>
-              <Stack.Toolbar.Menu title="Add to Album" icon="rectangle.stack.badge.plus">
-                {albums.map((album) => (
-                  <Stack.Toolbar.MenuAction key={album.id} onPress={() => addToAlbum(current.id, album.id)}>
-                    {album.title}
-                  </Stack.Toolbar.MenuAction>
-                ))}
+                <Stack.Toolbar.MenuAction icon="plus.square.on.square" onPress={() => duplicateAsset(current.id)}>
+                  Duplicate
+                </Stack.Toolbar.MenuAction>
               </Stack.Toolbar.Menu>
-            </Stack.Toolbar.Menu>
+            )}
+            {/* This iPhone's copy and the server's: back it up, let it go, or bring it back. */}
+            {account && (
+              <Stack.Toolbar.Menu inline>
+                {!onPhone ? (
+                  <Stack.Toolbar.MenuAction icon="square.and.arrow.down" onPress={() => downloadToIPhone([current.id])}>
+                    Download to iPhone
+                  </Stack.Toolbar.MenuAction>
+                ) : isBackedUp(current.id) ? (
+                  <Stack.Toolbar.MenuAction icon="iphone.slash" onPress={() => removeFromIPhone([current.id])}>
+                    Remove from iPhone
+                  </Stack.Toolbar.MenuAction>
+                ) : (
+                  <Stack.Toolbar.MenuAction icon="icloud.and.arrow.up" onPress={() => backUp([current.id])}>
+                    Back Up
+                  </Stack.Toolbar.MenuAction>
+                )}
+              </Stack.Toolbar.Menu>
+            )}
+            {onPhone && (
+              <Stack.Toolbar.Menu inline>
+                <Stack.Toolbar.Menu title="Add to Album" icon="rectangle.stack.badge.plus">
+                  {albums.map((album) => (
+                    <Stack.Toolbar.MenuAction key={album.id} onPress={() => addToAlbum(current.id, album.id)}>
+                      {album.title}
+                    </Stack.Toolbar.MenuAction>
+                  ))}
+                </Stack.Toolbar.Menu>
+              </Stack.Toolbar.Menu>
+            )}
           </Stack.Toolbar.Menu>
         </Stack.Toolbar>
       )}

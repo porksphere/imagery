@@ -69,7 +69,10 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   month white and the year grey ("Jul 2026"), 17pt semibold on a dark capsule; down the grid, a
   month whose label would run into the last one shown is left unlabelled, as Photos does. Not yet: Years, Months and All at the bottom.
 - **Cell badges:** a white filled heart at the bottom-left of a favorite; a video's duration at the
-  bottom-right. Neither on tiles under 60pt, the nine and seventeen across.
+  bottom-right; and at the top-right, while a photo has backing up to do, a cloud: an outlined
+  cloud with an arrow while it waits, filled while it goes up, and a cloud with an exclamation mark
+  once it has failed for good, in the Library and in an album alike. None on tiles under 60pt, the
+  nine and seventeen across.
 - **Tap:** the photo alone flies out of its tile onto the screen, the tile's square crop opening
   out into the whole photo, while the viewer's background fades in across the whole screen over a
   grid that holds still (220ms ease-out for the flight; the background over 150ms from 40ms in).
@@ -77,8 +80,12 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   tile, or fades where the grid has none on screen.
 - **Long press:** the photo lifts into a rounded preview at its own shape, uncropped, over a menu:
   1. a row of three: Copy, Duplicate, Hide;
-  2. Share, Favorite (Unfavorite when it is one), and Back Up while signed in to a server, which
-     backs that photo up whether backup is on or off;
+  2. Share, Favorite (Unfavorite when it is one), and, signed in to a server, what is on this
+     iPhone and what is on the server, as Google Photos lets you choose: Back Up for a photo not on
+     the server yet, whether backup is on or off ("Waiting to Back Up" or "Backing Up…", greyed,
+     while it is on its way); Remove from iPhone for one safely on the server, which leaves its
+     copy there and in the grid; and, on a photo only on the server, Download to iPhone, which
+     saves its original back into Photos with its date, a Live Photo with its video;
   3. Add To ›, Adjust Info ›;
   4. Delete, in red.
 

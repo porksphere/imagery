@@ -243,6 +243,9 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   var ids: [String] = [] {
     didSet { dataChanged = true }
   }
+  /// Whether each photo is safely on the server: an album's from TypeScript, the timeline's read
+  /// with its rows.
+  var backed: [Bool] = []
   var favorites: [Bool] = [] {
     didSet { dataChanged = true }
   }
@@ -302,6 +305,10 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     didSet { databaseChanged = true }
   }
   private var thumbhashes: [String?] = []
+  /// Where each photo waiting on backup is, by local identifier, from the runner's queue.
+  private var backupBadges: [String: String] = [:]
+  private var badgesPending = false
+  private var backupObserver: NSObjectProtocol?
   private var databaseChanged = false
   private let reader = DispatchQueue(label: "com.porksphere.imagery.grid.reader", qos: .userInitiated)
   private var readToken = 0
@@ -377,8 +384,18 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     "backLevel", "backAlpha", "backScale", "backTx", "backTy", "backFirstRow", "backLastRow",
   ]
 
+  deinit {
+    if let backupObserver {
+      NotificationCenter.default.removeObserver(backupObserver)
+    }
+  }
+
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
+    backupObserver = NotificationCenter.default.addObserver(forName: BackupEngine.changed, object: nil, queue: .main) { [weak self] _ in
+      self?.refreshBadgesSoon()
+    }
+    refreshBadgesSoon()
     clipsToBounds = true
     backgroundColor = .systemBackground
     addSubview(collectionView)
@@ -526,6 +543,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
         self.favorites = rows.favorites
         self.durations = zip(rows.videos, rows.durations).map { video, ms in video ? Self.duration(ms ?? 0) : "" }
         self.thumbhashes = rows.thumbhashes
+        self.backed = rows.backed
         self.apply()
       }
     }
@@ -783,8 +801,30 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       radius: radius,
       fit: aspectFit,
       pixels: pixels,
-      thumbhash: index < thumbhashes.count ? thumbhashes[index] : nil
+      thumbhash: index < thumbhashes.count ? thumbhashes[index] : nil,
+      backup: backupBadges[localIDs[index]]
     )
+  }
+
+  /// The runner's queue, read again at most twice a second as it moves, for the tiles' clouds.
+  private func refreshBadgesSoon() {
+    guard !badgesPending else {
+      return
+    }
+    badgesPending = true
+    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 0.5) { [weak self] in
+      let badges = BackupEngine.shared.store.badges()
+      DispatchQueue.main.async {
+        guard let self else {
+          return
+        }
+        self.badgesPending = false
+        if badges != self.backupBadges {
+          self.backupBadges = badges
+          self.refreshVisibleTiles()
+        }
+      }
+    }
   }
 
   private func configure(_ cell: GridCell, at index: Int) {
@@ -946,11 +986,13 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     let localID = localIDs[index]
     let favorite = index < favorites.count && favorites[index]
     // Most of the menu's actions are the photo library's; a photo only on the server can be
-    // favorited and deleted there, and nothing else yet.
+    // favorited, saved to the phone and deleted there.
     let remote = GridThumbnails.isRemote(localID)
     let trash = self.trash
+    let isBacked = index < backed.count && backed[index]
+    let badge = backupBadges[localID]
     let actions: UIContextMenuActionProvider = { [weak self] _ in
-      self?.menu(id: id, favorite: favorite, remote: remote, trash: trash)
+      self?.menu(id: id, favorite: favorite, remote: remote, trash: trash, backed: isBacked, backup: badge)
     }
     return UIContextMenuConfiguration(
       identifier: id as NSString,
@@ -999,12 +1041,19 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     return controller
   }
 
-  private func menu(id: String, favorite: Bool, remote: Bool, trash: Bool) -> UIMenu {
-    func action(_ title: String, _ symbol: String?, _ name: String, destructive: Bool = false, album: String? = nil) -> UIAction {
+  private func menu(id: String, favorite: Bool, remote: Bool, trash: Bool, backed: Bool, backup: String?) -> UIMenu {
+    func action(
+      _ title: String,
+      _ symbol: String?,
+      _ name: String,
+      destructive: Bool = false,
+      disabled: Bool = false,
+      album: String? = nil
+    ) -> UIAction {
       UIAction(
         title: title,
         image: symbol.flatMap { UIImage(systemName: $0) },
-        attributes: destructive ? .destructive : []
+        attributes: destructive ? .destructive : disabled ? .disabled : []
       ) { [weak self] _ in
         var payload: [String: Any] = ["id": id, "action": name]
         if let album {
@@ -1021,17 +1070,32 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       action("Delete", "trash", "delete", destructive: true),
     ])
     if remote {
-      return UIMenu(children: [UIMenu(options: .displayInline, children: [favoriting]), deleting])
+      // A photo only on the server can be saved back to this iPhone, Live Photo and all.
+      return UIMenu(children: [
+        UIMenu(options: .displayInline, children: [favoriting, action("Download to iPhone", "square.and.arrow.down", "download")]),
+        deleting,
+      ])
     }
     let copies = UIMenu(options: .displayInline, preferredElementSize: .medium, children: [
       action("Copy", "doc.on.doc", "copy"),
       action("Duplicate", "plus.square.on.square", "duplicate"),
     ])
-    // Backing a photo up by hand, whether backup is on or off, once there is a server to back up to.
+    // Once there is a server: a photo safely on it can leave this iPhone and stay there, one still
+    // going up says so, and any other can be backed up by hand, whether backup is on or off.
+    var device: [UIMenuElement] = []
+    if serverURL != nil {
+      if backed {
+        device.append(action("Remove from iPhone", "iphone.slash", "removeLocal"))
+      } else if backup == "queued" || backup == "uploading" {
+        device.append(action(backup == "uploading" ? "Backing Up…" : "Waiting to Back Up", "icloud.and.arrow.up", "backup", disabled: true))
+      } else {
+        device.append(action("Back Up", "icloud.and.arrow.up", "backup"))
+      }
+    }
     let sharing = UIMenu(options: .displayInline, children: [
       action("Share", "square.and.arrow.up", "share"),
       favoriting,
-    ] + (serverURL == nil ? [] : [action("Back Up", "icloud.and.arrow.up", "backup")]))
+    ] + device)
     let albums = albumIDs.indices.map { i in
       action(i < albumTitles.count ? albumTitles[i] : "", nil, "album", album: albumIDs[i])
     }

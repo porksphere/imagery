@@ -179,6 +179,24 @@ export function createApp(server: Server): Hono<Env> {
     })
   }
 
+  // A Live Photo's video, for a phone saving the photo back into its library as a Live Photo.
+  app.get('/api/assets/:id/paired-video', authed, (c) => {
+    const asset = visibleAsset(c.get('user'), c.req.param('id'))
+    const row = db.prepare("SELECT path FROM asset_file WHERE asset_id = ? AND role = 'paired_video'").get(asset.id) as
+      | { path: string }
+      | undefined
+    const abs = row && toAbs(library.root, row.path)
+    if (!abs || !existsSync(abs)) throw new HttpError(404, 'no paired video')
+    const size = statSync(abs).size
+    const body = Readable.toWeb(createReadStream(abs)) as ReadableStream<Uint8Array>
+    return c.body(body, 200, {
+      'content-type': 'video/quicktime',
+      'content-length': String(size),
+      'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(row.path.split('/').pop()!)}`,
+      'cache-control': 'private, no-cache',
+    })
+  })
+
   app.get('/api/assets/:id/original', authed, (c) => {
     const asset = visibleAsset(c.get('user'), c.req.param('id'))
     const abs = toAbs(library.root, asset.path)
