@@ -2,20 +2,21 @@
 # checked on a device), planned, or never (with why).
 # docs/ARCHITECTURE.md → Keeping three clients in step.
 
-library-grid:      { ios: building, android: planned, web: done }
-merged-timeline:   { ios: building, android: planned, web: never }    # web: the server's library is the timeline
+library-grid:      { ios: done, android: planned, web: done }
+merged-timeline:   { ios: done, android: planned, web: never }    # web: the server's library is the timeline
 library-pinch-zoom: { ios: building, android: planned, web: never }   # web: a window is resized instead
 long-press-menu:   { ios: building, android: planned, web: planned }
-viewer:            { ios: building, android: planned, web: done }
-viewer-filmstrip:  { ios: building, android: planned, web: planned }
-viewer-info:       { ios: building, android: planned, web: planned }  # iOS: EXIF and place read from PhotoKit; server photos carry only their date and size
-live-photos:       { ios: building, android: planned, web: planned }  # server photos play only on the phone that took them, for now
-grid-dates:        { ios: building, android: planned, web: done }     # the visible dates under the title, month labels on the densest grid
+viewer:            { ios: done, android: planned, web: done }
+viewer-filmstrip:  { ios: done, android: planned, web: planned }
+viewer-info:       { ios: done, android: planned, web: planned }  # iOS: EXIF and place read from PhotoKit; server photos carry only their date and size
+live-photos:       { ios: done, android: planned, web: planned }  # server photos play only on the phone that took them, for now
+grid-dates:        { ios: done, android: planned, web: done }     # the visible dates under the title, month labels on the densest grid
 favorites:         { ios: building, android: planned, web: done }
 collections:       { ios: building, android: planned, web: planned }
+albums:            { ios: building, android: planned, web: planned }  # Imagery's own, on the server (feed, .imagery/albums files); the iPhone's own albums read-only under On This iPhone
 search:            { ios: planned, android: planned, web: planned }
-backup:            { ios: building, android: planned, web: never }    # web: uploads instead; iOS: background runner built, untested on a device
-server-connect:    { ios: building, android: planned, web: done }
+backup:            { ios: done, android: planned, web: never }    # web: uploads instead; iOS: checked in the foreground, the background runner (app closed) not yet
+server-connect:    { ios: done, android: planned, web: done }
 free-up-space:     { ios: building, android: planned, web: never }    # web: nothing on the device to free
 device-copies:     { ios: building, android: planned, web: never }    # Back Up / Remove from iPhone / Download to iPhone, and the tiles' backup clouds
 trash:             { ios: building, android: planned, web: planned }  # server: done (SetTrashed, 30 days, tombstones); iOS deletes into it and recovers from Recently Deleted

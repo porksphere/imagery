@@ -88,7 +88,13 @@ const MIGRATIONS: string[] = [
      FROM remote_asset r
      WHERE r.deleted_at IS NULL AND r.archived = 0
        AND NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)
-       AND NOT EXISTS (SELECT 1 FROM local_asset l WHERE l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims);`
+       AND NOT EXISTS (SELECT 1 FROM local_asset l WHERE l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims);`,
+  // The server's albums, as its feed sends them, and the photos added to one before they were on
+  // the server, which join it there once their backup lands.
+  `CREATE TABLE album (id TEXT PRIMARY KEY, name TEXT NOT NULL, cover_id TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+   CREATE TABLE album_asset (album_id TEXT NOT NULL, asset_id TEXT NOT NULL, position INTEGER NOT NULL, PRIMARY KEY (album_id, asset_id));
+   CREATE INDEX album_asset_asset ON album_asset (asset_id);
+   CREATE TABLE album_pending (album_id TEXT NOT NULL, local_id TEXT NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY (album_id, local_id));`,
 ]
 
 /** A photo's shape whichever way round, to know it again on the other side. */

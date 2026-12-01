@@ -1,4 +1,4 @@
-import type { AssetV1, FeedEvent } from '@imagery/contracts'
+import type { AlbumV1, AssetV1, FeedEvent } from '@imagery/contracts'
 import { AppState } from 'react-native'
 import { loadAccount, onAccountChange, serverClient } from './account'
 import { database, dims, getValue, setValue } from './db'
@@ -77,7 +77,7 @@ export async function syncFeed(server: ServerClient, wait = 0): Promise<boolean>
     if (event.type === 'ResetRequiredV1') {
       const db = database()
       db.withTransactionSync(() => {
-        db.execSync('DELETE FROM remote_asset; DELETE FROM remote_checksum;')
+        db.execSync('DELETE FROM remote_asset; DELETE FROM remote_checksum; DELETE FROM album; DELETE FROM album_asset;')
         setValue('feed.cursor', '0')
       })
       remoteChanged()
@@ -103,6 +103,11 @@ function apply(events: FeedEvent[], cursor: string) {
       else if (event.type === 'AssetDeleteV1') {
         db.runSync('DELETE FROM remote_asset WHERE id = ?', event.data.id)
         db.runSync('DELETE FROM remote_checksum WHERE asset_id = ?', event.data.id)
+      } else if (event.type === 'AlbumV1') saveAlbum(event.data)
+      else if (event.type === 'AlbumDeleteV1') {
+        db.runSync('DELETE FROM album WHERE id = ?', event.data.id)
+        db.runSync('DELETE FROM album_asset WHERE album_id = ?', event.data.id)
+        db.runSync('DELETE FROM album_pending WHERE album_id = ?', event.data.id)
       }
     }
     // Only forward: a read that set out earlier can come back after one that set out later.
@@ -111,7 +116,34 @@ function apply(events: FeedEvent[], cursor: string) {
   if (events.length > 0) {
     trace(`feed applied ${events.length} in ${Date.now() - started}ms`)
     remoteChanged()
+    for (const listener of appliedListeners) listener()
   }
+}
+
+const appliedListeners = new Set<() => void>()
+
+/** Calls `listener` after each page of the feed is saved: the photos it brought may be ones that
+ *  were waiting for their place on the server. */
+export function onFeedApplied(listener: () => void): () => void {
+  appliedListeners.add(listener)
+  return () => appliedListeners.delete(listener)
+}
+
+/** An album as the server has it: its name, and its photos in the order they were added. */
+function saveAlbum(album: AlbumV1): void {
+  const db = database()
+  db.runSync(
+    'INSERT OR REPLACE INTO album (id, name, cover_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+    album.id,
+    album.name,
+    album.coverId,
+    album.createdAt,
+    album.updatedAt,
+  )
+  db.runSync('DELETE FROM album_asset WHERE album_id = ?', album.id)
+  album.assetIds.forEach((assetId, position) => {
+    db.runSync('INSERT OR IGNORE INTO album_asset (album_id, asset_id, position) VALUES (?, ?, ?)', album.id, assetId, position)
+  })
 }
 
 /** An asset as the server has it, known by every checksum its original has had. */

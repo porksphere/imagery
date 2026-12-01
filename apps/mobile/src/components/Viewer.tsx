@@ -22,6 +22,7 @@ import { SafeAreaView } from 'react-native-safe-area-context'
 import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, recoverAssets, setFavorite, shareAsset } from '@/lib/actions'
 import { useAccount } from '@/core/account'
 import { useAlbums } from '@/lib/albums'
+import { addToServerAlbum, promptNewAlbum, removeFromServerAlbum, useServerAlbums } from '@/lib/server-albums'
 import { isBackedUp } from '@/core/backup'
 import { backUp, downloadToIPhone, removeFromIPhone } from '@/lib/back-up'
 import { useAssetDetails, usePlace } from '@/lib/asset-details'
@@ -207,6 +208,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const list = listFromKey(scopeKey)
   const { assets } = useAssets(list.scope, list.filter)
   const albums = useAlbums()
+  const ownAlbums = useServerAlbums()
   const account = useAccount()
   // The grid opened this page, so the list is already loaded; where it starts is fixed at open.
   const [start] = useState(() => Math.max(0, assets.findIndex((a) => a.id === id)))
@@ -547,6 +549,8 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
 
 
   const inTrash = list.scope.kind === 'trash'
+  // Shown from one of Imagery's albums: a photo can be taken out of it here.
+  const inAlbum = list.scope.kind === 'serverAlbum' ? list.scope.id : null
   const remove = async () => {
     if (!(await (inTrash ? recoverAssets([current.id]) : deleteAssets([current.id])))) return
     if (assets.length <= 1) {
@@ -623,15 +627,37 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                 )}
               </Stack.Toolbar.Menu>
             )}
-            {onPhone && (
+            {/* Signed in, Imagery's albums, any photo; signed out, the iPhone's own, its photos. */}
+            {(account || onPhone) && (
               <Stack.Toolbar.Menu inline>
                 <Stack.Toolbar.Menu title="Add to Album" icon="rectangle.stack.badge.plus">
-                  {albums.map((album) => (
-                    <Stack.Toolbar.MenuAction key={album.id} onPress={() => addToAlbum(current.id, album.id)}>
-                      {album.title}
-                    </Stack.Toolbar.MenuAction>
-                  ))}
+                  {account ? (
+                    // An array, not a fragment: the toolbar reads only its menu's direct children.
+                    [
+                      <Stack.Toolbar.MenuAction key="new" icon="plus" onPress={() => promptNewAlbum([current.id])}>
+                        New Album…
+                      </Stack.Toolbar.MenuAction>,
+                      ...ownAlbums
+                        .filter((album) => album.id !== inAlbum)
+                        .map((album) => (
+                          <Stack.Toolbar.MenuAction key={album.id} onPress={() => void addToServerAlbum(album.id, [current.id])}>
+                            {album.name}
+                          </Stack.Toolbar.MenuAction>
+                        )),
+                    ]
+                  ) : (
+                    albums.map((album) => (
+                      <Stack.Toolbar.MenuAction key={album.id} onPress={() => addToAlbum(current.id, album.id)}>
+                        {album.title}
+                      </Stack.Toolbar.MenuAction>
+                    ))
+                  )}
                 </Stack.Toolbar.Menu>
+                {inAlbum && (
+                  <Stack.Toolbar.MenuAction icon="minus.circle" onPress={() => void removeFromServerAlbum(inAlbum, [current.id])}>
+                    Remove from Album
+                  </Stack.Toolbar.MenuAction>
+                )}
               </Stack.Toolbar.Menu>
             )}
           </Stack.Toolbar.Menu>

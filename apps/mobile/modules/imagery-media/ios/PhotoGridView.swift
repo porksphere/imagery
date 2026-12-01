@@ -1075,10 +1075,18 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     let deleting = UIMenu(options: .displayInline, children: [
       action("Delete", "trash", "delete", destructive: true),
     ])
+    // Signed in, Imagery's albums with a new one first; signed out, the iPhone's own.
+    let albums = albumIDs.indices.map { i in
+      action(i < albumTitles.count ? albumTitles[i] : "", albumIDs[i] == "new" ? "plus" : nil, "album", album: albumIDs[i])
+    }
+    let adding = UIMenu(options: .displayInline, children: albums.isEmpty ? [] : [
+      UIMenu(title: "Add to Album", image: UIImage(systemName: "rectangle.stack.badge.plus"), children: albums),
+    ])
     if remote {
       // A photo only on the server can be saved back to this iPhone, Live Photo and all.
       return UIMenu(children: [
         UIMenu(options: .displayInline, children: [favoriting, action("Download to iPhone", "square.and.arrow.down", "download")]),
+        adding,
         deleting,
       ])
     }
@@ -1102,12 +1110,6 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       action("Share", "square.and.arrow.up", "share"),
       favoriting,
     ] + device)
-    let albums = albumIDs.indices.map { i in
-      action(i < albumTitles.count ? albumTitles[i] : "", nil, "album", album: albumIDs[i])
-    }
-    let adding = UIMenu(options: .displayInline, children: [
-      UIMenu(title: "Add To", image: UIImage(systemName: "rectangle.stack.badge.plus"), children: albums),
-    ])
     return UIMenu(children: [copies, sharing, adding, deleting])
   }
 

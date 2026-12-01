@@ -203,7 +203,9 @@ deleted), `asset_version`, `change_log`, `op_log` (operation ids already applied
 - `timeline`: a view over both, joined on checksum. Each row is local-only, remote-only, or both.
   That is the cloud badge.
 - `album`, `album_item`: Imagery's own albums. They live on the device and sync when there is a
-  server, so they work in device-only mode too.
+  server, so they work in device-only mode too. (Built so far: the server's albums, kept from its
+  feed as `album` and `album_asset`, with `album_pending` holding photos added before their backup
+  landed, which join the album on the server once it has. An album still needs a server.)
 - `asset_scope`: which scopes (your library, a partner's, a shared album) each remote asset is
   visible through. Leaving an album then removes only what that album alone showed.
 - `outbox`, `upload_task`, `sync_cursor`, `local_embedding`.

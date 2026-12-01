@@ -6,6 +6,14 @@ import { addToAlbum, copyAsset, deleteAssets, duplicateAsset, recoverAssets, set
 import { useAccount } from '@/core/account'
 import { database } from '@/core/db'
 import { useAlbums } from '@/lib/albums'
+import {
+  addToServerAlbum,
+  confirmDeleteAlbum,
+  promptNewAlbum,
+  promptRenameAlbum,
+  removeFromServerAlbum,
+  useServerAlbums,
+} from '@/lib/server-albums'
 import { backedUpIds } from '@/core/backup'
 import { backUp, downloadToIPhone, removeFromIPhone } from '@/lib/back-up'
 import { dateRange, duration, itemCount } from '@/lib/format'
@@ -17,6 +25,15 @@ import { noteOrigin, useHiddenTile } from '@/lib/viewer-transition'
 import { type GridMenuAction, type PhotoGridHandle, PhotoGridView, type VisibleDates } from '../../modules/imagery-media'
 import { NavBarTitle } from '../../modules/nav-bar-title'
 import { LimitedAccessNote } from './AccessGate'
+
+/** Signed in, photos go into Imagery's albums (`server:` ids, or `new` for a new one); signed out,
+ *  into the iPhone's own. */
+function addTo(ids: string[], album: string | undefined) {
+  if (!album) return
+  if (album === 'new') return promptNewAlbum(ids)
+  if (album.startsWith('server:')) return addToServerAlbum(album.slice(7), ids)
+  for (const id of ids) void addToAlbum(id, album)
+}
 
 function runMenu(id: string, action: GridMenuAction, album?: string) {
   switch (action) {
@@ -31,7 +48,7 @@ function runMenu(id: string, action: GridMenuAction, album?: string) {
     case 'unfavorite':
       return setFavorite(id, false)
     case 'album':
-      return album ? addToAlbum(id, album) : undefined
+      return addTo([id], album)
     case 'delete':
       return deleteAssets([id])
     case 'recover':
@@ -55,7 +72,8 @@ function runMenu(id: string, action: GridMenuAction, album?: string) {
 export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   const [filter, setFilter] = useState<Filter>('all')
   const { assets, done } = useAssets(scope, filter)
-  const albums = useAlbums()
+  const deviceAlbums = useAlbums()
+  const ownAlbums = useServerAlbums()
   const [aspectRatio, setAspectRatio] = useAspectRatioGrid()
   const insets = useSafeAreaInsets()
   const [width, setWidth] = useState(0)
@@ -102,8 +120,17 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
     [assets, query, backedIds],
   )
   const shape = useMemo(() => ({ gaps: densities.map(gapFor), radii: densities.map(radiusFor) }), [densities])
-  const albumIds = useMemo(() => albums.map((a) => a.id), [albums])
-  const albumTitles = useMemo(() => albums.map((a) => a.title), [albums])
+  // Where a photo can be added: Imagery's albums once there is a server, the iPhone's before.
+  const signedIn = account !== null
+  const addable = useMemo(
+    () =>
+      signedIn
+        ? [{ id: 'new', title: 'New Album…' }, ...ownAlbums.filter((a) => a.id !== albumOf(scope)).map((a) => ({ id: `server:${a.id}`, title: a.name }))]
+        : deviceAlbums.map((a) => ({ id: a.id, title: a.title })),
+    [signedIn, ownAlbums, deviceAlbums, scope],
+  )
+  const albumIds = useMemo(() => addable.map((a) => a.id), [addable])
+  const albumTitles = useMemo(() => addable.map((a) => a.title), [addable])
   const selectedIds = useMemo(() => [...selected], [selected])
   // The selection's actions are the photo library's, so they act on the photos on this iPhone.
   const onPhone = useMemo(() => selectedIds.filter((id) => !isRemote(id)), [selectedIds])
@@ -151,6 +178,8 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
         onPhone={onPhone}
         signedIn={account !== null}
         onDone={endSelecting}
+        addable={addable}
+        album={scope.kind === 'serverAlbum' ? scope.id : null}
       />
       {/* Its own module's, not the header's: a new count sets the subtitle and nothing else. */}
       {NavBarTitle && (
@@ -233,6 +262,10 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   )
 }
 
+function albumOf(scope: Scope): string | null {
+  return scope.kind === 'serverAlbum' ? scope.id : null
+}
+
 interface GridHeaderProps {
   title: string
   overPhotos: boolean
@@ -247,6 +280,10 @@ interface GridHeaderProps {
   onPhone: string[]
   signedIn: boolean
   onDone: () => void
+  /** The albums the selection can be added to, as the grid's menus list them. */
+  addable: { id: string; title: string }[]
+  /** The Imagery album this grid shows, if it shows one: its bar can rename and delete it. */
+  album: string | null
 }
 
 /**
@@ -268,6 +305,8 @@ const GridHeader = memo(function GridHeader({
   onPhone,
   signedIn,
   onDone,
+  addable,
+  album,
 }: GridHeaderProps) {
   const screenOptions = useMemo(
     () => ({
@@ -297,6 +336,19 @@ const GridHeader = memo(function GridHeader({
               Aspect Ratio Grid
             </Stack.Toolbar.MenuAction>
           </Stack.Toolbar.Menu>
+          {album && (
+            <Stack.Toolbar.Menu inline>
+              <Stack.Toolbar.MenuAction
+                icon="pencil"
+                onPress={() => promptRenameAlbum(album, title, (name) => router.setParams({ title: name }))}
+              >
+                Rename Album
+              </Stack.Toolbar.MenuAction>
+              <Stack.Toolbar.MenuAction icon="trash" destructive onPress={() => confirmDeleteAlbum(album, title, () => router.back())}>
+                Delete Album
+              </Stack.Toolbar.MenuAction>
+            </Stack.Toolbar.Menu>
+          )}
         </Stack.Toolbar.Menu>
         <Stack.Toolbar.Button onPress={onSelecting}>{selecting ? 'Done' : 'Select'}</Stack.Toolbar.Button>
       </Stack.Toolbar>
@@ -322,6 +374,23 @@ const GridHeader = memo(function GridHeader({
             disabled={onPhone.length !== 1}
             onPress={() => onPhone[0] && shareAsset(onPhone[0])}
           />
+          {signedIn && <Stack.Toolbar.Spacer />}
+          {signedIn && (
+            <Stack.Toolbar.Menu icon="rectangle.stack.badge.plus" accessibilityLabel="Add to Album" disabled={selectedIds.length === 0}>
+              {addable.map((a) => (
+                <Stack.Toolbar.MenuAction
+                  key={a.id}
+                  icon={a.id === 'new' ? 'plus' : undefined}
+                  onPress={() => {
+                    void addTo(selectedIds, a.id)
+                    onDone()
+                  }}
+                >
+                  {a.title}
+                </Stack.Toolbar.MenuAction>
+              ))}
+            </Stack.Toolbar.Menu>
+          )}
           {signedIn && <Stack.Toolbar.Spacer />}
           {/* What's on this iPhone and what's on the server, as Google Photos lets you choose. */}
           {signedIn && (
@@ -367,14 +436,37 @@ const GridHeader = memo(function GridHeader({
             }}
           />
           <Stack.Toolbar.Spacer />
-          <Stack.Toolbar.Button
-            icon="trash"
-            accessibilityLabel="Delete"
-            disabled={selectedIds.length === 0}
-            onPress={async () => {
-              if (await deleteAssets(selectedIds)) onDone()
-            }}
-          />
+          {album ? (
+            // In an album, the trash asks whether the photos leave the album or the library, as in Photos.
+            <Stack.Toolbar.Menu icon="trash" accessibilityLabel="Remove or Delete" disabled={selectedIds.length === 0}>
+              <Stack.Toolbar.MenuAction
+                icon="minus.circle"
+                onPress={async () => {
+                  if (await removeFromServerAlbum(album, selectedIds)) onDone()
+                }}
+              >
+                Remove from Album
+              </Stack.Toolbar.MenuAction>
+              <Stack.Toolbar.MenuAction
+                icon="trash"
+                destructive
+                onPress={async () => {
+                  if (await deleteAssets(selectedIds)) onDone()
+                }}
+              >
+                Delete
+              </Stack.Toolbar.MenuAction>
+            </Stack.Toolbar.Menu>
+          ) : (
+            <Stack.Toolbar.Button
+              icon="trash"
+              accessibilityLabel="Delete"
+              disabled={selectedIds.length === 0}
+              onPress={async () => {
+                if (await deleteAssets(selectedIds)) onDone()
+              }}
+            />
+          )}
         </Stack.Toolbar>
       )}
     </>

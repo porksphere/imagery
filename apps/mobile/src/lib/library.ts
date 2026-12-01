@@ -26,16 +26,22 @@ export type Scope =
   | { kind: 'favorites' }
   | { kind: 'videos' }
   | { kind: 'screenshots' }
+  /** One of the iPhone's own albums, read from PhotoKit. */
   | { kind: 'album'; id: string }
+  /** One of Imagery's albums, kept on the server. */
+  | { kind: 'serverAlbum'; id: string }
   /** The server's trash: photos deleted there in the last 30 days. */
   | { kind: 'trash' }
 
 export function scopeKey(scope: Scope): string {
-  return scope.kind === 'album' ? `album:${scope.id}` : scope.kind
+  if (scope.kind === 'album') return `album:${scope.id}`
+  if (scope.kind === 'serverAlbum') return `server-album:${scope.id}`
+  return scope.kind
 }
 
 export function scopeFromKey(key: string): Scope {
   if (key.startsWith('album:')) return { kind: 'album', id: key.slice(6) }
+  if (key.startsWith('server-album:')) return { kind: 'serverAlbum', id: key.slice(13) }
   if (key === 'favorites' || key === 'videos' || key === 'screenshots' || key === 'trash') return { kind: key }
   return { kind: 'library' }
 }
@@ -112,6 +118,21 @@ function filterClause(filter: Filter): string {
  */
 export function timelineQuery(scope: Scope, filter: Filter = 'all'): string | null {
   if (scope.kind === 'album') return null
+  if (scope.kind === 'serverAlbum') {
+    // Run by the grid as written, with nothing bound: an album id is the server's, and only these.
+    const album = `'${scope.id.replace(/[^0-9A-Za-z-]/g, '')}'`
+    // Its photos as the timeline shows them: the copy on this iPhone where there is one (by
+    // checksum, or the shot and shape the timeline itself pairs them by), the server's elsewhere,
+    // and those added here that are still going up.
+    const members = `
+      SELECT 'imagery://' || r.id || '?v=' || r.updated_at FROM album_asset m JOIN remote_asset r ON r.id = m.asset_id WHERE m.album_id = ${album}
+      UNION ALL SELECT 'ph://' || l.id FROM album_asset m JOIN remote_checksum c ON c.asset_id = m.asset_id
+        JOIN local_asset l ON l.checksum = c.checksum WHERE m.album_id = ${album}
+      UNION ALL SELECT 'ph://' || l.id FROM album_asset m JOIN remote_asset r ON r.id = m.asset_id
+        JOIN local_asset l ON l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims WHERE m.album_id = ${album}
+      UNION ALL SELECT 'ph://' || local_id FROM album_pending WHERE album_id = ${album}`
+    return `SELECT ${COLUMNS} FROM timeline_v1 WHERE id IN (${members}) ${filterClause(filter)} ORDER BY sort, id`
+  }
   if (scope.kind === 'trash') {
     return `SELECT 'imagery://' || id || '?v=' || updated_at AS id, favorite, kind = 'video' AS video, duration_ms, thumbhash,
               width, height, kind = 'live' AS live, 0 AS screenshot, taken_ms AS sort, 1 AS backed

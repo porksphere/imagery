@@ -7,6 +7,7 @@ import { useAccount } from '@/core/account'
 import { AlbumCard, PinnedCard } from '@/components/CollectionCard'
 import { type AlbumInfo, useAlbums } from '@/lib/albums'
 import { type Scope, scopeKey, useAssets } from '@/lib/library'
+import { promptNewAlbum, type ServerAlbum, useServerAlbums } from '@/lib/server-albums'
 
 const SIDE = 16
 const SPACING = 12
@@ -34,6 +35,12 @@ function Pinned({ scope, title, size, badge }: { scope: Scope; title: string; si
   return <PinnedCard title={title} cover={assets.at(-1)?.id} badge={badge} size={size} onPress={() => open(scope, title)} />
 }
 
+function ServerAlbumTile({ album, size }: { album: ServerAlbum; size: number }) {
+  const scope: Scope = { kind: 'serverAlbum', id: album.id }
+  const { assets } = useAssets(scope)
+  return <AlbumCard title={album.name} count={assets.length} cover={assets.at(-1)?.id} size={size} onPress={() => open(scope, album.name)} />
+}
+
 function AlbumTile({ album, size }: { album: AlbumInfo; size: number }) {
   const scope: Scope = { kind: 'album', id: album.id }
   const { assets } = useAssets(scope)
@@ -45,8 +52,9 @@ function AlbumTile({ album, size }: { album: AlbumInfo; size: number }) {
 function CollectionsBody() {
   const { width } = useWindowDimensions()
   const albums = useAlbums()
-  // The server's trash, once there is a server.
+  // Imagery's own albums and the server's trash, once there is a server.
   const account = useAccount()
+  const own = useServerAlbums()
   // Three cards across a phone, as in Photos, and more as the window widens.
   const across = Math.max(3, Math.floor((width - SIDE * 2 + SPACING) / 170))
   const size = (width - SIDE * 2 - SPACING * (across - 1)) / across
@@ -57,8 +65,16 @@ function CollectionsBody() {
         <Pinned scope={{ kind: 'videos' }} title="Videos" size={size} />
         <Pinned scope={{ kind: 'screenshots' }} title="Screenshots" size={size} />
       </Section>
-      {albums.length > 0 && (
+      {account && own.length > 0 && (
         <Section title="Albums">
+          {own.map((album) => (
+            <ServerAlbumTile key={album.id} album={album} size={size} />
+          ))}
+        </Section>
+      )}
+      {/* The iPhone's own albums are Photos'; here they are only looked at. */}
+      {albums.length > 0 && (
+        <Section title="On This iPhone">
           {albums.map((album) => (
             <AlbumTile key={album.id} album={album} size={size} />
           ))}
@@ -74,10 +90,18 @@ function CollectionsBody() {
 }
 
 export default function Collections() {
+  const account = useAccount()
   return (
     <>
       {/* Photos keeps the account at the top of Collections; here it's the server this iPhone backs up to. */}
       <Stack.Toolbar placement="right">
+        {account && (
+          <Stack.Toolbar.Button
+            icon="plus"
+            accessibilityLabel="New Album"
+            onPress={() => promptNewAlbum([], (id, name) => open({ kind: 'serverAlbum', id }, name))}
+          />
+        )}
         <Stack.Toolbar.Button icon="person.crop.circle" accessibilityLabel="Server and Backup" onPress={() => router.push('/account')} />
       </Stack.Toolbar>
       <AccessGate>

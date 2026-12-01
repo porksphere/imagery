@@ -5,6 +5,7 @@ import { useEffect } from 'react'
 import { useColorScheme } from 'react-native'
 import { installBackup } from '@/core/backup'
 import { installServerSync } from '@/core/sync'
+import { installServerAlbums } from '@/lib/server-albums'
 import { installWatchdog } from '@/lib/trace'
 
 /** The system's tab bar, as Photos has it: Library and Collections, and search set apart. */
@@ -13,6 +14,7 @@ export default function RootLayout() {
   useEffect(installWatchdog, [])
   useEffect(installBackup, [])
   useEffect(installServerSync, [])
+  useEffect(installServerAlbums, [])
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>

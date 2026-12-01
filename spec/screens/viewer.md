@@ -15,7 +15,8 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
 - **Bar items:** back; share and more together; then favorite, info and adjust; delete on its own.
   They are native bar items (share and more trailing in the top bar, the rest in the bottom
   toolbar), so UIKit lays them along the top and bottom on a phone and in the side column where
-  the tabs are. More holds Copy and Duplicate, then Add to Album.
+  the tabs are. More holds Copy and Duplicate, then Add to Album (as the grid's long press lists
+  it), and Remove from Album when the viewer was opened from one of Imagery's albums.
 - **Tab bar:** covered by the viewer, whose background fades in over it as the viewer's own buttons
   come up in its place, never hidden: hiding it would re-lay the grid out underneath where the tabs
   are a side column.
