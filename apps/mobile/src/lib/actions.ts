@@ -6,7 +6,7 @@ import * as Sharing from 'expo-sharing'
 import { Alert } from 'react-native'
 import { serverClient } from '@/core/account'
 import { database } from '@/core/db'
-import { assetStore, isRemote, remoteAssetId } from './library'
+import { assetStore, isRemote, remoteAssetId, remoteChanged } from './library'
 
 async function attempt(what: string, work: () => Promise<void>): Promise<boolean> {
   try {
@@ -41,8 +41,8 @@ export async function setFavorite(id: string, value: boolean): Promise<void> {
   if (!ok) assetStore.patch(id, { favorite: !value })
 }
 
-/** iOS asks before anything is deleted, so this resolves false when the person says no. */
-export async function deleteAssets(ids: string[]): Promise<boolean> {
+/** Removes photos from this iPhone only. iOS asks first, so this resolves false when the person says no. */
+export async function deleteFromDevice(ids: string[]): Promise<boolean> {
   try {
     await Asset.delete(ids.map((id) => new Asset(id)))
   } catch {
@@ -50,6 +50,91 @@ export async function deleteAssets(ids: string[]): Promise<boolean> {
   }
   for (const id of ids) assetStore.patch(id, null)
   return true
+}
+
+/** The server's copies of photos on this iPhone, by the originals' checksums, not already deleted there. */
+function serverCopies(ids: string[]): string[] {
+  if (ids.length === 0) return []
+  const local = ids.map((id) => id.replace(/^ph:\/\//, ''))
+  return database()
+    .getAllSync<{ id: string }>(
+      `SELECT DISTINCT r.id FROM local_asset l
+       JOIN remote_checksum c ON c.checksum = l.checksum
+       JOIN remote_asset r ON r.id = c.asset_id
+       WHERE r.deleted_at IS NULL AND l.id IN (${local.map(() => '?').join(', ')})`,
+      ...local,
+    )
+    .map((row) => row.id)
+}
+
+type Choice = 'everywhere' | 'phone' | null
+
+function ask(title: string, message: string, buttons: { text: string; choice: Choice; destructive?: boolean }[]): Promise<Choice> {
+  return new Promise((resolve) => {
+    Alert.alert(
+      title,
+      message,
+      [
+        ...buttons.map((b) => ({ text: b.text, style: b.destructive ? ('destructive' as const) : ('default' as const), onPress: () => resolve(b.choice) })),
+        { text: 'Cancel', style: 'cancel' as const, onPress: () => resolve(null) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(null) },
+    )
+  })
+}
+
+/** Moves photos into the server's trash, where they stay 30 days. */
+async function trashOnServer(assetIds: string[]): Promise<void> {
+  const server = serverClient()
+  if (!server) throw new Error('Sign in to your server to delete its photos.')
+  for (let i = 0; i < assetIds.length; i += 500) {
+    const batch = assetIds.slice(i, i + 500)
+    const { results } = await server.applyOps(batch.map((assetId) => ({ type: 'SetTrashed', opId: opId(), assetId, value: true })))
+    const refused = results.find((r) => r.status === 'rejected')
+    if (refused) throw new Error(refused.error ?? 'The server refused to delete a photo.')
+    const now = Date.now()
+    const db = database()
+    db.withTransactionSync(() => {
+      for (const assetId of batch) db.runSync('UPDATE remote_asset SET deleted_at = ? WHERE id = ?', now, assetId)
+    })
+  }
+  remoteChanged()
+}
+
+/**
+ * Deletes photos as Photos does, everywhere: those on this iPhone through iOS's own prompt, and the
+ * server's copies, or photos only on the server, into the server's trash for 30 days. Where a photo
+ * on the phone is also on the server, the person chooses whether the server's copy goes too.
+ * Resolves false when they say no.
+ */
+export async function deleteAssets(ids: string[]): Promise<boolean> {
+  const onPhone = ids.filter((id) => !isRemote(id))
+  const onServer = ids.filter(isRemote).map(remoteAssetId)
+  const copies = serverCopies(onPhone)
+  const many = ids.length > 1
+  let choice: Choice = 'everywhere'
+  if (onPhone.length > 0 && copies.length > 0) {
+    choice = await ask(
+      many ? `Delete ${ids.length} Items?` : 'Delete Photo?',
+      `${many ? 'They are' : 'It is'} also on your server, where a deleted photo stays in the trash for 30 days.`,
+      [
+        { text: 'Delete from iPhone and Server', choice: 'everywhere', destructive: true },
+        { text: 'Delete from iPhone Only', choice: 'phone' },
+      ],
+    )
+  } else if (onPhone.length === 0 && onServer.length > 0) {
+    choice = await ask(
+      many ? `Delete ${ids.length} Items?` : 'Delete Photo?',
+      `${many ? 'They stay' : 'It stays'} in your server's trash for 30 days.`,
+      [{ text: 'Delete from Server', choice: 'everywhere', destructive: true }],
+    )
+  }
+  if (!choice) return false
+  if (onPhone.length > 0 && !(await deleteFromDevice(onPhone))) return false
+  const toTrash = choice === 'everywhere' ? [...onServer, ...copies] : []
+  if (toTrash.length === 0) return true
+  for (const id of ids.filter(isRemote)) assetStore.patch(id, null)
+  return attempt('delete from your server', () => trashOnServer(toTrash))
 }
 
 export async function shareAsset(id: string): Promise<void> {

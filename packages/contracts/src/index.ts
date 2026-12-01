@@ -147,6 +147,8 @@ const OpBase = { opId: z.string().min(8).max(64), assetId: z.string() }
 export const Op = z.discriminatedUnion('type', [
   z.object({ type: z.literal('SetFavorite'), ...OpBase, value: z.boolean() }),
   z.object({ type: z.literal('SetArchived'), ...OpBase, value: z.boolean() }),
+  /** Deletes the photo into the library's trash, where it stays 30 days, or puts it back. */
+  z.object({ type: z.literal('SetTrashed'), ...OpBase, value: z.boolean() }),
   z.object({ type: z.literal('SetRating'), ...OpBase, value: z.number().int().min(0).max(5).nullable() }),
   z.object({ type: z.literal('SetDescription'), ...OpBase, value: z.string().max(4000).nullable() }),
   z.object({

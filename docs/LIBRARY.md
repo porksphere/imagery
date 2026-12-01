@@ -247,9 +247,13 @@ new photo, and the phone's timeline shows the newer version.
   sidecar so the edit can be reopened, even after the database is rebuilt. What Explorer shows is
   what Imagery shows.
 - **Delete moves the file into `.imagery/trash/`,** together with its sidecar and its paired files,
-  under its original path. It stays there for 30 days. It can be restored from the app, or by
-  moving it back by hand. The OS recycle bin was considered: Windows and macOS have one, a Docker
-  container doesn't, and Imagery couldn't restore from it.
+  under its original path inside a folder named for the asset (`.imagery/trash/<asset id>/Alice/2026/
+  IMG_1234.HEIC`), so two deleted photos of the same name never collide and a Live Photo's halves
+  keep their shared name. It stays there for 30 days. It can be restored from the app, or by moving
+  it back by hand. After 30 days the files are removed and each version's checksum is kept as a
+  tombstone, so a phone that still has the photo doesn't upload it again. Scans never look in the
+  trash. The OS recycle bin was considered: Windows and macOS have one, a Docker container doesn't,
+  and Imagery couldn't restore from it.
 
 ## Where the server runs
 

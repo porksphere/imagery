@@ -2,7 +2,7 @@ import Constants from 'expo-constants'
 import { addListener, AssetField, MediaType, Query } from 'expo-media-library'
 import { useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
-import { deleteAssets } from '@/lib/actions'
+import { deleteFromDevice } from '@/lib/actions'
 import { remoteChanged } from '@/lib/library'
 import { type BackupRunnerStatus, ImageryMedia } from '../../modules/imagery-media'
 import { type Account, loadAccount, serverClient } from './account'
@@ -278,7 +278,7 @@ const FREEABLE = `SELECT DISTINCT l.id FROM local_asset l
 export async function freeUpSpace(): Promise<number> {
   const ids = database().getAllSync<{ id: string }>(FREEABLE).map((row) => row.id)
   if (ids.length === 0) return 0
-  if (!(await deleteAssets(ids.map((id) => `ph://${id}`)))) return 0
+  if (!(await deleteFromDevice(ids.map((id) => `ph://${id}`)))) return 0
   const db = database()
   db.withTransactionSync(() => {
     for (const id of ids) db.runSync('DELETE FROM local_asset WHERE id = ?', id)

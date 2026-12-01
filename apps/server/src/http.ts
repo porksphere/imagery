@@ -145,7 +145,7 @@ export function createApp(server: Server): Hono<Env> {
 
   app.post(api.ops, authed, async (c) => {
     const body = ApplyOpsRequest.parse(await c.req.json())
-    return c.json(applyOps(db, c.get('user'), body.ops, (kind, id) => jobs.enqueue(kind, id)))
+    return c.json(applyOps(db, library, c.get('user'), body.ops, (kind, id) => jobs.enqueue(kind, id)))
   })
 
   app.get(api.buckets, authed, (c) => c.json(timelineBuckets(db, visibleLibraries(db, c.get('user')))))

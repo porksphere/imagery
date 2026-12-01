@@ -20,9 +20,13 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   aren't on the phone (freed up, or from another device), in one timeline by when they were taken.
   A server photo is matched to the phone's own by its original's checksum, and before the phone
   has hashed it, by when it was taken (to the second) and its shape, so nothing shows twice. Server
-  photos come from its thumbnails and previews. They can be favorited, on the server, from their
-  long press (the preview and Favorite alone) and the viewer; the photo library's other actions
-  (share, copy, add to album, delete) wait for the server's own (phase 3).
+  photos come from its thumbnails and previews. They can be favorited and deleted, on the server, from
+  their long press (the preview, Favorite and Delete) and the viewer; the photo library's other
+  actions (share, copy, add to album) wait for the server's own (phase 3).
+- **Delete:** everywhere, as Photos deletes from iCloud. A photo only on the phone goes through
+  iOS's prompt alone. One also on the server first asks "Delete from iPhone and Server" or "Delete
+  from iPhone Only", then iOS's prompt; one only on the server asks "Delete from Server". The
+  server keeps what it deletes in its trash for 30 days. Free Up Space never deletes on the server.
 - **Grid:** square crops, edge to edge, five device pixels between columns and between rows alike
   (1.67pt on a 3x screen), each cell barely rounded: seven device pixels, continuous. Three columns
   at rest on a phone. It opens at the newest, the last row resting on the bottom inset with nothing

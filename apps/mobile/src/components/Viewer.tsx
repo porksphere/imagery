@@ -285,7 +285,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   }
 
   const bars = controls && open && !leaving
-  // A photo only on the server can be favorited there; the other actions are the photo library's.
+  // A photo only on the server can be favorited and deleted there; the rest are the photo library's.
   const onPhone = !isRemote(current.id)
   return (
     <View
@@ -342,7 +342,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
           <Stack.Toolbar.Button icon="info.circle" accessibilityLabel="Info" onPress={showInfo} />
           <Stack.Toolbar.Button icon="slider.horizontal.3" accessibilityLabel="Edit" disabled />
           <Stack.Toolbar.Spacer />
-          <Stack.Toolbar.Button icon="trash" accessibilityLabel="Delete" disabled={!onPhone} onPress={remove} />
+          <Stack.Toolbar.Button icon="trash" accessibilityLabel="Delete" onPress={remove} />
         </Stack.Toolbar>
       )}
       <Backdrop f={f} chrome={controls} />

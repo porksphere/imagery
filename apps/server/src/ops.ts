@@ -2,6 +2,7 @@ import type { ApplyOpsResponse, Op, User } from '@imagery/contracts'
 import { ownLibrary } from './auth.ts'
 import { type Db, recordChange } from './db.ts'
 import type { JobKind } from './jobs.ts'
+import type { Library } from './library/library.ts'
 import { formatPending, parsePending, type SidecarField } from './media/sidecar.ts'
 
 /**
@@ -9,7 +10,13 @@ import { formatPending, parsePending, type SidecarField } from './media/sidecar.
  * sidecar follows in a job, since a sidecar is where the change lives (docs/LIBRARY.md). An op id
  * already applied is reported and skipped, so a retried batch changes nothing twice.
  */
-export function applyOps(db: Db, user: User, ops: Op[], enqueue: (kind: JobKind, assetId: string) => void): ApplyOpsResponse {
+export function applyOps(
+  db: Db,
+  folder: Library,
+  user: User,
+  ops: Op[],
+  enqueue: (kind: JobKind, assetId: string) => void,
+): ApplyOpsResponse {
   const library = ownLibrary(db, user)
   return db.transaction(() => {
     const results: ApplyOpsResponse['results'] = []
@@ -18,7 +25,7 @@ export function applyOps(db: Db, user: User, ops: Op[], enqueue: (kind: JobKind,
         results.push({ opId: op.opId, status: 'duplicate' })
         continue
       }
-      const error = apply(db, library, op)
+      const error = apply(db, folder, library, op)
       db.prepare('INSERT INTO op_log (op_id, user_id, status, error, applied_at) VALUES (?, ?, ?, ?, ?)').run(
         op.opId,
         user.id,
@@ -29,7 +36,8 @@ export function applyOps(db: Db, user: User, ops: Op[], enqueue: (kind: JobKind,
       if (error) results.push({ opId: op.opId, status: 'rejected', error })
       else {
         recordChange(db, library, op.assetId, 'upsert')
-        enqueue('sidecar', op.assetId)
+        // Where a photo is deleted lives in where its files are, not in its sidecar.
+        if (op.type !== 'SetTrashed') enqueue('sidecar', op.assetId)
         results.push({ opId: op.opId, status: 'applied' })
       }
     }
@@ -37,13 +45,20 @@ export function applyOps(db: Db, user: User, ops: Op[], enqueue: (kind: JobKind,
   })()
 }
 
-function apply(db: Db, library: string, op: Op): string | null {
-  const asset = db.prepare('SELECT library_id, deleted_at, sidecar_pending FROM asset WHERE id = ?').get(op.assetId) as
-    | { library_id: string; deleted_at: number | null; sidecar_pending: string | null }
+function apply(db: Db, folder: Library, library: string, op: Op): string | null {
+  const asset = db.prepare('SELECT library_id, deleted_at, deleted_reason, sidecar_pending FROM asset WHERE id = ?').get(op.assetId) as
+    | { library_id: string; deleted_at: number | null; deleted_reason: string | null; sidecar_pending: string | null }
     | undefined
   // Photos in Shared/ belong to everyone; until each person has their own favorites, only an
   // account's own photos change.
   if (!asset || asset.library_id !== library) return 'no such photo in your library'
+  if (op.type === 'SetTrashed') {
+    if (op.value) return asset.deleted_at === null ? folder.trash(op.assetId) : null
+    if (asset.deleted_at === null) return null
+    // A file deleted outside Imagery is gone from the folder; there is nothing to put back.
+    if (asset.deleted_reason !== 'user') return 'the photo was deleted outside Imagery'
+    return folder.restore(op.assetId)
+  }
   if (asset.deleted_at !== null) return 'the photo is in the trash'
 
   const set = (field: SidecarField, sql: string, ...values: unknown[]) => {

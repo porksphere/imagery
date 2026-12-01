@@ -165,9 +165,9 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
           <Stack.Toolbar.Button
             icon="trash"
             accessibilityLabel="Delete"
-            disabled={onPhone.length === 0}
+            disabled={selectedIds.length === 0}
             onPress={async () => {
-              if (await deleteAssets(onPhone)) endSelecting()
+              if (await deleteAssets(selectedIds)) endSelecting()
             }}
           />
         </Stack.Toolbar>

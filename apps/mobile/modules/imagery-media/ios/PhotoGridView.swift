@@ -546,7 +546,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     let localID = localIDs[index]
     let favorite = index < favorites.count && favorites[index]
     // Most of the menu's actions are the photo library's; a photo only on the server can be
-    // favorited there, and nothing else yet.
+    // favorited and deleted there, and nothing else yet.
     let remote = GridThumbnails.isRemote(localID)
     let actions: UIContextMenuActionProvider = { [weak self] _ in
       self?.menu(id: id, favorite: favorite, remote: remote)
@@ -613,8 +613,11 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       }
     }
     let favoriting = favorite ? action("Unfavorite", "heart.slash", "unfavorite") : action("Favorite", "heart", "favorite")
+    let deleting = UIMenu(options: .displayInline, children: [
+      action("Delete", "trash", "delete", destructive: true),
+    ])
     if remote {
-      return UIMenu(children: [favoriting])
+      return UIMenu(children: [UIMenu(options: .displayInline, children: [favoriting]), deleting])
     }
     let copies = UIMenu(options: .displayInline, preferredElementSize: .medium, children: [
       action("Copy", "doc.on.doc", "copy"),
@@ -629,9 +632,6 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     }
     let adding = UIMenu(options: .displayInline, children: [
       UIMenu(title: "Add To", image: UIImage(systemName: "rectangle.stack.badge.plus"), children: albums),
-    ])
-    let deleting = UIMenu(options: .displayInline, children: [
-      action("Delete", "trash", "delete", destructive: true),
     ])
     return UIMenu(children: [copies, sharing, adding, deleting])
   }

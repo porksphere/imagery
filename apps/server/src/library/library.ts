@@ -1,6 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
-import { extname } from 'node:path'
+import { dirname, extname } from 'node:path'
 import watcher from '@parcel/watcher'
 import type { LibraryState } from '@imagery/contracts'
 import type { Config } from '../config.ts'
@@ -52,6 +52,10 @@ export interface ReceivedFile {
 export const SHARED_FOLDER = 'Shared'
 
 const NEEDS_CONFIRMATION = 'missing_needs_confirmation'
+/** Where Imagery's own trash keeps deleted photos, each under the path it had (docs/LIBRARY.md). */
+export const TRASH_DIR = `${META_DIR}/trash`
+/** How long a deleted photo stays in the trash before it is gone for good. */
+export const TRASH_DAYS = 30
 const CONFIRMED_AT = 'missing_confirmed_at'
 const LAST_SCAN = 'last_scan_at'
 
@@ -249,8 +253,10 @@ export class Library {
   }
 
   startTimers(): void {
+    this.purgeTrash()
     this.#intervals.push(setInterval(() => void this.scanAll(), this.#config.scanIntervalMs))
     this.#intervals.push(setInterval(() => this.sweepMissing(), Math.min(this.#config.missingGraceMs / 4, 5 * 60_000)))
+    this.#intervals.push(setInterval(() => this.purgeTrash(), 60 * 60_000))
     for (const t of this.#intervals) t.unref()
   }
 
@@ -269,6 +275,8 @@ export class Library {
   /** Reconciles one folder with the database and returns its subfolders. */
   async #reconcile(dir: string): Promise<string[]> {
     if (!this.online()) return []
+    // The trash is Imagery's own: what is in it is in the database already, and stays there.
+    if (dir === TRASH_DIR || dir.startsWith(`${TRASH_DIR}/`)) return []
     const abs = toAbs(this.root, dir)
     let entries: import('node:fs').Dirent[] = []
     // A folder the ignore rules exclude reads as empty, so what it held leaves the library.
@@ -337,6 +345,12 @@ export class Library {
     this.#db.transaction(() => {
       const present = new Set<string>()
       for (const group of assigned) {
+        // Listed before the hashing awaited: a file moved since, into the trash or anywhere, is
+        // looked at again rather than placed from a stale listing.
+        if (!existsSync(toAbs(this.root, group.original.rel))) {
+          retry = true
+          continue
+        }
         const lib = this.libraryFor(group.original.rel, libraries)!
         const assetId = this.#placeOriginal(group, lib, hashes)
         if (!assetId) {
@@ -609,6 +623,127 @@ export class Library {
     })()
   }
 
+  /**
+   * Deletes a photo the way Imagery does: its files, its sidecars with them, move into the trash
+   * under the paths they had, and the asset is marked deleted. Called inside the op's transaction,
+   * so no scan sees the files half moved. Says why not, or null.
+   */
+  trash(assetId: string): string | null {
+    if (!this.online()) return 'the library folder is offline'
+    const rows = this.#db.prepare('SELECT * FROM asset_file WHERE asset_id = ?').all(assetId) as FileRow[]
+    const original = rows.find((r) => r.role === 'original')
+    if (!original) return 'the photo has no file'
+    // A folder of its own in the trash, so nothing there is ever renamed: it goes back exactly.
+    const place = (rel: string) => joinRel(TRASH_DIR, assetId, rel)
+    const moves: [string, string][] = []
+    for (const sidecar of sidecarsOf(original.path)) {
+      if (existsSync(toAbs(this.root, sidecar))) moves.push([sidecar, place(sidecar)])
+    }
+    for (const row of rows) {
+      if (existsSync(toAbs(this.root, row.path))) moves.push([row.path, place(row.path)])
+    }
+    const failed = this.#moveAll(moves)
+    if (failed) return failed
+    for (const row of rows) {
+      const target = place(row.path)
+      this.#db.prepare('UPDATE asset_file SET path = ?, dir = ? WHERE id = ?').run(target, dirOf(target), row.id)
+    }
+    const now = Date.now()
+    this.#db
+      .prepare("UPDATE asset SET deleted_at = ?, deleted_reason = 'user', missing_since = NULL, updated_at = ? WHERE id = ?")
+      .run(now, now, assetId)
+    return null
+  }
+
+  /** Puts a photo deleted in Imagery back where it was, with its sidecars. Says why not, or null. */
+  restore(assetId: string): string | null {
+    if (!this.online()) return 'the library folder is offline'
+    const rows = this.#db.prepare('SELECT * FROM asset_file WHERE asset_id = ?').all(assetId) as FileRow[]
+    const original = rows.find((r) => r.role === 'original')
+    if (!original) return 'the photo has no file'
+    const folder = `${joinRel(TRASH_DIR, assetId)}/`
+    const home = (rel: string) => (rel.startsWith(folder) ? rel.slice(folder.length) : rel)
+    const files = rows.map((row) => [row, home(row.path)] as const)
+    const moves: [string, string][] = []
+    for (const sidecar of sidecarsOf(original.path)) {
+      if (existsSync(toAbs(this.root, sidecar))) moves.push([sidecar, home(sidecar)])
+    }
+    for (const [row, target] of files) {
+      if (existsSync(toAbs(this.root, row.path))) moves.push([row.path, target])
+    }
+    // A photo is put back under its own name or not at all: a Live Photo's still and video share it.
+    if (moves.some(([, target]) => existsSync(toAbs(this.root, target)))) return 'another file is where the photo was'
+    const failed = this.#moveAll(moves)
+    if (failed) return failed
+    for (const [row, target] of files) {
+      this.#db.prepare('UPDATE asset_file SET path = ?, dir = ? WHERE id = ?').run(target, dirOf(target), row.id)
+    }
+    this.#db
+      .prepare('UPDATE asset SET deleted_at = NULL, deleted_reason = NULL, missing_since = NULL, updated_at = ? WHERE id = ?')
+      .run(Date.now(), assetId)
+    return null
+  }
+
+  /** Renames each pair in turn, and on a failure puts back what it moved. Says why, or null. */
+  #moveAll(moves: [string, string][]): string | null {
+    const done: [string, string][] = []
+    // A sidecar can be one of the asset's files as well as found beside it: it is moved once.
+    const once = [...new Map(moves.map((move) => [move[0], move] as const)).values()]
+    try {
+      for (const [from, to] of once) {
+        mkdirSync(dirname(toAbs(this.root, to)), { recursive: true })
+        renameSync(toAbs(this.root, from), toAbs(this.root, to))
+        done.push([from, to])
+      }
+      return null
+    } catch (err) {
+      for (const [from, to] of done.reverse()) {
+        try {
+          renameSync(toAbs(this.root, to), toAbs(this.root, from))
+        } catch {
+          // Left in the trash folder, where it can be moved back by hand.
+        }
+      }
+      return `couldn't move the photo's files: ${(err as Error).message}`
+    }
+  }
+
+  /**
+   * Empties what has been in the trash longer than its days: the files go for good, and the
+   * library keeps each version's checksum as a tombstone, so a phone that still has the photo
+   * doesn't upload it again. Returns the asset ids removed.
+   */
+  purgeTrash(now = Date.now()): string[] {
+    if (!this.online()) return []
+    const cutoff = now - TRASH_DAYS * 24 * 60 * 60_000
+    const old = this.#db
+      .prepare("SELECT id, library_id FROM asset WHERE deleted_reason = 'user' AND deleted_at <= ?")
+      .all(cutoff) as { id: string; library_id: string }[]
+    const removed: string[] = []
+    for (const asset of old) {
+      const rows = this.#db.prepare('SELECT path, role FROM asset_file WHERE asset_id = ?').all(asset.id) as { path: string; role: string }[]
+      const original = rows.find((r) => r.role === 'original')
+      const paths = [...rows.map((r) => r.path), ...(original ? sidecarsOf(original.path) : [])]
+      const derivatives = this.#db.prepare('SELECT path FROM derivative WHERE asset_id = ?').all(asset.id) as { path: string }[]
+      this.#db.transaction(() => {
+        for (const v of this.#db.prepare('SELECT checksum FROM asset_version WHERE asset_id = ?').all(asset.id) as { checksum: string }[]) {
+          this.#db
+            .prepare('INSERT OR REPLACE INTO tombstone (library_id, checksum, deleted_at) VALUES (?, ?, ?)')
+            .run(asset.library_id, v.checksum, now)
+        }
+        this.#db.prepare('DELETE FROM asset WHERE id = ?').run(asset.id)
+        recordChange(this.#db, asset.library_id, asset.id, 'delete')
+      })()
+      for (const rel of paths) {
+        if (rel.startsWith(`${TRASH_DIR}/`)) rmSync(toAbs(this.root, rel), { force: true })
+      }
+      rmSync(toAbs(this.root, joinRel(TRASH_DIR, asset.id)), { recursive: true, force: true })
+      for (const d of derivatives) rmSync(toAbs(this.#config.dataDir, d.path), { force: true })
+      removed.push(asset.id)
+    }
+    return removed
+  }
+
   waitingToTrash(): number {
     return Number(getState(this.#db, NEEDS_CONFIRMATION) ?? 0)
   }
@@ -679,6 +814,12 @@ export class Library {
     }
     return names
   }
+}
+
+/** The sidecars Imagery and other apps keep beside a photo: `IMG_1.jpg.xmp` and `IMG_1.xmp`. */
+function sidecarsOf(rel: string): string[] {
+  const stem = rel.slice(0, rel.length - extname(rel).length)
+  return [`${rel}.xmp`, `${stem}.xmp`]
 }
 
 function sameFile(row: FileRow, file: DiskFile): boolean {
