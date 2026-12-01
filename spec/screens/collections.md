@@ -9,7 +9,13 @@ Everything grouped: Apple Photos' Collections tab (iOS 26/27) is the reference.
 - **Sections**, each a heading with a chevron that opens its whole list, and a button that folds it:
   - **Memories** (later, once there is something to make them from);
   - **Pinned:** Favorites (with a heart at the top-right), Videos, Screenshots, Recently Saved, and
-    whatever the person pins; an Edit button;
+    whatever the person pins; an Edit button. **Map**, as Photos' Places, once any photo says where
+    it was taken: its card a map around the newest one's place, and it opens the system's map with
+    every photo there, each a rounded thumbnail on a white mount, gathered into the newest of each
+    cluster with a count as the map zooms out, opening on the newest photos' part of the world. A
+    photo opens in the viewer among those taken at the same spot; a cluster opens the photos in
+    the area it covers, titled with the place's name. Phone photos' places are PhotoKit's; the
+    server's come with its feed;
   - **Albums:** Imagery's own albums, kept on the server, the most recently changed first. New
     Album asks for a name and opens the new album. An album's bar menu renames it or deletes it
     (its photos stay in the library); in Select, its trash button offers Remove from Album or
@@ -34,7 +40,7 @@ Everything grouped: Apple Photos' Collections tab (iOS 26/27) is the reference.
 
 - **Android:** Material cards, the same sections.
 - **Web:** a sidebar beside the grid, as Google Photos' web has it (a drawer on a narrow window):
-  Photos, Albums, Archive, Trash, and the account's albums by name with their counts and a button for a new one.
+  Photos, Albums, Map, Archive, Trash, and the account's albums by name with their counts and a button for a new one.
   Albums is a page of cards, a new album's first. An album's page shows its photos in the
   timeline's justified rows, newest first, with Select, rename and delete in its header; selecting,
   Add to album and Remove from album; in its viewer, Add to album, Use as album cover and Remove
@@ -42,3 +48,6 @@ Everything grouped: Apple Photos' Collections tab (iOS 26/27) is the reference.
   as the viewer does for one photo. Each says what it did in a note at the bottom of the window.
   Archive and Trash are pages of their own in the same rows: Select unarchives or restores, and in
   the Trash deletes for good; each photo there shows its days left, and Empty trash asks first.
+  The Map is OpenStreetMap's, with each photo a thumbnail pin, gathered into the newest of each
+  cluster with a count; a cluster zooms in. Beside it (under it on a narrow window), the photos in
+  the part of the world on screen, newest first, each opening in the viewer among them.

@@ -78,8 +78,8 @@ public class ImageryMediaModule: Module {
       await AssetDetails.read(localID, exif: exif)
     }
 
-    AsyncFunction("mapSnapshot") { (latitude: Double, longitude: Double, width: Double, height: Double, scale: Double, dark: Bool) async -> String? in
-      await AssetDetails.mapSnapshot(latitude: latitude, longitude: longitude, width: width, height: height, scale: scale, dark: dark)
+    AsyncFunction("mapSnapshot") { (latitude: Double, longitude: Double, width: Double, height: Double, scale: Double, dark: Bool, meters: Double?) async -> String? in
+      await AssetDetails.mapSnapshot(latitude: latitude, longitude: longitude, width: width, height: height, scale: scale, dark: dark, meters: meters ?? 1800)
     }
 
     AsyncFunction("placeName") { (latitude: Double, longitude: Double) async -> String? in

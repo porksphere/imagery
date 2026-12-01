@@ -1,7 +1,8 @@
 import { useEffect, useReducer, useState } from 'react'
 import { type AssetDetails, ImageryMedia } from '../../modules/imagery-media'
 import { isBackedUp } from '@/core/backup'
-import { isRemote, useTimelineGeneration } from './library'
+import { database } from '@/core/db'
+import { isRemote, remoteAssetId, useTimelineGeneration } from './library'
 
 // Read once per asset for the session: the title asks for the place, the info panel for the rest.
 const details = new Map<string, Promise<AssetDetails | null>>()
@@ -21,6 +22,21 @@ function read(id: string, exif: boolean): Promise<AssetDetails | null> {
   return found
 }
 
+/** Where a photo only on the server was taken, as its feed says; null for none or a photo on this iPhone. */
+export function useServerPlace(id: string): { latitude: number; longitude: number } | null {
+  const generation = useTimelineGeneration()
+  const [place, setPlace] = useState<{ id: string; at: { latitude: number; longitude: number } | null } | null>(null)
+  useEffect(() => {
+    if (!isRemote(id)) return
+    const row = database().getFirstSync<{ lat: number | null; lon: number | null }>(
+      'SELECT lat, lon FROM remote_asset WHERE id = ?',
+      remoteAssetId(id),
+    )
+    setPlace({ id, at: row?.lat != null && row.lon != null ? { latitude: row.lat, longitude: row.lon } : null })
+  }, [id, generation])
+  return place?.id === id ? place.at : null
+}
+
 /** What PhotoKit knows about a photo on this iPhone; null for one only on the server. */
 export function useAssetDetails(id: string, exif = false): AssetDetails | null {
   const [value, setValue] = useState<{ id: string; details: AssetDetails | null } | null>(null)
@@ -36,7 +52,7 @@ export function useAssetDetails(id: string, exif = false): AssetDetails | null {
 }
 
 /** The town a photo was taken in, as Photos titles it, once its place has been looked up. */
-export function usePlace(asset: AssetDetails | null): string | null {
+export function usePlace(asset: { latitude?: number; longitude?: number } | null): string | null {
   const latitude = asset?.latitude
   const longitude = asset?.longitude
   const key = latitude !== undefined && longitude !== undefined ? `${latitude.toFixed(3)},${longitude.toFixed(3)}` : null

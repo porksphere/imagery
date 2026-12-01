@@ -33,6 +33,9 @@ export const AssetV1 = z.object({
   /** The original's path from the library root. */
   path: z.string(),
   updatedAt: z.number().int(),
+  /** Where it was taken, in degrees, when it says. Absent from a server older than the map. */
+  latitude: z.number().nullable().optional(),
+  longitude: z.number().nullable().optional(),
 })
 export type AssetV1 = z.infer<typeof AssetV1>
 
@@ -197,6 +200,22 @@ export function isAlbumOp(op: Op): op is AlbumOp {
   return 'albumId' in op
 }
 
+/** Every photo the timeline shows that says where it was taken, newest first, as columns: what the
+ *  web's map needs to place and draw each one. */
+export const MapPoints = z.object({
+  ids: z.array(z.string()),
+  latitudes: z.array(z.number()),
+  longitudes: z.array(z.number()),
+  versions: z.array(z.string()),
+  ratios: z.array(z.number()),
+  thumbhashes: z.array(z.string().nullable()),
+  kinds: z.array(AssetKind),
+  durations: z.array(z.number().int().nullable()),
+  takenLocal: z.array(z.string()),
+  favorites: z.array(z.boolean()),
+})
+export type MapPoints = z.infer<typeof MapPoints>
+
 /** Photos the timeline leaves out: those archived, newest first, or those in the trash, the most
  *  recently deleted first. */
 export const AssetList = z.object({ assets: z.array(AssetV1) })
@@ -264,6 +283,7 @@ export const api = {
   confirmMissing: '/api/library/confirm-missing',
   scan: '/api/library/scan',
   archive: '/api/library/archive',
+  map: '/api/library/map',
   trash: '/api/library/trash',
   albums: '/api/albums',
   album: (id: string) => `/api/albums/${id}`,

@@ -26,7 +26,7 @@ import { useAlbums } from '@/lib/albums'
 import { addToServerAlbum, promptNewAlbum, removeFromServerAlbum, useServerAlbums } from '@/lib/server-albums'
 import { isBackedUp } from '@/core/backup'
 import { backUp, downloadToIPhone, removeFromIPhone } from '@/lib/back-up'
-import { useAssetDetails, usePlace } from '@/lib/asset-details'
+import { useAssetDetails, usePlace, useServerPlace } from '@/lib/asset-details'
 import { dateTitle, dayTitle, timeTitle } from '@/lib/format'
 import { findAsset, type GridAsset, isRemote, listFromKey, useAssets } from '@/lib/library'
 import { imageSource, remoteVideoSource } from '@/lib/media-source'
@@ -60,7 +60,9 @@ const INFO_FLICK = 500
 /** Photos' title capsule, on glass: the town over the date and time where the photo says where it
  *  was taken, and otherwise the day over the time. */
 function TitleCapsule({ asset }: { asset: GridAsset }) {
-  const place = usePlace(useAssetDetails(asset.id))
+  const details = useAssetDetails(asset.id)
+  const serverPlace = useServerPlace(asset.id)
+  const place = usePlace(details ?? serverPlace)
   return (
     <GlassView style={styles.capsule} glassEffectStyle="regular">
       <Text style={styles.day}>{place ?? dayTitle(asset.created)}</Text>

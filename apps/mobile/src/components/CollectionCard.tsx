@@ -1,7 +1,9 @@
 import { Image } from 'expo-image'
 import { imageSource } from '@/lib/media-source'
 import { SymbolView, type SFSymbol } from 'expo-symbols'
-import { PlatformColor, Pressable, StyleSheet, Text, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { PixelRatio, PlatformColor, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
+import { ImageryMedia } from '../../modules/imagery-media'
 
 /** Photos' pinned cards: the newest picture, rounded with continuous corners, its name over it. */
 export function PinnedCard({ title, cover, badge, size, onPress }: {
@@ -18,6 +20,36 @@ export function PinnedCard({ title, cover, badge, size, onPress }: {
         {badge && <SymbolView name={badge} tintColor="white" size={22} style={styles.badge} />}
         <Text style={styles.overlayTitle} numberOfLines={2}>
           {title}
+        </Text>
+      </View>
+    </Pressable>
+  )
+}
+
+/** The Map's card, as Photos' Places card: a map of where the newest photo was taken, its name over it. */
+export function MapCard({ latitude, longitude, size, onPress }: { latitude: number; longitude: number; size: number; onPress: () => void }) {
+  const dark = useColorScheme() === 'dark'
+  const key = `${latitude.toFixed(2)},${longitude.toFixed(2)},${Math.round(size)},${dark}`
+  const [snapshot, setSnapshot] = useState<{ key: string; uri: string | null } | null>(null)
+  useEffect(() => {
+    let live = true
+    void ImageryMedia?.mapSnapshot?.(latitude, longitude, size, size, PixelRatio.get(), dark, 40_000)
+      .catch(() => null)
+      .then((uri) => live && setSnapshot({ key, uri: uri ?? null }))
+    return () => {
+      live = false
+    }
+  }, [key, latitude, longitude, size, dark])
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel="Map">
+      <View style={[styles.card, { width: size, height: size }]}>
+        {snapshot?.key === key && snapshot.uri ? (
+          <Image source={{ uri: snapshot.uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
+        ) : (
+          <SymbolView name="map" tintColor={PlatformColor('tertiaryLabel')} size={40} style={styles.empty} />
+        )}
+        <Text style={styles.overlayTitle} numberOfLines={1}>
+          Map
         </Text>
       </View>
     </Pressable>

@@ -55,7 +55,7 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   Camera — 26 mm ƒ1.6") over megapixels, pixel size and file size; and a row of ISO, focal length,
   exposure compensation, aperture and shutter speed. Then a map of where it was taken, with the
   town under it, which opens Maps. All of it is read from the photo on the iPhone; a photo only on
-  the server has its date and size. Photos' Ask Siri, Image Search
+  the server has its date, size and place, from the server's feed. Photos' Ask Siri, Image Search
   and caption have no counterpart yet.
 - **Video:** plays as the viewer comes to it, as Photos' does, with the system's controls, and
   stops when the viewer moves on; its still shows until the video has a picture. A video only in

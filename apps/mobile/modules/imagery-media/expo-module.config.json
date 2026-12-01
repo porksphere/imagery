@@ -6,7 +6,8 @@
     "modules": [
       "ImageryMediaModule",
       "ImageryLivePhotoModule",
-      "ImageryScrollTickerModule"
+      "ImageryScrollTickerModule",
+      "ImageryPhotoMapModule"
     ],
     "appDelegateSubscribers": [
       "ImageryAppDelegate"

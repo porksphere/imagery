@@ -4,7 +4,7 @@ import { type SFSymbol, SymbolView } from 'expo-symbols'
 import { useEffect, useState } from 'react'
 import { PixelRatio, PlatformColor, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
 import { useAccount } from '@/core/account'
-import { type Storage, useAssetDetails, usePlace, useStorage } from '@/lib/asset-details'
+import { type Storage, useAssetDetails, usePlace, useServerPlace, useStorage } from '@/lib/asset-details'
 import { backUp, downloadToIPhone, removeFromIPhone } from '@/lib/back-up'
 import { findAsset, isRemote } from '@/lib/library'
 import { type AssetDetails, ImageryMedia } from '../../modules/imagery-media'
@@ -144,7 +144,10 @@ export function InfoPanel({ id }: { id: string }) {
   const asset = findAsset(id)
   const local = !isRemote(id)
   const d = useAssetDetails(id, true)
-  const place = usePlace(d)
+  // PhotoKit says where a photo on this iPhone was taken; the server's feed, where one only there was.
+  const serverPlace = useServerPlace(id)
+  const where = d?.latitude !== undefined && d.longitude !== undefined ? { latitude: d.latitude, longitude: d.longitude } : serverPlace
+  const place = usePlace(where)
   const width = d?.width ?? asset?.width ?? 0
   const height = d?.height ?? asset?.height ?? 0
   const camera = d ? cameraName(d) : null
@@ -208,9 +211,7 @@ export function InfoPanel({ id }: { id: string }) {
           </View>
         )}
       </View>
-      {d?.latitude !== undefined && d.longitude !== undefined && (
-        <MapCard latitude={d.latitude} longitude={d.longitude} place={place} />
-      )}
+      {where && <MapCard latitude={where.latitude} longitude={where.longitude} place={place} />}
     </View>
   )
 }

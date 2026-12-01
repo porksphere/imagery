@@ -117,6 +117,33 @@ const MIGRATIONS: string[] = [
      WHERE r.deleted_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)
        AND NOT EXISTS (SELECT 1 FROM local_asset l WHERE l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims);`,
+  // Where each photo was taken, for the map. Both copies are read again whole to fill it in: the
+  // photo library from the start of its history, the server's feed from the start.
+  `ALTER TABLE local_asset ADD COLUMN lat REAL;
+   ALTER TABLE local_asset ADD COLUMN lon REAL;
+   ALTER TABLE remote_asset ADD COLUMN lat REAL;
+   ALTER TABLE remote_asset ADD COLUMN lon REAL;
+   DELETE FROM kv WHERE key IN ('device.token', 'feed.cursor');
+   DROP VIEW timeline_v1;
+   CREATE VIEW timeline_v1 AS
+     SELECT 'ph://' || l.id AS id, l.created AS sort, 0 AS remote, l.favorite AS favorite, l.video AS video,
+       l.live AS live, l.screenshot AS screenshot, l.duration_ms AS duration_ms, l.width AS width,
+       l.height AS height, NULL AS thumbhash,
+       EXISTS (SELECT 1 FROM remote_checksum c JOIN remote_asset r ON r.id = c.asset_id
+               WHERE c.checksum = l.checksum AND r.deleted_at IS NULL) AS backed,
+       (EXISTS (SELECT 1 FROM remote_checksum c JOIN remote_asset r ON r.id = c.asset_id
+                WHERE c.checksum = l.checksum AND r.deleted_at IS NULL AND r.archived = 1)
+        OR EXISTS (SELECT 1 FROM archive_pending p WHERE p.local_id = l.id)) AS archived,
+       l.lat AS lat, l.lon AS lon
+     FROM local_asset l
+     UNION ALL
+     SELECT 'imagery://' || r.id || '?v=' || r.updated_at, r.taken_ms, 1, r.favorite, r.kind = 'video',
+       r.kind = 'live', 0, r.duration_ms, r.width, r.height, r.thumbhash, 1, r.archived, r.lat, r.lon
+     FROM remote_asset r
+     WHERE r.deleted_at IS NULL
+       AND NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)
+       AND NOT EXISTS (SELECT 1 FROM local_asset l WHERE l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims);
+   CREATE INDEX local_asset_place ON local_asset (lat, lon) WHERE lat IS NOT NULL;`,
 ]
 
 /** A photo's shape whichever way round, to know it again on the other side. */

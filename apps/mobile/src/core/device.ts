@@ -35,16 +35,22 @@ export function syncDevice(): Promise<boolean> {
   return running
 }
 
+/** A coordinate PhotoKit gave, or null for none (NaN), or from a build that doesn't send them. */
+function degrees(value: number | undefined): number | null {
+  return value !== undefined && Number.isFinite(value) ? value : null
+}
+
 async function read(): Promise<boolean> {
   if (!ImageryMedia?.libraryChanges) return false
   const changes = await ImageryMedia.libraryChanges(getValue(TOKEN))
   const db = database()
   const upsert = db.prepareSync(
-    `INSERT INTO local_asset (id, modified, created, video, width, height, live, screenshot, duration_ms, favorite, shot_sec, dims)
-     VALUES ($id, $modified, $created, $video, $width, $height, $live, $screenshot, $duration, $favorite, $shot, $dims)
+    `INSERT INTO local_asset (id, modified, created, video, width, height, live, screenshot, duration_ms, favorite, shot_sec, dims, lat, lon)
+     VALUES ($id, $modified, $created, $video, $width, $height, $live, $screenshot, $duration, $favorite, $shot, $dims, $lat, $lon)
      ON CONFLICT (id) DO UPDATE SET modified = excluded.modified, created = excluded.created, video = excluded.video,
        width = excluded.width, height = excluded.height, live = excluded.live, screenshot = excluded.screenshot,
-       duration_ms = excluded.duration_ms, favorite = excluded.favorite, shot_sec = excluded.shot_sec, dims = excluded.dims`,
+       duration_ms = excluded.duration_ms, favorite = excluded.favorite, shot_sec = excluded.shot_sec, dims = excluded.dims,
+       lat = excluded.lat, lon = excluded.lon`,
   )
   try {
     db.withTransactionSync(() => {
@@ -65,6 +71,8 @@ async function read(): Promise<boolean> {
           $favorite: changes.favorites[i] ? 1 : 0,
           $shot: created ? Math.round(created / 1000) : null,
           $dims: dims(changes.widths[i] ?? null, changes.heights[i] ?? null),
+          $lat: degrees(changes.latitudes?.[i]),
+          $lon: degrees(changes.longitudes?.[i]),
         })
       })
       if (changes.reset) {

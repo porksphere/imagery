@@ -201,7 +201,9 @@ deleted), `asset_version`, `change_log`, `op_log` (operation ids already applied
   checksum (empty until hashed), backup state.
 - `remote_asset`: a copy of the server's asset metadata, written only by the sync client.
 - `timeline`: a view over both, joined on checksum. Each row is local-only, remote-only, or both.
-  That is the cloud badge.
+  That is the cloud badge. It also says which photos are archived (left out of the Library, kept in
+  albums) and where each was taken, PhotoKit's place for a phone photo and the feed's for the
+  server's, which the map reads.
 - `album`, `album_item`: Imagery's own albums. They live on the device and sync when there is a
   server, so they work in device-only mode too. (Built so far: the server's albums, kept from its
   feed as `album` and `album_asset`, with `album_pending` holding photos added before their backup

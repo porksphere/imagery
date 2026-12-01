@@ -4,6 +4,7 @@ import {
   api,
   type ApplyOpsResponse,
   type AssetList,
+  type MapPoints,
   type AuthStatus,
   type LibraryStatus,
   type Op,
@@ -49,6 +50,7 @@ export const albums = () => call<AlbumList>('GET', api.albums)
 export const album = (id: string) => call<AlbumDetail>('GET', api.album(id))
 export const archived = () => call<AssetList>('GET', api.archive)
 export const trashed = () => call<AssetList>('GET', api.trash)
+export const mapPoints = () => call<MapPoints>('GET', api.map)
 
 /** Applies ops and throws the server's reason if it refused one. */
 export async function change(ops: Op[]): Promise<void> {

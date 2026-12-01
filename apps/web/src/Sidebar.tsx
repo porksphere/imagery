@@ -1,4 +1,4 @@
-import { Archive, Images, Library, Plus, Trash2 } from 'lucide-react'
+import { Archive, Images, Library, Map as MapIcon, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { createAlbum, refreshAlbums, useAlbums } from './albums.ts'
 import { PromptDialog } from './Dialog.tsx'
@@ -35,6 +35,10 @@ export function Sidebar({ route, open, onClose }: { route: Route; open: boolean;
         <a {...item('/albums', route.kind === 'albums')}>
           <Library size={20} />
           Albums
+        </a>
+        <a {...item('/map', route.kind === 'map')}>
+          <MapIcon size={20} />
+          Map
         </a>
         <a {...item('/archive', route.kind === 'archive')}>
           <Archive size={20} />

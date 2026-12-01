@@ -39,6 +39,7 @@ const routes: Route[] = [
   },
   { method: 'post', path: c.api.ops, summary: 'Apply changes made on a device or the web, albums included', request: c.ApplyOpsRequest, response: c.ApplyOpsResponse },
   { method: 'get', path: c.api.archive, summary: 'Your archived photos, newest first', response: c.AssetList },
+  { method: 'get', path: c.api.map, summary: 'Where each photo the timeline shows was taken, for a map', response: c.MapPoints },
   { method: 'get', path: c.api.trash, summary: 'Your photos in the trash, the most recently deleted first', response: c.AssetList },
   { method: 'get', path: c.api.albums, summary: 'Your albums, newest change first', response: c.AlbumList },
   { method: 'get', path: '/api/albums/{id}', summary: 'One album and its photos', response: c.AlbumDetail },

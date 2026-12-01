@@ -4,7 +4,8 @@ import type { ReactNode } from 'react'
 import { PlatformColor, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { AccessGate } from '@/components/AccessGate'
 import { useAccount } from '@/core/account'
-import { AlbumCard, PinnedCard } from '@/components/CollectionCard'
+import { AlbumCard, MapCard, PinnedCard } from '@/components/CollectionCard'
+import { useMapPoints } from '@/lib/map'
 import { type AlbumInfo, useAlbums } from '@/lib/albums'
 import { type Scope, scopeKey, useAssets } from '@/lib/library'
 import { promptNewAlbum, type ServerAlbum, useServerAlbums } from '@/lib/server-albums'
@@ -65,6 +66,7 @@ function CollectionsBody() {
   // Imagery's own albums and the server's trash, once there is a server.
   const account = useAccount()
   const own = useServerAlbums()
+  const places = useMapPoints()
   // Three cards across a phone, as in Photos, and more as the window widens.
   const across = Math.max(3, Math.floor((width - SIDE * 2 + SPACING) / 170))
   const size = (width - SIDE * 2 - SPACING * (across - 1)) / across
@@ -74,6 +76,9 @@ function CollectionsBody() {
         <Pinned scope={{ kind: 'favorites' }} title="Favorites" size={size} badge="heart.fill" />
         <Pinned scope={{ kind: 'videos' }} title="Videos" size={size} />
         <Pinned scope={{ kind: 'screenshots' }} title="Screenshots" size={size} />
+        {places.ids.length > 0 && (
+          <MapCard latitude={places.latitudes[0]!} longitude={places.longitudes[0]!} size={size} onPress={() => router.push('/map')} />
+        )}
       </Section>
       {account && own.length > 0 && (
         <Section title="Albums">

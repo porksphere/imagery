@@ -1,4 +1,4 @@
-import type { AssetKind, AssetV1, DatePrecision, FeedEvent, TimelineBucket, TimelineBuckets } from '@imagery/contracts'
+import type { AssetKind, AssetV1, DatePrecision, FeedEvent, MapPoints, TimelineBucket, TimelineBuckets } from '@imagery/contracts'
 import { type Db, getState, onChange, setState } from './db.ts'
 import { loadAlbum } from './albums.ts'
 
@@ -23,6 +23,8 @@ interface AssetJoinRow {
   updated_at: number
   ready: number
   path: string | null
+  lat: number | null
+  lon: number | null
 }
 
 const SELECT_ASSET = `
@@ -57,6 +59,8 @@ export function loadAsset(db: Db, id: string): (AssetV1 & { ready: boolean }) | 
     deletedAt: row.deleted_at,
     path: row.path ?? '',
     updatedAt: row.updated_at,
+    latitude: row.lat,
+    longitude: row.lon,
     ready: row.ready === 1,
   }
 }
@@ -172,6 +176,55 @@ export function compactFeed(db: Db, deleteRetentionMs = DELETE_RETENTION_MS): { 
 }
 
 const LISTED = 'deleted_at IS NULL AND ready = 1 AND archived = 0'
+
+export function mapPoints(db: Db, libraries: string[]): MapPoints {
+  const points: MapPoints = {
+    ids: [],
+    latitudes: [],
+    longitudes: [],
+    versions: [],
+    ratios: [],
+    thumbhashes: [],
+    kinds: [],
+    durations: [],
+    takenLocal: [],
+    favorites: [],
+  }
+  if (libraries.length === 0) return points
+  const marks = libraries.map(() => '?').join(', ')
+  const rows = db
+    .prepare(
+      `SELECT id, lat, lon, checksum, width, height, thumbhash, kind, duration_ms, taken_local, favorite FROM asset
+       WHERE library_id IN (${marks}) AND ${LISTED} AND lat IS NOT NULL AND lon IS NOT NULL
+       ORDER BY taken_local DESC, id DESC`,
+    )
+    .all(...libraries) as {
+    id: string
+    lat: number
+    lon: number
+    checksum: string
+    width: number | null
+    height: number | null
+    thumbhash: string | null
+    kind: AssetKind
+    duration_ms: number | null
+    taken_local: string
+    favorite: number
+  }[]
+  for (const r of rows) {
+    points.ids.push(r.id)
+    points.latitudes.push(r.lat)
+    points.longitudes.push(r.lon)
+    points.versions.push(r.checksum.slice(0, 12))
+    points.ratios.push(r.width && r.height ? Math.round((r.width / r.height) * 1000) / 1000 : 1)
+    points.thumbhashes.push(r.thumbhash)
+    points.kinds.push(r.kind)
+    points.durations.push(r.duration_ms)
+    points.takenLocal.push(r.taken_local)
+    points.favorites.push(r.favorite === 1)
+  }
+  return points
+}
 
 /** What the timeline leaves out, for the web's Archive and Trash. */
 export function listAssets(db: Db, libraries: string[], which: 'archive' | 'trash'): AssetV1[] {

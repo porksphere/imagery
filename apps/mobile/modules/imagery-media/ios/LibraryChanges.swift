@@ -72,6 +72,9 @@ enum LibraryChanges {
     var screenshots: [Bool] = []
     var durations: [Double] = []
     var favorites: [Bool] = []
+    /// Where each was taken, in degrees; NaN where it doesn't say.
+    var latitudes: [Double] = []
+    var longitudes: [Double] = []
 
     mutating func add(_ asset: PHAsset) {
       ids.append(asset.localIdentifier)
@@ -84,6 +87,9 @@ enum LibraryChanges {
       screenshots.append(asset.mediaSubtypes.contains(.photoScreenshot))
       durations.append(asset.mediaType == .video ? asset.duration * 1000 : 0)
       favorites.append(asset.isFavorite)
+      let place = asset.location.map(\.coordinate)
+      latitudes.append(place.map(\.latitude) ?? .nan)
+      longitudes.append(place.map(\.longitude) ?? .nan)
     }
 
     func result(token: String?, reset: Bool, deleted: [String]) -> [String: Any] {
@@ -99,6 +105,8 @@ enum LibraryChanges {
         "screenshots": screenshots,
         "durations": durations,
         "favorites": favorites,
+        "latitudes": latitudes,
+        "longitudes": longitudes,
         "deleted": deleted,
       ]
       if let token {

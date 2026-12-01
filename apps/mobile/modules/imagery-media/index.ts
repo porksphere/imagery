@@ -46,6 +46,9 @@ export interface LibraryChanges {
   /** Milliseconds; 0 for a photo. */
   durations: number[]
   favorites: boolean[]
+  /** Where each was taken, in degrees; NaN where it doesn't say. */
+  latitudes: number[]
+  longitudes: number[]
   deleted: string[]
 }
 
@@ -89,7 +92,7 @@ interface ImageryMediaModule {
    *  too, read from the original (left out for one only in iCloud). Null for an unknown asset. */
   assetDetails(localId: string, exif: boolean): Promise<AssetDetails | null>
   /** A small map of a place with a pin on it, as a file URL. */
-  mapSnapshot(latitude: number, longitude: number, width: number, height: number, scale: number, dark: boolean): Promise<string | null>
+  mapSnapshot(latitude: number, longitude: number, width: number, height: number, scale: number, dark: boolean, meters?: number): Promise<string | null>
   /** The town a place is in, or the nearest name there is. */
   placeName(latitude: number, longitude: number): Promise<string | null>
   /** Saves a photo from the server into the photo library: its original, a Live Photo's video
@@ -245,4 +248,24 @@ export interface ScrollTickerProps extends ViewProps {
  *  reader scrolls it past. Null where it isn't in the build. */
 export const ScrollTicker: ComponentType<ScrollTickerProps> | null = requireOptionalNativeModule('ImageryScrollTicker')
   ? requireNativeView<ScrollTickerProps>('ImageryScrollTicker')
+  : null
+
+export interface PhotoMapProps extends ViewProps {
+  /** The photos to place, `ph://` or `imagery://` ids, newest first, with where each was taken. */
+  ids: string[]
+  latitudes: number[]
+  longitudes: number[]
+  serverUrl: string | null
+  serverToken: string | null
+  /** One photo tapped. */
+  onOpen?: (event: NativeSyntheticEvent<{ id: string }>) => void
+  /** A cluster tapped: the area its photos cover, its centre, and how many it holds. */
+  onArea?: (
+    event: NativeSyntheticEvent<{ south: number; west: number; north: number; east: number; latitude: number; longitude: number; count: number }>,
+  ) => void
+}
+
+/** Photos' Places: the photos on the system's map, clustered as it zooms out. Null off iOS. */
+export const PhotoMapView: ComponentType<PhotoMapProps> | null = requireOptionalNativeModule('ImageryPhotoMap')
+  ? requireNativeView<PhotoMapProps>('ImageryPhotoMap')
   : null

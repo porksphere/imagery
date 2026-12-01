@@ -100,11 +100,12 @@ enum AssetDetails {
     }
   }
 
-  /// A small map of where a photo was taken, with a pin, as a file the panel shows as a picture.
-  static func mapSnapshot(latitude: Double, longitude: Double, width: Double, height: Double, scale: Double, dark: Bool) async -> String? {
+  /// A small map of where a photo was taken, with a pin, as a file the panel shows as a picture;
+  /// `meters` across, a street's worth unless asked for more.
+  static func mapSnapshot(latitude: Double, longitude: Double, width: Double, height: Double, scale: Double, dark: Bool, meters: Double = 1800) async -> String? {
     let center = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
     let options = MKMapSnapshotter.Options()
-    options.region = MKCoordinateRegion(center: center, latitudinalMeters: 1800, longitudinalMeters: 1800)
+    options.region = MKCoordinateRegion(center: center, latitudinalMeters: meters, longitudinalMeters: meters)
     options.size = CGSize(width: width, height: height)
     options.traitCollection = UITraitCollection(traitsFrom: [
       UITraitCollection(userInterfaceStyle: dark ? .dark : .light),

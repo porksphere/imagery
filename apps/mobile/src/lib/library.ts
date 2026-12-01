@@ -34,16 +34,23 @@ export type Scope =
   | { kind: 'trash' }
   /** Photos archived: out of the Library, still in their albums. */
   | { kind: 'archive' }
+  /** Photos taken within an area of the map, in degrees. */
+  | { kind: 'area'; south: number; west: number; north: number; east: number }
 
 export function scopeKey(scope: Scope): string {
   if (scope.kind === 'album') return `album:${scope.id}`
   if (scope.kind === 'serverAlbum') return `server-album:${scope.id}`
+  if (scope.kind === 'area') return `area:${[scope.south, scope.west, scope.north, scope.east].map((n) => n.toFixed(5)).join(',')}`
   return scope.kind
 }
 
 export function scopeFromKey(key: string): Scope {
   if (key.startsWith('album:')) return { kind: 'album', id: key.slice(6) }
   if (key.startsWith('server-album:')) return { kind: 'serverAlbum', id: key.slice(13) }
+  if (key.startsWith('area:')) {
+    const [south = 0, west = 0, north = 0, east = 0] = key.slice(5).split(',').map(Number)
+    return { kind: 'area', south, west, north, east }
+  }
   if (key === 'favorites' || key === 'videos' || key === 'screenshots' || key === 'trash' || key === 'archive') return { kind: key }
   return { kind: 'library' }
 }
@@ -142,10 +149,14 @@ export function timelineQuery(scope: Scope, filter: Filter = 'all'): string | nu
             FROM remote_asset WHERE deleted_at IS NOT NULL ${filterClause(filter)} ORDER BY sort, id`
   }
   // The archive is its own place; everywhere else but an album leaves archived photos out.
+  const area =
+    scope.kind === 'area'
+      ? `AND lat BETWEEN ${Number(scope.south)} AND ${Number(scope.north)} AND lon BETWEEN ${Number(scope.west)} AND ${Number(scope.east)}`
+      : ''
   const scoped =
     scope.kind === 'archive'
       ? 'AND archived = 1'
-      : `AND archived = 0 ${
+      : `AND archived = 0 ${area} ${
           scope.kind === 'favorites' ? 'AND favorite = 1' : scope.kind === 'videos' ? 'AND video = 1' : scope.kind === 'screenshots' ? 'AND screenshot = 1' : ''
         }`
   const signedIn = getValue('server.user') !== null

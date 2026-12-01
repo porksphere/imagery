@@ -33,6 +33,7 @@ export default function TabStack({ segment }: { segment: string }) {
     >
       <Stack.Screen name={home.name} options={{ title: home.title }} />
       <Stack.Screen name="album/[id]" options={{ title: '' }} />
+      <Stack.Screen name="map" options={{ title: 'Map', headerLargeTitle: false }} />
       <Stack.Screen
         name="account"
         options={{
