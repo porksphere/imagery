@@ -1,7 +1,7 @@
 import { router, Stack } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import { type ReactNode, useEffect } from 'react'
-import { Alert, PlatformColor, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { PlatformColor, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { AccessGate } from '@/components/AccessGate'
 import { useAccount } from '@/core/account'
 import { AlbumCard, MapCard, PinnedCard } from '@/components/CollectionCard'
@@ -9,9 +9,8 @@ import { useMapPoints } from '@/lib/map'
 import { type AlbumInfo, useAlbums } from '@/lib/albums'
 import { type Scope, scopeKey, useAssets } from '@/lib/library'
 import { promptNewAlbum, type ServerAlbum, useServerAlbums } from '@/lib/server-albums'
-import { linkCover, openOwnLink, refreshLinks, useLinks } from '@/lib/share-links'
-import { addLink, forgetOwnLinks, type JoinedLink, linkMedia, parseLink, refreshLink, useJoinedLinks } from '@/lib/joined-links'
-import * as Clipboard from 'expo-clipboard'
+import { linkCover, refreshLinks, useLinks } from '@/lib/share-links'
+import { forgetOwnLinks, type JoinedLink, linkMedia, refreshLink, useJoinedLinks } from '@/lib/joined-links'
 
 const SIDE = 16
 const SPACING = 12
@@ -86,29 +85,6 @@ function JoinedTile({ link, size }: { link: JoinedLink; size: number }) {
   )
 }
 
-/** Keeps a link someone sent and opens its album: the clipboard's if it holds one, else one typed in. */
-async function openSharedLink() {
-  const open = async (text: string) => {
-    try {
-      const added = await addLink(text)
-      if ('own' in added) openOwnLink(added.own)
-      else router.push({ pathname: '/shared/[token]', params: { token: added.token } })
-    } catch (error) {
-      Alert.alert("Couldn't Open the Link", error instanceof Error ? error.message : String(error))
-    }
-  }
-  const copied = (await Clipboard.getStringAsync().catch(() => '')) ?? ''
-  const found = parseLink(copied)
-  if (found) {
-    Alert.alert('Open Shared Album?', `${found.base}/s/${found.token}`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Open', onPress: () => void open(copied) },
-    ])
-  } else {
-    Alert.prompt('Open Shared Album', 'Paste the link someone sent you.', (text) => void open(text), 'plain-text', '', 'url')
-  }
-}
-
 function CollectionsBody() {
   const { width } = useWindowDimensions()
   const albums = useAlbums()
@@ -181,7 +157,6 @@ export default function Collections() {
             onPress={() => promptNewAlbum([], (id, name) => open({ kind: 'serverAlbum', id }, name))}
           />
         )}
-        <Stack.Toolbar.Button icon="link.badge.plus" accessibilityLabel="Open Shared Album" onPress={() => void openSharedLink()} />
         <Stack.Toolbar.Button icon="person.crop.circle" accessibilityLabel="Server and Backup" onPress={() => router.push('/account')} />
       </Stack.Toolbar>
       <AccessGate>

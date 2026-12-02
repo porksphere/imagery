@@ -57,8 +57,8 @@ Share button and share sheet are where it starts.
   date until another is chosen), Make Album… on a few photos' link, and Turn Off Link (red,
   confirmed).
 - **Opening someone's link in the app,** with or without a server of this iPhone's own: a link's
-  page in Safari offers Open in the Imagery app (`imagery://link?url=…`), and Collections' Open
-  Shared Album takes the link on the clipboard or one pasted in. The album then stays under Shared
+  page in Safari offers Open in the Imagery app (`imagery://link?url=…`): a sideloaded app can't
+  claim web links, so a tapped link always opens in Safari first. The album then stays under Shared
   With You in Collections, read from its link's server each time it opens or is pulled down. A
   link the signed-in account made itself opens the album it shares instead (Shared Links, for a few
   photos), and is never kept under Shared With You.

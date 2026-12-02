@@ -4,9 +4,8 @@ Everything grouped: Apple Photos' Collections tab (iOS 26/27) is the reference.
 
 ## iOS
 
-- **Bar:** the large title "Collections"; trailing, New Album ("+", once signed in to a server),
-  Open Shared Album (`link.badge.plus`), and the account. Open Shared Album offers the link on the
-  clipboard if there is one, and asks for one pasted in otherwise.
+- **Bar:** the large title "Collections"; trailing, New Album ("+", once signed in to a server) and
+  the account.
 - **Sections**, each a heading with a chevron that opens its whole list, and a button that folds it:
   - **Memories** (later, once there is something to make them from);
   - **Pinned:** Favorites (with a heart at the top-right), Videos, Screenshots, Recently Saved, and
