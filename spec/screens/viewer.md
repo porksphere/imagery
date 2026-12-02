@@ -61,10 +61,20 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   server's name for a photo it has, the phone's own otherwise): a photo's coordinates are never
   sent anywhere to be named. Photos' Ask Siri, Image Search
   and caption have no counterpart yet.
-- **Video:** plays as the viewer comes to it, as Photos' does, with the system's controls, and
-  stops when the viewer moves on; its still shows until the video has a picture. A video only in
-  iCloud streams from it rather than downloading first. Not yet: Photos' own scrubber in place of
-  the filmstrip.
+- **Video:** plays as the viewer comes to it, as Photos' does, and stops when the viewer moves on;
+  its still shows until the video has a picture. A video only in iCloud streams from it rather
+  than downloading first.
+  - **Framed while the bars are up:** as large as fits in the space the title, the filmstrip and the
+    side column or bottom toolbar leave it, 14pt in from them, with 24pt continuous corners. A tap
+    takes the bars away and the video grows to fill the screen; another brings them back and it
+    shrinks into its frame again, over a quarter of a second. Opened from the grid, it flies into
+    its frame.
+  - **Photos' controls, not the system's:** one glass bar over the foot of the framed video:
+    play or pause, the scrubber (a drag along it seeks, holding the pager still), captions where
+    the video has a track of them, and sound on or off (muted once, the next video starts muted
+    until the app closes). No dimming, no skip buttons, nothing over the title. The bar comes and
+    goes with the viewer's bars; the glass switches on and off by its own style, and only what is
+    on it fades. Played to its end, Play starts it again from the beginning.
 
 ## Differs by platform
 

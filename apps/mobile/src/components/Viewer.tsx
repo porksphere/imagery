@@ -2,7 +2,7 @@ import { GlassView } from 'expo-glass-effect'
 import { Image } from 'expo-image'
 import { router, Stack } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
-import { useVideoPlayer, VideoView } from 'expo-video'
+import { useVideoPlayer, type VideoPlayer, VideoView } from 'expo-video'
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, PlatformColor, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler'
@@ -43,6 +43,8 @@ import { Backdrop, drag, fitted, flyBack, flyHome, flyIn, Flyer, lift, settle, u
 
 /** Between two photos as they pass, as Photos leaves it. */
 const PAGE_GAP = 40
+/** The filmstrip's height and the space under it (Filmstrip's own, and `strip` below). */
+const FILMSTRIP_SPACE = 40
 // A drag this far down the screen, or this fast, closes the viewer when let go of; up, it opens
 // the photo's info.
 const CLOSE_DISTANCE = 0.08
@@ -171,12 +173,174 @@ function PhotoPage({
   )
 }
 
-function VideoPage({ asset, width, height, onReady, active }: PageProps & { active: boolean }) {
+/** How far a video sits in from the space the viewer's bars leave it. */
+const VIDEO_MARGIN = 14
+const VIDEO_RADIUS = 24
+const VIDEO_BAR = 48
+const VIDEO_MOVE = { duration: 260, easing: Easing.out(Easing.cubic) }
+// Muted once, the next video starts muted too, until the app closes.
+let videoMuted = false
+
+/** Where a video rests while the viewer's bars are up: as large as fits in the space they leave, as Photos frames one. */
+export function videoFrame(asset: GridAsset, area: Rect): Rect {
+  const inner = { width: area.width - VIDEO_MARGIN * 2, height: area.height - VIDEO_MARGIN * 2 }
+  const fit = fitted(asset, inner)
+  return { x: area.x + VIDEO_MARGIN + fit.x, y: area.y + VIDEO_MARGIN + fit.y, width: fit.width, height: fit.height }
+}
+
+const clock = (seconds: number) => {
+  const s = Math.max(0, Math.floor(seconds))
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+}
+
+/**
+ * Photos' own controls for a video, in one glass bar over the bottom of it: play or pause, the
+ * scrubber, captions where the video has them, and sound. They come and go with the viewer's bars,
+ * and a finger on the scrubber holds the pager still, so a drag along it doesn't turn the page.
+ */
+function VideoControls({ player, frame, visible, onScrubbing }: { player: VideoPlayer; frame: Rect; visible: boolean; onScrubbing: (on: boolean) => void }) {
+  const [playing, setPlaying] = useState(player.playing)
+  const [time, setTime] = useState(0)
+  const [duration, setDuration] = useState(player.duration)
+  const [muted, setMuted] = useState(player.muted)
+  const [captions, setCaptions] = useState(player.availableSubtitleTracks)
+  const [captionsOn, setCaptionsOn] = useState(player.subtitleTrack !== null)
+  const track = useRef<ComponentRef<typeof View>>(null)
+  const scrub = useRef<{ x: number; width: number; resume: boolean } | null>(null)
+  const opacity = useSharedValue(visible ? 1 : 0)
+
+  useEffect(() => {
+    opacity.value = withTiming(visible ? 1 : 0, { duration: visible ? 180 : 120 })
+  }, [visible, opacity])
+
+  useEffect(() => {
+    const subscriptions = [
+      player.addListener('playingChange', ({ isPlaying }) => setPlaying(isPlaying)),
+      player.addListener('timeUpdate', ({ currentTime }) => {
+        if (!scrub.current) setTime(currentTime)
+      }),
+      player.addListener('statusChange', () => setDuration(player.duration)),
+      player.addListener('sourceLoad', ({ duration: d }) => setDuration(d)),
+      player.addListener('mutedChange', ({ muted: m }) => setMuted(m)),
+      player.addListener('availableSubtitleTracksChange', ({ availableSubtitleTracks }) => setCaptions(availableSubtitleTracks)),
+      player.addListener('subtitleTrackChange', ({ subtitleTrack }) => setCaptionsOn(subtitleTrack !== null)),
+      player.addListener('playToEnd', () => setPlaying(false)),
+    ]
+    return () => subscriptions.forEach((s) => s.remove())
+  }, [player])
+
+  const fade = useAnimatedStyle(() => ({ opacity: opacity.value }))
+  const seek = (pageX: number) => {
+    const at = scrub.current
+    if (!at || at.width <= 0 || duration <= 0) return
+    const t = Math.min(1, Math.max(0, (pageX - at.x) / at.width)) * duration
+    player.currentTime = t
+    setTime(t)
+  }
+  const endScrub = () => {
+    const at = scrub.current
+    scrub.current = null
+    onScrubbing(false)
+    if (at?.resume) player.play()
+  }
+  const toggle = () => {
+    if (player.playing) return player.pause()
+    // Played to its end, it starts again from the beginning, as Photos' does.
+    if (duration > 0 && player.currentTime >= duration - 0.1) player.currentTime = 0
+    player.play()
+  }
+  const progress = duration > 0 ? Math.min(1, time / duration) : 0
+
+  return (
+    // Nothing above a glass view may fade (iOS draws the effect wrongly, or loses it, under an
+    // ancestor that isn't opaque): the glass comes and goes by its own style, and only what is on it fades.
+    <View
+      pointerEvents={visible ? 'box-none' : 'none'}
+      style={[styles.videoBar, { left: frame.x + 10, width: frame.width - 20, top: frame.y + frame.height - 10 - VIDEO_BAR }]}
+    >
+      <GlassView style={styles.videoGlass} glassEffectStyle={{ style: visible ? 'regular' : 'none', animate: true, animationDuration: 0.2 }}>
+        <Animated.View style={[styles.videoRow, fade]}>
+          <Pressable onPress={toggle} hitSlop={8} accessibilityRole="button" accessibilityLabel={playing ? 'Pause' : 'Play'}>
+            <SymbolView name={playing ? 'pause.fill' : 'play.fill'} tintColor={PlatformColor('label')} size={22} style={styles.videoIcon} />
+          </Pressable>
+          <View
+            ref={track}
+            style={styles.videoTrack}
+            accessibilityRole="adjustable"
+            accessibilityLabel="Playback position"
+            accessibilityValue={{ text: `${clock(time)} of ${clock(duration)}` }}
+            onStartShouldSetResponder={() => true}
+            onResponderTerminationRequest={() => false}
+            onResponderGrant={(e) => {
+              const pageX = e.nativeEvent.pageX
+              onScrubbing(true)
+              const resume = player.playing
+              player.pause()
+              track.current?.measureInWindow((x, _y, width) => {
+                scrub.current = { x, width, resume }
+                seek(pageX)
+              })
+            }}
+            onResponderMove={(e) => seek(e.nativeEvent.pageX)}
+            onResponderRelease={endScrub}
+            onResponderTerminate={endScrub}
+          >
+            <View style={styles.videoRail} pointerEvents="none">
+              <View style={[styles.videoFill, { width: `${progress * 100}%` }]} />
+            </View>
+          </View>
+          {captions.length > 0 && (
+            <Pressable
+              onPress={() => {
+                player.subtitleTrack = captionsOn ? null : (captions[0] ?? null)
+              }}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={captionsOn ? 'Hide Captions' : 'Show Captions'}
+            >
+              <SymbolView name={captionsOn ? 'captions.bubble.fill' : 'captions.bubble'} tintColor={PlatformColor('label')} size={22} style={styles.videoIcon} />
+            </Pressable>
+          )}
+          <Pressable
+            onPress={() => {
+              videoMuted = !player.muted
+              player.muted = videoMuted
+            }}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={muted ? 'Unmute' : 'Mute'}
+          >
+            <SymbolView name={muted ? 'speaker.slash.fill' : 'speaker.wave.2.fill'} tintColor={PlatformColor('label')} size={20} style={styles.videoIcon} />
+          </Pressable>
+        </Animated.View>
+      </GlassView>
+    </View>
+  )
+}
+
+/**
+ * A video as Photos shows one: playing as the viewer comes to it, and stopping when it moves on.
+ * While the bars are up it sits in the space they leave, rounded, with Photos' controls over its
+ * foot; with them away it fills the screen. A tap brings the bars and controls and takes them away,
+ * as it does over a photo.
+ */
+function VideoPage({
+  asset,
+  width,
+  height,
+  onReady,
+  active,
+  framed,
+  onTap,
+  onScrubbing,
+}: PageProps & { active: boolean; framed: Rect | null; onTap: () => void; onScrubbing: (on: boolean) => void }) {
   // expo-video plays a ph:// asset itself, asking PhotoKit for it and streaming it from iCloud
   // where it is only there; a video only on the server streams from it.
   const source = useMemo(() => remoteVideoSource(asset.id) ?? asset.id, [asset.id])
   const player = useVideoPlayer(source, (p) => {
     p.loop = false
+    p.muted = videoMuted
+    p.timeUpdateEventInterval = 0.1
   })
   const [ready, setReady] = useState(false)
   useEffect(() => {
@@ -191,16 +355,37 @@ function VideoPage({ asset, width, height, onReady, active }: PageProps & { acti
     if (active) player.play()
     else player.pause()
   }, [active, player])
-  const { width: w, height: h } = fitted(asset, { width, height })
+
+  const full = fitted(asset, { width, height })
+  const frame = framed ?? full
+  // The controls stay where the framed video had them while they fade, rather than drop with it.
+  const [barFrame, setBarFrame] = useState(frame)
+  if (framed && (framed.x !== barFrame.x || framed.y !== barFrame.y || framed.width !== barFrame.width || framed.height !== barFrame.height)) {
+    setBarFrame(framed)
+  }
+  const x = useSharedValue(frame.x)
+  const y = useSharedValue(frame.y)
+  const w = useSharedValue(frame.width)
+  const h = useSharedValue(frame.height)
+  const radius = useSharedValue(framed ? VIDEO_RADIUS : 0)
+  useEffect(() => {
+    x.value = withTiming(frame.x, VIDEO_MOVE)
+    y.value = withTiming(frame.y, VIDEO_MOVE)
+    w.value = withTiming(frame.width, VIDEO_MOVE)
+    h.value = withTiming(frame.height, VIDEO_MOVE)
+    radius.value = withTiming(framed ? VIDEO_RADIUS : 0, VIDEO_MOVE)
+  }, [frame.x, frame.y, frame.width, frame.height, framed, x, y, w, h, radius])
+  const box = useAnimatedStyle(() => ({ left: x.value, top: y.value, width: w.value, height: h.value, borderRadius: radius.value }))
+
   return (
-    <View style={[styles.page, { width, height }]}>
-      <VideoView player={player} style={{ width, height }} contentFit="contain" nativeControls />
-      {/* Its still, until the video has a picture: the player is black before then. */}
-      {!ready && (
-        <View style={[StyleSheet.absoluteFill, styles.page]} pointerEvents="none">
-          <Image source={imageSource(asset.id)} style={{ width: w, height: h }} contentFit="contain" onLoad={onReady} />
-        </View>
-      )}
+    <View style={{ width, height }}>
+      <Pressable onPress={onTap} style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="Show or hide controls" />
+      <Animated.View style={[styles.videoBox, box]} pointerEvents="none">
+        <VideoView player={player} style={StyleSheet.absoluteFill} contentFit="contain" nativeControls={false} />
+        {/* Its still, until the video has a picture: the player is black before then. */}
+        {!ready && <Image source={imageSource(asset.id)} style={StyleSheet.absoluteFill} contentFit="contain" onLoad={onReady} />}
+      </Animated.View>
+      <VideoControls player={player} frame={barFrame} visible={framed !== null && active} onScrubbing={onScrubbing} />
     </View>
   )
 }
@@ -232,6 +417,10 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   // The info panel: mounted while any of it shows, open once it has come up.
   const [infoShown, setInfoShown] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)
+  // The space the viewer's bars leave, measured while they are up: a video is framed in it.
+  const [chrome, setChrome] = useState<Rect | null>(null)
+  const [scrubbing, setScrubbing] = useState(false)
+  const barsUp = useRef(true)
   // How far the info has come up, in points. Up to `reveal` the photo grows to the screen's width
   // and slides into the top half as the panel comes up under it, as Photos does; past it, the photo
   // and the panel scroll up together, one page, until the panel's end is in view.
@@ -363,9 +552,17 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
     pager.current?.scrollToIndex({ index: i, animated: false })
   }, [])
 
+  const bars = controls && open && !leaving
+  barsUp.current = bars
+  // A video sits above the filmstrip, where there is one.
+  const videoArea =
+    chrome && assets.length > 1 ? { ...chrome, height: chrome.height - FILMSTRIP_SPACE } : chrome
+  const framedFor = (asset: GridAsset) => (bars && !infoShown && videoArea ? videoFrame(asset, videoArea) : null)
+
   useEffect(() => {
     if (!page || !current) return
-    f.rest.value = fitted(current, page)
+    // A video lands in its frame, where the bars leave it room, as Photos' does.
+    f.rest.value = (current.video && framedFor(current)) || fitted(current, page)
     f.pageHeight.value = page.height
     // With the info up, the photo fills the screen's width, centred in what the panel leaves.
     const shown = Math.round(page.height * INFO_SHARE)
@@ -373,7 +570,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
     fillScale.value = Math.max(1, page.width / Math.max(1, fitted(current, page).width))
     fillShift.value = (page.height - shown) / 2 - page.height / 2
     if (started.current && !closing.current) hideTile(current.id)
-  }, [page, current, f, reveal, fillScale, fillShift])
+  }, [page, current, f, reveal, fillScale, fillShift, chrome, bars, infoShown])
 
   useEffect(() => () => hideTile(null), [])
 
@@ -579,7 +776,6 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
     if ((await setArchived([current.id], !inArchive)) && !inAlbum) leaveList()
   }
 
-  const bars = controls && open && !leaving
   // A photo only on the server can be favorited and deleted there; the rest are the photo library's.
   const onPhone = !isRemote(current.id)
   return (
@@ -732,7 +928,8 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                 initialScrollIndex={start}
                 getItemLayout={(_, i) => ({ length: page.width + PAGE_GAP, offset: (page.width + PAGE_GAP) * i, index: i })}
                 keyExtractor={(a) => a.id}
-                extraData={`${index}:${page.width}:${page.height}:${playToken}:${infoOpen}`}
+                scrollEnabled={!scrubbing}
+                extraData={`${index}:${page.width}:${page.height}:${playToken}:${infoOpen}:${bars}:${infoShown}:${chrome ? `${chrome.x},${chrome.y},${chrome.width},${chrome.height}` : ''}`}
                 windowSize={3}
                 initialNumToRender={1}
                 maxToRenderPerBatch={2}
@@ -746,7 +943,16 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                   return (
                     <View style={{ width: page.width + PAGE_GAP, height: page.height }}>
                       {item.video ? (
-                        <VideoPage asset={item} width={page.width} height={page.height} onReady={onReady} active={i === index && settled} />
+                        <VideoPage
+                          asset={item}
+                          width={page.width}
+                          height={page.height}
+                          onReady={onReady}
+                          active={i === index && settled}
+                          framed={framedFor(item)}
+                          onTap={infoOpen ? hideInfo : () => setControls((c) => !c)}
+                          onScrubbing={setScrubbing}
+                        />
                       ) : (
                         <PhotoPage
                           asset={item}
@@ -766,6 +972,18 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
             </Animated.View>
           </GestureDetector>
         )}
+        {/* Measures the space the bars leave: the safe area holds the title bar and the side
+            column or bottom toolbar, as the pills and the filmstrip find it. */}
+        <SafeAreaView edges={['top', 'left', 'right', 'bottom']} style={StyleSheet.absoluteFill} pointerEvents="none">
+          <View
+            style={styles.fill}
+            onLayout={(e) => {
+              if (!barsUp.current) return
+              const { x, y, width, height } = e.nativeEvent.layout
+              setChrome((c) => (c && c.x === x && c.y === y && c.width === width && c.height === height ? c : { x, y, width, height }))
+            }}
+          />
+        </SafeAreaView>
         {/* Under the info panel, which slides up over them as they fade, as Photos' does. */}
         {bars && settled && (
           <Animated.View
@@ -835,4 +1053,12 @@ const styles = StyleSheet.create({
   capsule: { paddingHorizontal: 46, paddingVertical: 6, borderRadius: 999, alignItems: 'center' },
   day: { color: PlatformColor('label'), fontSize: 15, fontWeight: '600' },
   time: { color: PlatformColor('label'), fontSize: 12 },
+  videoBox: { position: 'absolute', overflow: 'hidden', borderCurve: 'continuous', backgroundColor: 'black' },
+  videoBar: { position: 'absolute', height: VIDEO_BAR },
+  videoGlass: { flex: 1, borderRadius: VIDEO_BAR / 2, overflow: 'hidden' },
+  videoRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16 },
+  videoIcon: { width: 24, height: 24 },
+  videoTrack: { flex: 1, height: VIDEO_BAR, justifyContent: 'center' },
+  videoRail: { height: 5, borderRadius: 2.5, overflow: 'hidden', backgroundColor: 'rgba(128, 128, 128, 0.45)' },
+  videoFill: { height: '100%', backgroundColor: PlatformColor('label') },
 })
