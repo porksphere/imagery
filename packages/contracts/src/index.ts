@@ -10,7 +10,13 @@ export type DatePrecision = z.infer<typeof DatePrecision>
 
 /** Where a photo was taken, in words, named offline from GeoNames: the nearest town when one is
  *  close, its region and its country. */
-export const PlaceV1 = z.object({ city: z.string().nullable(), region: z.string().nullable(), country: z.string() })
+export const PlaceV1 = z.object({
+  city: z.string().nullable(),
+  /** The part of a city, where one is close by ("Shibuya" in Tokyo). */
+  area: z.string().nullable().optional(),
+  region: z.string().nullable(),
+  country: z.string(),
+})
 export type PlaceV1 = z.infer<typeof PlaceV1>
 
 export const AssetV1 = z.object({

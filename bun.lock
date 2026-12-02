@@ -10,6 +10,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@imagery/contracts": "workspace:*",
+        "@imagery/places": "workspace:*",
         "expo": "^58.0.0",
         "expo-build-properties": "~58.0.12",
         "expo-clipboard": "~58.0.4",
@@ -27,6 +28,7 @@
         "expo-sqlite": "~58.0.18",
         "expo-symbols": "~58.0.5",
         "expo-video": "~58.0.14",
+        "fflate": "^0.8.2",
         "react": "19.3.0",
         "react-native": "0.88.1",
         "react-native-gesture-handler": "~3.3.0",
@@ -45,6 +47,7 @@
       "dependencies": {
         "@hono/node-server": "^2.1.11",
         "@imagery/contracts": "workspace:*",
+        "@imagery/places": "workspace:*",
         "@parcel/watcher": "^2.6.0",
         "better-sqlite3": "^13.2.0",
         "exiftool-vendored": "^39.4.0",
@@ -63,6 +66,7 @@
       "name": "@imagery/web",
       "dependencies": {
         "@imagery/contracts": "workspace:*",
+        "@imagery/places": "workspace:*",
         "leaflet": "^1.9.4",
         "leaflet.markercluster": "^1.5.3",
         "lucide-react": "^1.84.0",
@@ -85,6 +89,13 @@
       "dependencies": {
         "zod": "^4.6.7",
       },
+      "devDependencies": {
+        "@types/node": "^22.20.7",
+        "typescript": "^7.0.2",
+      },
+    },
+    "packages/places": {
+      "name": "@imagery/places",
       "devDependencies": {
         "@types/node": "^22.20.7",
         "typescript": "^7.0.2",
@@ -322,6 +333,8 @@
     "@imagery/contracts": ["@imagery/contracts@workspace:packages/contracts"],
 
     "@imagery/mobile": ["@imagery/mobile@workspace:apps/mobile"],
+
+    "@imagery/places": ["@imagery/places@workspace:packages/places"],
 
     "@imagery/server": ["@imagery/server@workspace:apps/server"],
 
@@ -838,6 +851,8 @@
     "fdir": ["fdir@6.5.0", "", { "peerDependencies": { "picomatch": "^3 || ^4" }, "optionalPeers": ["picomatch"] }, "sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg=="],
 
     "fetch-nodeshim": ["fetch-nodeshim@0.4.11", "", {}, "sha512-mdKkKZtNfL3PAK940FSnTgA5XhsGP2IZTE4mv6UoJxixPnslS2oG02Oz06BzH88QwDOJtXRaFqABIJ2Zha6h2A=="],
+
+    "fflate": ["fflate@0.8.2", "", {}, "sha512-cPJU47OaAoCbg0pBvzsgpTPhmhqI5eJjh/JIu8tPj5q+T7iLvW/JAYUqmE7KOB4R1ZyEhzBaIQpQpardBF5z8A=="],
 
     "fill-range": ["fill-range@7.1.1", "", { "dependencies": { "to-regex-range": "^5.0.1" } }, "sha512-YsGpe3WHLK8ZYi4tWDg2Jy3ebRz2rXowDxnld4bkQB00cc/1Zw9AWnC0i9ztDJitivtQvaI9KaLyKrc+hBW0yg=="],
 

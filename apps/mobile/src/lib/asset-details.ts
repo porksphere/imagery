@@ -1,12 +1,13 @@
-import { useEffect, useReducer, useState } from 'react'
+import type { Place } from '@imagery/places'
+import { useEffect, useMemo, useReducer, useState } from 'react'
 import { type AssetDetails, ImageryMedia } from '../../modules/imagery-media'
 import { isBackedUp } from '@/core/backup'
 import { database } from '@/core/db'
 import { isRemote, remoteAssetId, useTimelineGeneration } from './library'
+import { placeFor, usePlacesVersion } from './places'
 
-// Read once per asset for the session: the title asks for the place, the info panel for the rest.
+// Read once per asset for the session: the title asks for the coordinates, the info panel for the rest.
 const details = new Map<string, Promise<AssetDetails | null>>()
-const places = new Map<string, Promise<string | null>>()
 
 function localId(id: string): string {
   return id.startsWith('ph://') ? id.slice(5) : id
@@ -63,30 +64,28 @@ export function useAssetDetails(id: string, exif = false): AssetDetails | null {
   return value?.id === id ? value.details : null
 }
 
-/** The town a photo was taken in, as Photos titles it, once its place has been looked up. */
-export function usePlace(asset: { latitude?: number; longitude?: number } | null): string | null {
-  const latitude = asset?.latitude
-  const longitude = asset?.longitude
-  const key = latitude !== undefined && longitude !== undefined ? `${latitude.toFixed(3)},${longitude.toFixed(3)}` : null
-  const [value, setValue] = useState<{ key: string; place: string | null } | null>(null)
-  useEffect(() => {
-    if (key === null || latitude === undefined || longitude === undefined) return
-    let found = places.get(key)
-    if (!found) {
-      found = (ImageryMedia?.placeName?.(latitude, longitude).catch(() => null) ?? Promise.resolve(null)).then((place) => {
-        // Offline, or the lookup refused: asked again next time rather than never.
-        if (place === null) places.delete(key)
-        return place
-      })
-      places.set(key, found)
+/**
+ * Where a photo was taken, in words, named offline from Imagery's published list of places, never
+ * by sending its coordinates anywhere: the server's name for a photo it has, which the phone's list
+ * matches, and otherwise the phone's own, from the coordinates given.
+ */
+export function usePhotoPlace(id: string, at: { latitude: number; longitude: number } | null): Place | null {
+  const version = usePlacesVersion()
+  const generation = useTimelineGeneration()
+  const latitude = at?.latitude
+  const longitude = at?.longitude
+  return useMemo(() => {
+    void version
+    void generation
+    if (isRemote(id)) {
+      const row = database().getFirstSync<{ place_city: string | null; place_area: string | null; place_region: string | null; place_country: string | null }>(
+        'SELECT place_city, place_area, place_region, place_country FROM remote_asset WHERE id = ?',
+        remoteAssetId(id),
+      )
+      if (row?.place_country) return { city: row.place_city, area: row.place_area, region: row.place_region, country: row.place_country }
     }
-    let live = true
-    void found.then((place) => live && setValue({ key, place }))
-    return () => {
-      live = false
-    }
-  }, [key, latitude, longitude])
-  return value && value.key === key ? value.place : null
+    return latitude !== undefined && longitude !== undefined ? placeFor(latitude, longitude) : null
+  }, [id, latitude, longitude, version, generation])
 }
 
 export interface Storage {

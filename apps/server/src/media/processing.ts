@@ -11,7 +11,7 @@ import type { JobKind } from '../jobs.ts'
 import type { FileRow } from '../library/library.ts'
 import { baseOf, classify, dirOf, toAbs } from '../library/paths.ts'
 import { resolveTakenDate } from './dates.ts'
-import { placeOf } from '../places.ts'
+import type { Places } from '../places.ts'
 import { interpretTags } from './metadata.ts'
 import { EXIFTOOL_CONFIG, formatPending, parsePending, writeSidecar } from './sidecar.ts'
 
@@ -50,10 +50,13 @@ export class Processing {
   readonly #enqueue: (kind: JobKind, assetId: string) => void
   readonly #ffmpeg: string
 
-  constructor(db: Db, config: Config, enqueue: (kind: JobKind, assetId: string) => void) {
+  readonly #places: Places
+
+  constructor(db: Db, config: Config, enqueue: (kind: JobKind, assetId: string) => void, places: Places) {
     this.#db = db
     this.#config = config
     this.#enqueue = enqueue
+    this.#places = places
     this.#ffmpeg = process.env.IMAGERY_FFMPEG ?? 'ffmpeg'
   }
 
@@ -96,7 +99,7 @@ export class Processing {
 
     const lat = side?.lat ?? meta.lat
     const lon = side?.lon ?? meta.lon
-    const place = lat !== null && lon !== null ? placeOf(lat, lon) : null
+    const place = lat !== null && lon !== null ? this.#places.placeOf(lat, lon) : null
 
     this.#db.transaction(() => {
       const current = this.#asset(assetId)
@@ -109,7 +112,7 @@ export class Processing {
           `UPDATE asset SET mime = coalesce(?, mime), width = ?, height = ?, duration_ms = ?, lat = ?, lon = ?,
              taken_local = ?, taken_offset = ?, taken_precision = ?, date_source = ?,
              rating = ?, description = ?, favorite = ?, archived = ?, camera = ?,
-             place_city = ?, place_region = ?, place_country = ?, ready = 1, updated_at = ?
+             place_city = ?, place_area = ?, place_region = ?, place_country = ?, ready = 1, updated_at = ?
            WHERE id = ?`,
         )
         .run(
@@ -129,6 +132,7 @@ export class Processing {
           pending.has('archived') ? current.archived : side?.archived ? 1 : 0,
           meta.camera ?? '',
           place?.city ?? null,
+          place?.area ?? null,
           place?.region ?? null,
           place?.country ?? '',
           Date.now(),

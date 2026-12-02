@@ -82,9 +82,6 @@ public class ImageryMediaModule: Module {
       await AssetDetails.mapSnapshot(latitude: latitude, longitude: longitude, width: width, height: height, scale: scale, dark: dark, meters: meters ?? 1800)
     }
 
-    AsyncFunction("placeName") { (latitude: Double, longitude: Double) async -> String? in
-      await AssetDetails.placeName(latitude: latitude, longitude: longitude)
-    }
 
     AsyncFunction("saveToLibrary") { (originalURL: String, pairedURL: String?, token: String, created: Double, video: Bool) async throws -> String? in
       try await SaveToLibrary.save(originalURL: originalURL, pairedURL: pairedURL, token: token, created: created, video: video)

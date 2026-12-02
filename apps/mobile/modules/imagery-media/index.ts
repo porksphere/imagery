@@ -93,8 +93,6 @@ interface ImageryMediaModule {
   assetDetails(localId: string, exif: boolean): Promise<AssetDetails | null>
   /** A small map of a place with a pin on it, as a file URL. */
   mapSnapshot(latitude: number, longitude: number, width: number, height: number, scale: number, dark: boolean, meters?: number): Promise<string | null>
-  /** The town a place is in, or the nearest name there is. */
-  placeName(latitude: number, longitude: number): Promise<string | null>
   /** Saves a photo from the server into the photo library: its original, a Live Photo's video
    *  with it, dated `created` (ms). Resolves with the new asset's local identifier. */
   saveToLibrary(originalUrl: string, pairedUrl: string | null, token: string, created: number, video: boolean): Promise<string | null>

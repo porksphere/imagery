@@ -221,6 +221,10 @@ const migrations: string[] = [
   ALTER TABLE asset ADD COLUMN place_region TEXT;
   ALTER TABLE asset ADD COLUMN place_country TEXT;
   `,
+  `
+  -- The part of a city a photo was taken in, from the same list of places ("Shibuya" in Tokyo).
+  ALTER TABLE asset ADD COLUMN place_area TEXT;
+  `,
 ]
 
 export function openDb(file: string): Db {

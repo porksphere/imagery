@@ -7,8 +7,6 @@ function like(word: string): string {
   return `'%${word.replace(/[\\%_]/g, '\\$&').replace(/'/g, "''")}%' ESCAPE '\\'`
 }
 
-const YEAR = (sql: string) => `strftime('%Y', ${sql} / 1000, 'unixepoch', 'localtime')`
-const MONTH = (sql: string) => `strftime('%m', ${sql} / 1000, 'unixepoch', 'localtime')`
 
 export function searchWords(query: string): string[] {
   return fold(query)
@@ -30,14 +28,15 @@ export function isYear(word: string): boolean {
 /**
  * The words of a search as conditions on the timeline view, each one met, read as the server
  * reads them: a year or a month taken in, a kind of photo, a favorite, or otherwise a piece of the
- * photo's place, camera, file name or description (its server copy's: a photo only on this iPhone
- * is found by when it was taken and what it is).
+ * photo's place, camera, file name or description (a photo only on this iPhone has its place, named
+ * on the phone, but no camera or file name to search). Months and years are the photo's own wall
+ * clock where it was taken, as the server reads them, so the two searches agree.
  */
 export function searchConditions(query: string): string[] {
   return searchWords(query).map((word) => {
-    if (isYear(word)) return `${YEAR('sort')} = '${word}'`
+    if (isYear(word)) return `substr(taken_local, 1, 4) = '${word}'`
     const month = monthOf(word)
-    if (month !== null) return `(${MONTH('sort')} = '${String(month).padStart(2, '0')}' OR search_text LIKE ${like(word)})`
+    if (month !== null) return `(substr(taken_local, 6, 2) = '${String(month).padStart(2, '0')}' OR search_text LIKE ${like(word)})`
     if (/^videos?$/.test(word)) return 'video = 1'
     if (/^(photos?|pictures?)$/.test(word)) return 'video = 0'
     if (/^favou?rites?$/.test(word)) return 'favorite = 1'

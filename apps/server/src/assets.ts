@@ -27,6 +27,7 @@ interface AssetJoinRow {
   lon: number | null
   camera: string | null
   place_city: string | null
+  place_area: string | null
   place_region: string | null
   place_country: string | null
 }
@@ -65,7 +66,9 @@ export function loadAsset(db: Db, id: string): (AssetV1 & { ready: boolean }) | 
     updatedAt: row.updated_at,
     latitude: row.lat,
     longitude: row.lon,
-    place: row.place_country ? { city: row.place_city, region: row.place_region, country: row.place_country } : null,
+    place: row.place_country
+      ? { city: row.place_city, area: row.place_area, region: row.place_region, country: row.place_country }
+      : null,
     camera: row.camera || null,
     ready: row.ready === 1,
   }

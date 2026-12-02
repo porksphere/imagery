@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import sharp from 'sharp'
 import {
   api,
@@ -46,6 +47,9 @@ export async function harness(overrides: Partial<Config> = {}): Promise<Harness>
     massMissingRatio: 0.5,
     massMissingMin: 3,
     workers: 1,
+    // A few places around Lisbon, Porto and Tokyo, cut from the published list; nothing is downloaded.
+    placesUrl: null,
+    placesFile: join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'places.tsv.gz'),
     ...overrides,
   }
   let server = createServer(config)

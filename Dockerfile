@@ -27,6 +27,13 @@ COPY --from=production-deps /app ./
 COPY packages/contracts packages/contracts
 COPY apps/server apps/server
 COPY --from=build /app/apps/web/dist apps/web/dist
+# The month's list of places, so a server names photos before its own first download. Without it
+# (built offline), the server names them once it can reach the release.
+RUN node -e "const b='https://github.com/porksphere/imagery/releases/download/places'; \
+  fetch(b + '/places.json').then((r) => (r.ok ? r.json() : Promise.reject(r.status))) \
+    .then((m) => fetch(b + '/' + m.file)).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status))) \
+    .then((a) => { require('fs').mkdirSync('apps/server/data', { recursive: true }); require('fs').writeFileSync('apps/server/data/places.tsv.gz', Buffer.from(a)) }) \
+    .catch((e) => console.warn('no list of places built in:', e))"
 ENV NODE_ENV=production \
     IMAGERY_LIBRARY=/library \
     IMAGERY_DATA=/data \

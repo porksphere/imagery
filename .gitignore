@@ -4,3 +4,6 @@ dev-library/
 dev-data/
 *.log
 .DS_Store
+
+# The list of places a server downloads, or the image builds in.
+apps/server/data/

@@ -1,4 +1,5 @@
 import type { AssetV1, SearchResults } from '@imagery/contracts'
+import { placeLine } from '@imagery/places'
 import { Archive, Images, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddToAlbum } from './AlbumPicker.tsx'
@@ -11,12 +12,9 @@ import { Viewer, type ViewerItem } from './Viewer.tsx'
 
 const NO_SELECTION: ReadonlySet<string> = new Set()
 
-/** What a place, a camera and a date say about a photo, as one line under the results' heading. */
-function placeLine(a: AssetV1): string | null {
-  if (!a.place) return null
-  const { city, region, country } = a.place
-  // Lisbon is in the region of Lisbon: said once.
-  return [city, region !== city ? region : null, country].filter(Boolean).join(', ')
+/** A photo's place as one line, without its district: the place most results share is a town. */
+function townLine(a: AssetV1): string | null {
+  return a.place ? placeLine({ ...a.place, area: null }) : null
 }
 
 /**
@@ -63,7 +61,7 @@ export function SearchPage({ q }: { q: string }) {
   const where = useMemo(() => {
     const counts = new Map<string, number>()
     for (const a of found?.assets ?? []) {
-      const line = placeLine(a)
+      const line = townLine(a)
       if (line) counts.set(line, (counts.get(line) ?? 0) + 1)
     }
     const [top] = [...counts.entries()].sort((a, b) => b[1] - a[1])

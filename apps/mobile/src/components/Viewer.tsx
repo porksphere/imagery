@@ -26,7 +26,8 @@ import { useAlbums } from '@/lib/albums'
 import { addToServerAlbum, promptNewAlbum, removeFromServerAlbum, useServerAlbums } from '@/lib/server-albums'
 import { isBackedUp } from '@/core/backup'
 import { backUp, downloadToIPhone, removeFromIPhone } from '@/lib/back-up'
-import { useAssetDetails, usePlace, useServerPlace } from '@/lib/asset-details'
+import { placeTitle } from '@imagery/places'
+import { useAssetDetails, usePhotoPlace, useServerPlace } from '@/lib/asset-details'
 import { dateTitle, dayTitle, timeTitle } from '@/lib/format'
 import { findAsset, type GridAsset, isRemote, listFromKey, useAssets } from '@/lib/library'
 import { imageSource, remoteVideoSource } from '@/lib/media-source'
@@ -62,7 +63,9 @@ const INFO_FLICK = 500
 function TitleCapsule({ asset }: { asset: GridAsset }) {
   const details = useAssetDetails(asset.id)
   const serverPlace = useServerPlace(asset.id)
-  const place = usePlace(details ?? serverPlace)
+  const at = details?.latitude !== undefined && details.longitude !== undefined ? { latitude: details.latitude, longitude: details.longitude } : serverPlace
+  const found = usePhotoPlace(asset.id, at)
+  const place = found ? placeTitle(found) : null
   return (
     <GlassView style={styles.capsule} glassEffectStyle="regular">
       <Text style={styles.day}>{place ?? dayTitle(asset.created)}</Text>

@@ -32,10 +32,11 @@ interface PlaceRow {
   n: number
 }
 
-function places(words: string[]): Suggestion[] {
+function places(words: string[], signedIn: boolean): Suggestion[] {
+  // Every photo the Library shows, once: the server's named by the server, the phone's on the phone.
   const rows = database().getAllSync<PlaceRow>(
-    `SELECT place_city, place_region, place_country, count(*) AS n FROM remote_asset
-     WHERE deleted_at IS NULL AND archived = 0 AND place_country IS NOT NULL AND place_country != ''
+    `SELECT place_city, place_region, place_country, count(*) AS n FROM timeline_v1
+     WHERE archived = 0 AND place_country IS NOT NULL AND place_country != '' ${signedIn ? '' : 'AND remote = 0'}
      GROUP BY place_city, place_region, place_country`,
   )
   // Towns, then regions, then countries, each counted over every photo in it, as Photos lists places.
@@ -106,7 +107,7 @@ export function useSuggestions(text: string): Suggestions {
           key,
           suggestions: {
             photos: words.length > 0 ? count(text, signedIn) : 0,
-            places: signedIn ? places(words) : [],
+            places: places(words, signedIn),
             cameras: signedIn ? cameras(words) : [],
             dates: dates(words, signedIn),
           },

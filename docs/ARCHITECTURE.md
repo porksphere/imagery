@@ -611,11 +611,20 @@ version re-runs that step across the library.
    thumbhash; a video poster; a transcode only when the original won't play in a browser or its
    bitrate is extreme (H.264 or HEVC MP4 with faststart; HLS later), with VAAPI, QSV or NVENC when
    present.
-3. **Place:** offline reverse geocoding from GeoNames, with no third-party calls. Built as part of
-   the metadata step: `apps/server/data/places.tsv.gz` (towns of 15,000 people or more, with their
-   regions and countries, made by `scripts/build-places.ts` from GeoNames' dumps, CC BY 4.0) names
-   the nearest town within 25 km, or only the region and country within 150, on the asset's
-   `place_*` columns beside its EXIF `camera`. Search reads both (`GET /search`).
+3. **Place:** offline reverse geocoding from GeoNames, with no third-party calls, the same on the
+   server, the phones and the web (`packages/places`). The list is GeoNames' populated places of
+   500 people or more (about 237,000, 4 MB), built monthly by `.github/workflows/places.yml`
+   (`apps/server/scripts/build-places.ts`) and published to the `places` release beside a
+   `places.json` naming the current file. A server downloads it (the image builds the month's in),
+   looks for a newer one weekly, and names every photo again in seconds when the version changes,
+   from the coordinates in its database, without touching a photo's version. The apps download the
+   same file, with or without a server, and name the phone's own photos with it; a photo the server
+   has keeps the server's name. GeoNames is asked once a month, not once per install, and a new
+   month never waits on an app release. A place is the town whose reach a point falls in, weighing
+   the distance to each centre against the town's size (so a point in Los Angeles is Los Angeles,
+   not the suburb whose centre is nearer), the district of a city close by as its area, and the
+   region and country of a place within 50 km. Later: Overture's division outlines for regions and
+   countries, so a border or a strait can't lend a neighbour's.
 4. **ML**, when the ML service is configured: an image embedding, faces, and OCR.
 
 **Toolchain trap:** sharp's prebuilt libvips can't decode HEVC-encoded HEIC, which is what iPhones

@@ -72,6 +72,6 @@ bun run test
 
 ## Credits
 
-Place names come from [GeoNames](https://www.geonames.org/) (CC BY 4.0), kept offline in
-`apps/server/data/places.tsv.gz`. The web map's tiles are © [OpenStreetMap](https://www.openstreetmap.org/copyright)
+Place names come from [GeoNames](https://www.geonames.org/) (CC BY 4.0), built monthly into the
+`places` release, which servers and the apps download and name photos with offline. The web map's tiles are © [OpenStreetMap](https://www.openstreetmap.org/copyright)
 contributors.

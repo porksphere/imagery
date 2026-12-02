@@ -90,7 +90,7 @@ export default function Search() {
       <Stack.Screen
         options={{
           headerSearchBarOptions: {
-            placeholder: account ? 'Places, dates, cameras, albums' : 'Dates, albums, media types',
+            placeholder: account ? 'Places, dates, cameras, albums' : 'Places, dates, albums',
             onChangeText: (e) => setText(e.nativeEvent.text),
             onSearchButtonPress: () => query && open({ kind: 'search', q: query }, query),
           },
@@ -131,12 +131,7 @@ export default function Search() {
           suggestions.cameras.length === 0 &&
           albums.length === 0 &&
           types.length === 0 && <Text style={styles.note}>No results for “{query}”</Text>}
-        {!account && (
-          <Text style={styles.note}>
-            Sign in to your server to search by place, camera and file name. Photos only on this iPhone are found by when they were
-            taken.
-          </Text>
-        )}
+        {!account && <Text style={styles.note}>Sign in to your server to search by camera and file name too.</Text>}
       </ScrollView>
     </>
   )

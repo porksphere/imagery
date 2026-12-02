@@ -1,86 +1,153 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
+import { type Place, type PlaceIndex, type PlacesManifest, parsePlaces, placeOf } from '@imagery/places'
+import { type Db, getState, recordChange, setState } from './db.ts'
 
-/** Where a photo was taken, in words: the nearest town, its region, and its country. */
-export interface Place {
-  city: string | null
-  region: string | null
-  country: string
+/** Where Imagery publishes its list of places each month (.github/workflows/places.yml). */
+export const PLACES_URL = 'https://github.com/porksphere/imagery/releases/download/places'
+
+const WEEK = 7 * 24 * 60 * 60_000
+
+/**
+ * The list of places the server names photos by: its own cached copy of the list Imagery
+ * publishes, or the one built into the image until it has one, checked for a newer version once a
+ * week. Nothing about a photo is ever sent anywhere: the server only downloads the published file.
+ */
+export class Places {
+  readonly #dir: string
+  readonly #url: string | null
+  readonly #fallback: string | null
+  #index: PlaceIndex | null = null
+  #version: string | null = null
+  #timer: NodeJS.Timeout | null = null
+  #checking: Promise<boolean> | null = null
+
+  constructor(dataDir: string, url: string | null, fallback: string | null) {
+    this.#dir = join(dataDir, 'places')
+    this.#url = url
+    this.#fallback = fallback
+  }
+
+  get version(): string | null {
+    return this.#version
+  }
+
+  placeOf(lat: number, lon: number): Place | null {
+    return this.#index ? placeOf(this.#index, lat, lon) : null
+  }
+
+  /** Loads the copy on hand, then looks for a newer one, calling `changed` whenever the list it names by changes. */
+  async start(changed: () => void): Promise<void> {
+    if (await this.#loadCached()) changed()
+    if (!this.#url) return
+    void this.check().then((newer) => newer && changed())
+    this.#timer = setInterval(() => void this.check().then((newer) => newer && changed()), WEEK)
+    this.#timer.unref()
+  }
+
+  stop(): void {
+    if (this.#timer) clearInterval(this.#timer)
+    this.#timer = null
+  }
+
+  async #loadCached(): Promise<boolean> {
+    const manifest = join(this.#dir, 'places.json')
+    const cached = join(this.#dir, 'places.tsv.gz')
+    if (existsSync(manifest) && existsSync(cached)) {
+      try {
+        const { version } = JSON.parse(readFileSync(manifest, 'utf8')) as PlacesManifest
+        this.#index = await parsePlaces(gunzipSync(readFileSync(cached)).toString('utf8'))
+        this.#version = version
+        return true
+      } catch {
+        // A copy that won't read is fetched again.
+      }
+    }
+    if (this.#fallback && existsSync(this.#fallback)) {
+      this.#index = await parsePlaces(gunzipSync(readFileSync(this.#fallback)).toString('utf8'))
+      this.#version = 'built-in'
+      return true
+    }
+    return false
+  }
+
+  /** Downloads the published list if it is newer than the one on hand. Resolves whether it was. */
+  check(): Promise<boolean> {
+    this.#checking ??= this.#check()
+      .catch(() => false)
+      .finally(() => {
+        this.#checking = null
+      })
+    return this.#checking
+  }
+
+  async #check(): Promise<boolean> {
+    if (!this.#url) return false
+    const manifestRes = await fetch(`${this.#url}/places.json`)
+    if (!manifestRes.ok) return false
+    const manifest = (await manifestRes.json()) as PlacesManifest
+    if (!manifest.version || !manifest.file || manifest.version === this.#version) return false
+    const fileRes = await fetch(`${this.#url}/${manifest.file}`)
+    if (!fileRes.ok) return false
+    const gz = Buffer.from(await fileRes.arrayBuffer())
+    const index = await parsePlaces(gunzipSync(gz).toString('utf8'), () => new Promise((resolve) => setImmediate(resolve)))
+    // A file cut short, or not the one the manifest describes, is never put in place.
+    if (index.count !== manifest.count) return false
+    mkdirSync(this.#dir, { recursive: true })
+    writeFileSync(join(this.#dir, 'places.tsv.gz.tmp'), gz)
+    renameSync(join(this.#dir, 'places.tsv.gz.tmp'), join(this.#dir, 'places.tsv.gz'))
+    writeFileSync(join(this.#dir, 'places.json'), JSON.stringify(manifest))
+    this.#index = index
+    this.#version = manifest.version
+    return true
+  }
 }
 
-interface Town {
+interface Located {
+  rowid: number
+  id: string
+  library_id: string
   lat: number
   lon: number
-  city: string
-  region: string
-  country: string
-}
-
-/** A town this close names the place; past it, up to the farther distance, only its region and country do. */
-const NEAR_KM = 25
-const FAR_KM = 150
-
-const FILE = join(import.meta.dirname, '..', 'data', 'places.tsv.gz')
-
-let grid: Map<string, Town[]> | null = null
-
-const cell = (lat: number, lon: number) => `${Math.floor(lat)},${Math.floor(lon)}`
-
-/** GeoNames' towns of 15,000 people or more (scripts/build-places.ts), read once, by degree square. */
-function towns(): Map<string, Town[]> {
-  if (grid) return grid
-  grid = new Map()
-  let text = ''
-  try {
-    text = gunzipSync(readFileSync(FILE)).toString('utf8')
-  } catch {
-    // No place file: photos keep their coordinates and go without a name.
-  }
-  for (const line of text.split('\n')) {
-    const [lat, lon, city, region, country] = line.split('\t')
-    if (!lat || !lon || !city || !country) continue
-    const town = { lat: Number(lat), lon: Number(lon), city, region: region ?? '', country }
-    const key = cell(town.lat, town.lon)
-    const list = grid.get(key)
-    if (list) list.push(town)
-    else grid.set(key, [town])
-  }
-  return grid
-}
-
-function km(aLat: number, aLon: number, bLat: number, bLon: number): number {
-  const rad = Math.PI / 180
-  const dLat = (bLat - aLat) * rad
-  const dLon = (bLon - aLon) * rad
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * rad) * Math.cos(bLat * rad) * Math.sin(dLon / 2) ** 2
-  return 12742 * Math.asin(Math.min(1, Math.sqrt(h)))
+  place_city: string | null
+  place_area: string | null
+  place_region: string | null
+  place_country: string | null
 }
 
 /**
- * The place a photo was taken, named offline from its coordinates, as Photos names one: the nearest
- * town when there is one close by, and otherwise only the region and country of the nearest within
- * reach. Null out at sea or in the wilderness, and without the place file.
+ * Names every photo again by a list of places it wasn't named by, a few hundred at a time, and
+ * tells devices of each whose name changed. Only the coordinates already in the database are read,
+ * so a new month's list renames a whole library in seconds. A photo's version is left alone: its
+ * name is not its picture, and phones keep their thumbnails.
  */
-export function placeOf(lat: number, lon: number): Place | null {
-  const all = towns()
-  let best: Town | null = null
-  let bestKm = Infinity
-  // FAR_KM is under two degrees of latitude anywhere; longitude's degrees narrow toward the poles.
-  const reach = 2
-  const lonReach = Math.min(180, Math.ceil(reach / Math.max(0.05, Math.cos((lat * Math.PI) / 180))))
-  for (let dy = -reach; dy <= reach; dy++) {
-    for (let dx = -lonReach; dx <= lonReach; dx++) {
-      const x = ((((Math.floor(lon) + dx + 180) % 360) + 360) % 360) - 180
-      for (const town of all.get(`${Math.floor(lat) + dy},${x}`) ?? []) {
-        const d = km(lat, lon, town.lat, town.lon)
-        if (d < bestKm) {
-          bestKm = d
-          best = town
-        }
+export async function renamePlaces(db: Db, places: Places): Promise<number> {
+  const version = places.version
+  if (!version || getState(db, 'places_version') === version) return 0
+  const page = db.prepare(
+    `SELECT rowid, id, library_id, lat, lon, place_city, place_area, place_region, place_country FROM asset
+     WHERE rowid > ? AND lat IS NOT NULL AND lon IS NOT NULL ORDER BY rowid LIMIT 500`,
+  )
+  const write = db.prepare('UPDATE asset SET place_city = ?, place_area = ?, place_region = ?, place_country = ? WHERE id = ?')
+  let after = 0
+  let changed = 0
+  for (;;) {
+    const rows = page.all(after) as Located[]
+    if (rows.length === 0) break
+    db.transaction(() => {
+      for (const row of rows) {
+        const place = places.placeOf(row.lat, row.lon)
+        const next = [place?.city ?? null, place?.area ?? null, place?.region ?? null, place?.country ?? '']
+        if (next.every((value, i) => value === [row.place_city, row.place_area, row.place_region, row.place_country][i])) continue
+        write.run(...next, row.id)
+        recordChange(db, row.library_id, row.id, 'upsert')
+        changed++
       }
-    }
+    })()
+    after = rows[rows.length - 1]!.rowid
+    await new Promise((resolve) => setImmediate(resolve))
   }
-  if (!best || bestKm > FAR_KM) return null
-  return { city: bestKm <= NEAR_KM ? best.city : null, region: best.region || null, country: best.country }
+  setState(db, 'places_version', version)
+  return changed
 }

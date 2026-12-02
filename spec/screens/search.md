@@ -12,9 +12,11 @@
   keyboard opens all the results.
 - A word is read as Google Photos reads one: a year or a month the photo was taken in, "videos",
   "photos", "favorites", "screenshots", "live", or otherwise a piece of the photo's place, camera,
-  file name or description, accents aside ("sao paulo" finds São Paulo). Places, cameras and file
-  names are the server's, so a photo only on the iPhone is found by when it was taken and what it
-  is. Archived photos aren't found.
+  file name or description, accents aside ("sao paulo" finds São Paulo), and a district finds its
+  city's photos taken in it ("shibuya"). Months and years are the wall clock where the photo was
+  taken, as on the web. Places are named offline from Imagery's published list, on the phone for
+  its own photos, so a phone with no server finds them by place too; cameras and file names are the
+  server's. Archived photos aren't found.
 - Later: people and the words in photos, once the server indexes them.
 
 ## Differs by platform

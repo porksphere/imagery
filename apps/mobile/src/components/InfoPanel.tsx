@@ -4,7 +4,8 @@ import { type SFSymbol, SymbolView } from 'expo-symbols'
 import { useEffect, useState } from 'react'
 import { PixelRatio, PlatformColor, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
 import { useAccount } from '@/core/account'
-import { type Storage, useAssetDetails, usePlace, useServerCamera, useServerPlace, useStorage } from '@/lib/asset-details'
+import { placeLine } from '@imagery/places'
+import { type Storage, useAssetDetails, usePhotoPlace, useServerCamera, useServerPlace, useStorage } from '@/lib/asset-details'
 import { backUp, downloadToIPhone, removeFromIPhone } from '@/lib/back-up'
 import { findAsset, isRemote } from '@/lib/library'
 import { type AssetDetails, ImageryMedia } from '../../modules/imagery-media'
@@ -147,7 +148,8 @@ export function InfoPanel({ id }: { id: string }) {
   // PhotoKit says where a photo on this iPhone was taken; the server's feed, where one only there was.
   const serverPlace = useServerPlace(id)
   const where = d?.latitude !== undefined && d.longitude !== undefined ? { latitude: d.latitude, longitude: d.longitude } : serverPlace
-  const place = usePlace(where)
+  const found = usePhotoPlace(id, where)
+  const place = found ? placeLine(found) : null
   const width = d?.width ?? asset?.width ?? 0
   const height = d?.height ?? asset?.height ?? 0
   const serverCamera = useServerCamera(id)

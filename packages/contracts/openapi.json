@@ -732,6 +732,12 @@
                                         "null"
                                       ]
                                     },
+                                    "area": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
                                     "region": {
                                       "type": [
                                         "string",
@@ -1038,6 +1044,12 @@
                                     "null"
                                   ]
                                 },
+                                "area": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                },
                                 "region": {
                                   "type": [
                                     "string",
@@ -1302,6 +1314,12 @@
                                   "type": "object",
                                   "properties": {
                                     "city": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
+                                    "area": {
                                       "type": [
                                         "string",
                                         "null"
@@ -2162,6 +2180,12 @@
                                       "null"
                                     ]
                                   },
+                                  "area": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
                                   "region": {
                                     "type": [
                                       "string",
@@ -2414,6 +2438,12 @@
                                 "type": "object",
                                 "properties": {
                                   "city": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "area": {
                                     "type": [
                                       "string",
                                       "null"
@@ -2822,6 +2852,12 @@
                                       "null"
                                     ]
                                   },
+                                  "area": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
                                   "region": {
                                     "type": [
                                       "string",
@@ -3183,6 +3219,12 @@
                                 "type": "object",
                                 "properties": {
                                   "city": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "area": {
                                     "type": [
                                       "string",
                                       "null"

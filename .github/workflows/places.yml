@@ -1,0 +1,66 @@
+name: places
+
+# Imagery's list of places (packages/places): GeoNames' populated places of 500 people or more,
+# built here each month and published to the `places` release. Servers and the apps download it
+# themselves and look for a newer one weekly, so a new month's names never wait on an app release,
+# and GeoNames is asked once a month, not once per install.
+on:
+  schedule:
+    - cron: '23 4 2 * *'
+  workflow_dispatch:
+  push:
+    paths:
+      - apps/server/scripts/build-places.ts
+      - .github/workflows/places.yml
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Download GeoNames
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/geonames" && cd "$RUNNER_TEMP/geonames"
+          curl -fsSLO https://download.geonames.org/export/dump/cities500.zip
+          curl -fsSLO https://download.geonames.org/export/dump/admin1CodesASCII.txt
+          curl -fsSLO https://download.geonames.org/export/dump/countryInfo.txt
+          unzip -o -q cities500.zip
+
+      - name: Build and publish the list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
+        run: |
+          set -euo pipefail
+          G="$RUNNER_TEMP/geonames"
+          VERSION="$(date -u +%Y-%m-%d)"
+          FILE="places-$VERSION.tsv.gz"
+          COUNT=$(node apps/server/scripts/build-places.ts "$G/cities500.txt" "$G/admin1CodesASCII.txt" "$G/countryInfo.txt" "$RUNNER_TEMP/$FILE")
+          jq -n \
+            --arg version "$VERSION" \
+            --arg file "$FILE" \
+            --argjson count "$COUNT" \
+            --argjson bytes "$(stat -c%s "$RUNNER_TEMP/$FILE")" \
+            '{ version: $version, file: $file, count: $count, bytes: $bytes, source: "GeoNames (geonames.org), CC BY 4.0" }' \
+            > "$RUNNER_TEMP/places.json"
+          if ! gh release view places --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # As the app's releases: the tag sits on the default branch, the only ref the token may create.
+            gh release create places --repo "$GITHUB_REPOSITORY" --target "$DEFAULT_BRANCH" --prerelease \
+              --title "Place names" \
+              --notes "The places Imagery names photos by, built monthly from GeoNames (geonames.org, CC BY 4.0). places.json names the current file."
+          fi
+          # The month's file first, then the manifest naming it: nothing reads a manifest whose file isn't there yet.
+          gh release upload places "$RUNNER_TEMP/$FILE" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload places "$RUNNER_TEMP/places.json" --repo "$GITHUB_REPOSITORY" --clobber
+          # The month before stays, for anything that read the old manifest and is still downloading.
+          gh release view places --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' \
+            | grep -E '^places-.*\.tsv\.gz$' | sort | head -n -2 \
+            | while read -r old; do gh release delete-asset places "$old" --repo "$GITHUB_REPOSITORY" --yes; done

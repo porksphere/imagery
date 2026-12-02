@@ -154,8 +154,8 @@ export function saveRemote(asset: AssetV1): void {
   db.runSync(
     `INSERT OR REPLACE INTO remote_asset
        (id, checksum, kind, taken_local, taken_offset, taken_ms, shot_sec, dims, width, height, duration_ms, thumbhash,
-        favorite, archived, deleted_at, updated_at, lat, lon, place_city, place_region, place_country, camera, search_text)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        favorite, archived, deleted_at, updated_at, lat, lon, place_city, place_area, place_region, place_country, camera, search_text)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     asset.id,
     asset.checksum,
     asset.kind,
@@ -175,11 +175,12 @@ export function saveRemote(asset: AssetV1): void {
     asset.latitude ?? null,
     asset.longitude ?? null,
     asset.place?.city ?? null,
+    asset.place?.area ?? null,
     asset.place?.region ?? null,
     asset.place?.country ?? null,
     asset.camera ?? null,
     fold(
-      [asset.path.split('/').pop(), asset.description, asset.camera, asset.place?.city, asset.place?.region, asset.place?.country]
+      [asset.path.split('/').pop(), asset.description, asset.camera, asset.place?.area, asset.place?.city, asset.place?.region, asset.place?.country]
         .filter(Boolean)
         .join(' '),
     ),

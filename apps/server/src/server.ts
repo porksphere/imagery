@@ -6,6 +6,7 @@ import { compactFeed } from './assets.ts'
 import { type Db, openDb } from './db.ts'
 import { createApp } from './http.ts'
 import { type JobKind, Jobs } from './jobs.ts'
+import { Places, renamePlaces } from './places.ts'
 import { Library } from './library/library.ts'
 import { Processing } from './media/processing.ts'
 import { Uploads } from './uploads.ts'
@@ -16,6 +17,7 @@ export interface Server {
   library: Library
   jobs: Jobs
   processing: Processing
+  places: Places
   uploads: Uploads
   app: ReturnType<typeof createApp>
   /** Opens the library, then scans, watches and processes in the background. */
@@ -29,7 +31,8 @@ export function createServer(config: Config): Server {
   let jobs: Jobs
   const enqueue = (kind: JobKind, assetId: string) => jobs.enqueue(kind, assetId)
   const library = new Library(db, config, enqueue)
-  const processing = new Processing(db, config, enqueue)
+  const places = new Places(config.dataDir, config.placesUrl, config.placesFile)
+  const processing = new Processing(db, config, enqueue, places)
   jobs = new Jobs(
     db,
     {
@@ -49,15 +52,18 @@ export function createServer(config: Config): Server {
     library,
     jobs,
     processing,
+    places,
     uploads,
     app: undefined as never,
     async start(options = {}) {
       library.open()
-      // Photos read before the camera and the place were kept are read once more for them; a photo
-      // that has neither keeps an empty one, so this finds nothing the next time.
-      for (const { id } of db.prepare('SELECT id FROM asset WHERE ready = 1 AND (camera IS NULL OR place_country IS NULL)').all() as { id: string }[]) {
+      // Photos read before the camera was kept are read once more for it; a photo with none keeps
+      // an empty one, so this finds nothing the next time.
+      for (const { id } of db.prepare('SELECT id FROM asset WHERE ready = 1 AND camera IS NULL').all() as { id: string }[]) {
         jobs.enqueue('metadata', id)
       }
+      // Each list of places names the library once, the first one included.
+      await places.start(() => void renamePlaces(db, places).catch(() => {}))
       compactFeed(db)
       compaction = setInterval(() => compactFeed(db), 24 * 60 * 60_000)
       compaction.unref()
@@ -70,6 +76,7 @@ export function createServer(config: Config): Server {
       await scan
     },
     async stop() {
+      places.stop()
       if (compaction) clearInterval(compaction)
       await library.close()
       await jobs.stop()

@@ -2,9 +2,11 @@ import { router, Stack } from 'expo-router'
 import { StyleSheet, Text, View } from 'react-native'
 import { useAccount } from '@/core/account'
 import { listKey, scopeKey } from '@/lib/library'
+import { placeTitle } from '@imagery/places'
 import { aroundPoint, useMapPoints } from '@/lib/map'
+import { placeFor } from '@/lib/places'
 import { noteOrigin } from '@/lib/viewer-transition'
-import { ImageryMedia, PhotoMapView } from '../../../modules/imagery-media'
+import { PhotoMapView } from '../../../modules/imagery-media'
 
 /**
  * Photos' Places: every photo that says where it was taken, on the system's map. A photo opens in
@@ -32,10 +34,10 @@ export default function MapScreen() {
             const scope = { kind: 'area' as const, ...aroundPoint(points.latitudes[i]!, points.longitudes[i]!) }
             router.push({ pathname: '/photo/[id]', params: { id, scope: listKey(scope, 'all') } })
           }}
-          onArea={async ({ nativeEvent: { south, west, north, east, latitude, longitude, count } }) => {
-            const place = await ImageryMedia?.placeName?.(latitude, longitude).catch(() => null)
+          onArea={({ nativeEvent: { south, west, north, east, latitude, longitude, count } }) => {
+            const place = placeFor(latitude, longitude)
             const id = scopeKey({ kind: 'area', south, west, north, east })
-            router.push({ pathname: '/album/[id]', params: { id, title: place ?? `${count.toLocaleString()} Photos` } })
+            router.push({ pathname: '/album/[id]', params: { id, title: place ? placeTitle(place) : `${count.toLocaleString()} Photos` } })
           }}
         />
       ) : (

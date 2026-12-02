@@ -8,8 +8,6 @@ import UIKit
 /// what the camera recorded. All of it is read from PhotoKit and the original's own metadata, and
 /// none of it leaves the phone.
 enum AssetDetails {
-  private static let lock = NSLock()
-  private static var places: [String: String] = [:]
 
   /// The asset's shape, kind, file and place, and with `exif` what the camera recorded, which means
   /// reading the original (left out for one that is only in iCloud).
@@ -130,27 +128,5 @@ enum AssetDetails {
       return nil
     }
     return url.absoluteString
-  }
-
-  /// The town a photo was taken in, as Photos titles it, or the nearest name that there is.
-  static func placeName(latitude: Double, longitude: Double) async -> String? {
-    let key = String(format: "%.3f,%.3f", latitude, longitude)
-    lock.lock()
-    let cached = places[key]
-    lock.unlock()
-    if let cached {
-      return cached
-    }
-    let location = CLLocation(latitude: latitude, longitude: longitude)
-    guard let placemark = try? await CLGeocoder().reverseGeocodeLocation(location).first else {
-      return nil
-    }
-    guard let name = placemark.locality ?? placemark.subAdministrativeArea ?? placemark.administrativeArea ?? placemark.country else {
-      return nil
-    }
-    lock.lock()
-    places[key] = name
-    lock.unlock()
-    return name
   }
 }

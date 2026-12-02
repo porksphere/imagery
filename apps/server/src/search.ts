@@ -23,6 +23,7 @@ interface Row {
   description: string | null
   camera: string | null
   place_city: string | null
+  place_area: string | null
   place_region: string | null
   place_country: string | null
   taken_local: string
@@ -63,7 +64,7 @@ export function search(db: Db, libraries: string[], ownLibrary: string, query: s
   const marks = libraries.map(() => '?').join(', ')
   const rows = db
     .prepare(
-      `SELECT a.id, f.path, a.description, a.camera, a.place_city, a.place_region, a.place_country, a.taken_local, a.kind, a.favorite
+      `SELECT a.id, f.path, a.description, a.camera, a.place_city, a.place_area, a.place_region, a.place_country, a.taken_local, a.kind, a.favorite
        FROM asset a LEFT JOIN asset_file f ON f.asset_id = a.id AND f.role = 'original'
        WHERE a.library_id IN (${marks}) AND a.deleted_at IS NULL AND a.ready = 1 AND a.archived = 0
        ORDER BY a.taken_local DESC, a.id DESC`,
@@ -72,7 +73,9 @@ export function search(db: Db, libraries: string[], ownLibrary: string, query: s
   const matched: string[] = []
   for (const row of rows) {
     const text = fold(
-      [row.path ? baseOf(row.path) : '', row.description, row.camera, row.place_city, row.place_region, row.place_country].filter(Boolean).join(' '),
+      [row.path ? baseOf(row.path) : '', row.description, row.camera, row.place_area, row.place_city, row.place_region, row.place_country]
+        .filter(Boolean)
+        .join(' '),
     )
     if (tests.every((test) => test(row, text))) matched.push(row.id)
   }

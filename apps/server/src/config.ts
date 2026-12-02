@@ -1,5 +1,7 @@
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { PLACES_URL } from './places.ts'
 
 export interface Config {
   libraryRoot: string
@@ -17,6 +19,10 @@ export interface Config {
   massMissingRatio: number
   massMissingMin: number
   workers: number
+  /** Where Imagery's list of places is published, checked weekly; null never to look. */
+  placesUrl: string | null
+  /** A list of places to use until one has been downloaded (the image builds one in), or null. */
+  placesFile: string | null
 }
 
 function defaultDataDir(): string {
@@ -25,6 +31,12 @@ function defaultDataDir(): string {
   }
   if (process.platform === 'darwin') return join(homedir(), 'Library', 'Application Support', 'Imagery')
   return join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'imagery')
+}
+
+/** The list of places the image downloads as it is built, where there is one. */
+function builtInPlaces(): string | null {
+  const file = join(import.meta.dirname, '..', 'data', 'places.tsv.gz')
+  return existsSync(file) ? file : null
 }
 
 function int(value: string | undefined, fallback: number): number {
@@ -49,5 +61,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     massMissingRatio: 0.1,
     massMissingMin: 25,
     workers: int(env.IMAGERY_WORKERS, 2),
+    placesUrl: env.IMAGERY_PLACES_URL === undefined ? PLACES_URL : env.IMAGERY_PLACES_URL || null,
+    placesFile: env.IMAGERY_PLACES_FILE ? resolve(env.IMAGERY_PLACES_FILE) : builtInPlaces(),
   }
 }

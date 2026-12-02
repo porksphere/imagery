@@ -29,10 +29,12 @@ describe('searching photos by what they say about themselves', () => {
 
   it('names each photo’s place offline and keeps its camera', async () => {
     const lisbon = await at('Alice/lisbon.jpg')
-    assert.deepEqual(lisbon.place, { city: 'Lisbon', region: 'Lisbon', country: 'Portugal' })
+    assert.deepEqual(lisbon.place, { city: 'Lisbon', area: 'São Mamede', region: 'Lisbon', country: 'Portugal' })
     assert.equal(lisbon.camera, 'Apple iPhone 15 Pro')
+    // In Shibuya, which is a part of Tokyo: the city is the one it is in, the district its area.
     const tokyo = await at('Alice/tokyo.jpg')
-    assert.equal(tokyo.place?.region, 'Tokyo')
+    assert.equal(tokyo.place?.city, 'Tokyo')
+    assert.equal(tokyo.place?.area, 'Shibuya')
     assert.equal(tokyo.camera, 'Canon EOS R6')
     assert.equal((await at('Alice/IMG_4321.jpg')).place, null)
   })
@@ -42,6 +44,8 @@ describe('searching photos by what they say about themselves', () => {
     assert.deepEqual(await find('Portugal 2024'), ['Alice/lisbon.jpg'])
     assert.deepEqual(await find('portugal 2023'), [])
     assert.deepEqual(await find('tokyo canon'), ['Alice/tokyo.jpg'])
+    assert.deepEqual(await find('shibuya'), ['Alice/tokyo.jpg'])
+    assert.deepEqual(await find('sao mamede'), ['Alice/lisbon.jpg'], 'accents aside')
     assert.deepEqual(await find('iphone'), ['Alice/lisbon.jpg'])
     assert.deepEqual(await find('img_4321'), ['Alice/IMG_4321.jpg'])
     assert.deepEqual(await find('march'), ['Alice/IMG_4321.jpg'])
