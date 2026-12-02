@@ -3,8 +3,8 @@ import { Image } from 'expo-image'
 import { router, Stack } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import { useVideoPlayer, type VideoPlayer, VideoView } from 'expo-video'
-import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, PlatformColor, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { type ComponentRef, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { FlatList, PlatformColor, Pressable, ScrollView, type StyleProp, StyleSheet, Text, View, type ViewStyle } from 'react-native'
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler'
 import Animated, {
   cancelAnimation,
@@ -253,12 +253,12 @@ function VideoControls({ player, frame, visible, onScrubbing }: { player: VideoP
 
   return (
     // Nothing above a glass view may fade (iOS draws the effect wrongly, or loses it, under an
-    // ancestor that isn't opaque): the glass comes and goes by its own style, and only what is on it fades.
+    // ancestor that isn't opaque): the glass comes and goes by its own effect, and only what is on it fades.
     <View
       pointerEvents={visible ? 'box-none' : 'none'}
       style={[styles.videoBar, { left: frame.x + 10, width: frame.width - 20, top: frame.y + frame.height - 10 - VIDEO_BAR }]}
     >
-      <GlassView style={styles.videoGlass} glassEffectStyle={{ style: visible ? 'regular' : 'none', animate: true, animationDuration: 0.2 }}>
+      <GlassSurface shown={visible} style={styles.videoGlass}>
         <Animated.View style={[styles.videoRow, fade]}>
           <Pressable onPress={toggle} hitSlop={8} accessibilityRole="button" accessibilityLabel={playing ? 'Pause' : 'Play'}>
             <SymbolView name={playing ? 'pause.fill' : 'play.fill'} tintColor={PlatformColor('label')} size={22} style={styles.videoIcon} />
@@ -313,8 +313,31 @@ function VideoControls({ player, frame, visible, onScrubbing }: { player: VideoP
             <SymbolView name={muted ? 'speaker.slash.fill' : 'speaker.wave.2.fill'} tintColor={PlatformColor('label')} size={20} style={styles.videoIcon} />
           </Pressable>
         </Animated.View>
-      </GlassView>
+      </GlassSurface>
     </View>
+  )
+}
+
+/**
+ * Liquid Glass that comes and goes. Each showing is a new glass view, given its effect only once it
+ * has laid out: a view whose glass was taken away and given back, or set before its first layout,
+ * came back flat or not at all. Hiding takes the effect away in place, animated.
+ */
+function GlassSurface({ shown, style, children }: { shown: boolean; style: StyleProp<ViewStyle>; children: ReactNode }) {
+  const [showing, setShowing] = useState({ on: shown, view: 0 })
+  if (showing.on !== shown) setShowing({ on: shown, view: shown ? showing.view + 1 : showing.view })
+  const [laidOut, setLaidOut] = useState(-1)
+  const view = showing.view
+  return (
+    <GlassView
+      key={view}
+      onLayout={() => setLaidOut(view)}
+      glassEffectStyle={{ style: shown && laidOut === view ? 'regular' : 'none', animate: true, animationDuration: 0.2 }}
+      isInteractive
+      style={style}
+    >
+      {children}
+    </GlassView>
   )
 }
 
@@ -1055,7 +1078,7 @@ const styles = StyleSheet.create({
   time: { color: PlatformColor('label'), fontSize: 12 },
   videoBox: { position: 'absolute', overflow: 'hidden', borderCurve: 'continuous', backgroundColor: 'black' },
   videoBar: { position: 'absolute', height: VIDEO_BAR },
-  videoGlass: { flex: 1, borderRadius: VIDEO_BAR / 2, overflow: 'hidden' },
+  videoGlass: { flex: 1, borderRadius: VIDEO_BAR / 2 },
   videoRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16 },
   videoIcon: { width: 24, height: 24 },
   videoTrack: { flex: 1, height: VIDEO_BAR, justifyContent: 'center' },

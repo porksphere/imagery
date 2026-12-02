@@ -73,8 +73,9 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
     play or pause, the scrubber (a drag along it seeks, holding the pager still), captions where
     the video has a track of them, and sound on or off (muted once, the next video starts muted
     until the app closes). No dimming, no skip buttons, nothing over the title. The bar comes and
-    goes with the viewer's bars; the glass switches on and off by its own style, and only what is
-    on it fades. Played to its end, Play starts it again from the beginning.
+    goes with the viewer's bars; it is Liquid Glass, as Photos' is, reacting to a touch, and each
+    time it shows it is a new glass view given its effect once laid out (glass taken away and
+    given back, or given before its first layout, came back flat); only what is on it fades. Played to its end, Play starts it again from the beginning.
 
 ## Differs by platform
 
