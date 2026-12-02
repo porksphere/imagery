@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import {
@@ -267,6 +268,56 @@ describe("guests' folders", () => {
     await h.rebuild()
     const again = await h.json<ShareLink>('POST', api.links, { albumId, access: 'view' })
     assert.deepEqual(await addedBy(again.token), ['Sam', 'sam (2)'])
+  })
+})
+
+describe('link previews', () => {
+  let h: Harness
+  const albumId = '0193b0c0-0000-7000-8000-00000000c3d3'
+  before(async () => {
+    const web = mkdtempSync(join(tmpdir(), 'imagery-web-'))
+    writeFileSync(join(web, 'index.html'), '<!doctype html><html><head><title>Imagery</title></head><body><div id="root"></div></body></html>')
+    h = await harness({ webDist: web })
+    const photo = (await h.upload(await makePhoto(h.server, outside('pier.jpg'), { color: { r: 30, g: 60, b: 200 }, width: 1600, height: 1200 }), 'pier.jpg')).id
+    await h.settle()
+    await h.json('POST', api.ops, {
+      ops: [
+        { type: 'CreateAlbum', opId: crypto.randomUUID(), albumId, name: 'Lisbon & "friends"' },
+        { type: 'AddToAlbum', opId: crypto.randomUUID(), albumId, assetIds: [photo] },
+      ],
+    })
+  })
+  after(() => h.close())
+
+  const page = async (token: string) => {
+    const res = await h.server.app.request(`/s/${token}`, { headers: { 'x-forwarded-proto': 'https', 'x-forwarded-host': 'photos.example.com' } })
+    assert.equal(res.headers.get('x-robots-tag'), 'noindex, nofollow')
+    return res.text()
+  }
+  const tag = (html: string, property: string) => new RegExp(`<meta property="${property}" content="([^"]*)"`).exec(html)?.[1]
+
+  it("gives a link's page the album's name, count and cover for a messenger to show, and no more than its password allows", async () => {
+    const open = await h.json<ShareLink>('POST', api.links, { albumId, access: 'add' })
+    const html = await page(open.token)
+    assert.equal(tag(html, 'og:title'), 'Lisbon &#38; &#34;friends&#34;')
+    assert.equal(tag(html, 'og:description'), '1 item shared by Alice · Add yours too')
+    assert.equal(tag(html, 'og:image'), `https://photos.example.com/api/s/${open.token}/cover.jpg`)
+    assert.match(html, /<title>Lisbon &#38; &#34;friends&#34; · Imagery<\/title>/)
+    const cover = await h.server.app.request(`${api.share(open.token)}/cover.jpg`)
+    assert.equal(cover.status, 200)
+    assert.equal(cover.headers.get('content-type'), 'image/jpeg')
+    const bytes = new Uint8Array(await cover.arrayBuffer())
+    assert.ok(bytes[0] === 0xff && bytes[1] === 0xd8 && bytes.length < 300_000)
+
+    const locked = await h.json<ShareLink>('POST', api.links, { albumId, access: 'view', password: 'tram 28' })
+    const quiet = await page(locked.token)
+    assert.equal(tag(quiet, 'og:title'), 'Shared album')
+    assert.equal(tag(quiet, 'og:image'), undefined)
+    assert.ok(!quiet.includes('Lisbon'))
+    assert.equal((await h.server.app.request(`${api.share(locked.token)}/cover.jpg`)).status, 401)
+
+    await h.request('DELETE', api.link(open.id))
+    assert.equal(tag(await page(open.token), 'og:description'), 'This link has ended.')
   })
 })
 

@@ -1,8 +1,9 @@
-import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, renameSync, statSync } from 'node:fs'
 import { readFile, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { serveStatic } from '@hono/node-server/serve-static'
+import sharp from 'sharp'
 import { type Context, Hono } from 'hono'
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { createMiddleware } from 'hono/factory'
@@ -44,6 +45,8 @@ import {
   guestOf,
   isUnlocked,
   joinLink,
+  linkCover,
+  linkPreview,
   linkShows,
   listLinks,
   type OpenLink,
@@ -61,6 +64,8 @@ import type { Server } from './server.ts'
 import { toAbs } from './library/paths.ts'
 
 const COOKIE = 'imagery_session'
+
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`)
 const UNLOCK_COOKIE = 'imagery_unlock'
 const GUEST_COOKIE = 'imagery_guest'
 
@@ -446,6 +451,21 @@ export function createApp(server: Server): Hono<Env> {
     return sendFile(c, pairedVideoPath(asset.id), 'video/quicktime', 'inline', SANDBOX)
   })
 
+  // The cover as a JPEG for a messenger's preview: some take no WebP, and WhatsApp wants it small.
+  app.get(`${api.share(':token')}/cover.jpg`, async (c) => {
+    const cover = linkCover(db, share(c))
+    if (!cover) throw new HttpError(404, 'the album is empty')
+    const cached = join(config.dataDir, 'previews', `${cover.id}-${cover.checksum.slice(0, 12)}.jpg`)
+    if (!existsSync(cached)) {
+      const row = db.prepare("SELECT path FROM derivative WHERE asset_id = ? AND kind = 'preview'").get(cover.id) as { path: string } | undefined
+      if (!row) throw new HttpError(404, 'no preview yet')
+      mkdirSync(join(config.dataDir, 'previews'), { recursive: true })
+      await sharp(join(config.dataDir, row.path)).resize(1200, 1200, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 78 }).toFile(`${cached}.tmp`)
+      renameSync(`${cached}.tmp`, cached)
+    }
+    return c.body(await readFile(cached), 200, { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=3600' })
+  })
+
   app.delete(`${api.share(':token')}/assets/:id`, (c) => {
     const link = share(c)
     removeOwn(db, library, link, shareGuest(c, link), c.req.param('id'), enqueue)
@@ -509,6 +529,33 @@ export function createApp(server: Server): Hono<Env> {
   if (config.webDist) {
     const root = config.webDist
     app.use('/*', serveStatic({ root }))
+    // A link's page carries its preview for messengers, which read the page's tags and run none of it.
+    app.get('/s/:token', async (c) => {
+      const page = await readFile(join(root, 'index.html'), 'utf8')
+      const preview = linkPreview(db, c.req.param('token'))
+      const forwarded = (name: string) => c.req.header(name)?.split(',')[0]?.trim()
+      const here = new URL(c.req.url)
+      const origin = publicUrl(db) ?? `${forwarded('x-forwarded-proto') ?? here.protocol.replace(':', '')}://${forwarded('x-forwarded-host') ?? here.host}`
+      const url = `${origin}/s/${encodeURIComponent(c.req.param('token'))}`
+      const tags = [
+        `<meta name="robots" content="noindex, nofollow" />`,
+        `<meta property="og:type" content="website" />`,
+        `<meta property="og:site_name" content="Imagery" />`,
+        `<meta property="og:title" content="${escapeHtml(preview.title)}" />`,
+        `<meta property="og:description" content="${escapeHtml(preview.description)}" />`,
+        `<meta property="og:url" content="${escapeHtml(url)}" />`,
+        ...(preview.image
+          ? [
+              `<meta property="og:image" content="${escapeHtml(`${origin}${api.share(c.req.param('token'))}/cover.jpg`)}" />`,
+              `<meta name="twitter:card" content="summary_large_image" />`,
+            ]
+          : []),
+      ].join('\n    ')
+      c.header('x-robots-tag', 'noindex, nofollow')
+      return c.html(
+        page.replace(/<title>[^<]*<\/title>/, `<title>${escapeHtml(preview.title === 'Imagery' ? 'Imagery' : `${preview.title} · Imagery`)}</title>`).replace('</head>', `    ${tags}\n  </head>`),
+      )
+    })
     app.get('*', async (c) => c.html(await readFile(join(root, 'index.html'), 'utf8')))
   }
 

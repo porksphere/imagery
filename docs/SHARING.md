@@ -93,8 +93,15 @@ naming it makes it one of your albums. Turning off its last link removes it; the
   brings it into Photos (decided 2026-12-02). A guest is never told whether the owner already has a
   photo: the upload answers only for the album. A guest removing a photo takes it out of the album and puts it in the owner's trash, unless
   the owner has since put it in an album of their own.
-- **Not yet:** approval before guests' photos appear, a verified email, notifying the owner, the
-  link page's preview in messengers (OpenGraph), and the app's side.
+- **Previews in messengers:** the server writes a link page's tags (OpenGraph) itself, so Messages,
+  WhatsApp and the like show the album's name, how many photos and whose, and its cover, as a JPEG
+  of at most 1200 pixels (`/api/s/<token>/cover.jpg`). A link with a password previews as "Shared
+  album" with no picture; an ended one says it has ended. Link pages ask not to be indexed.
+- **The phone has what the web has:** Share Link on an album, a selection or a photo; an album's
+  links listed in its sheet; and each link's actions: share, copy, open its page, change what it
+  allows (the same sheet), make a few photos an album, turn it off.
+- **Not yet:** approval before guests' photos appear, a verified email, notifying the owner, and the
+  app joining a link without a server.
 
 ## Five ways in
 

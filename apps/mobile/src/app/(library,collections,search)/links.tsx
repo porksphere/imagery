@@ -18,9 +18,12 @@ function LinkRow({ link, last }: { link: ShareLink; last: boolean }) {
         )}
       </View>
       <View style={[styles.text, !last && styles.separated]}>
-        <Text style={styles.title} numberOfLines={1}>
-          {link.name}
-        </Text>
+        <View style={styles.titleRow}>
+          <Text style={styles.title} numberOfLines={1}>
+            {link.name}
+          </Text>
+          {link.hasPassword && <SymbolView name="lock.fill" tintColor={PlatformColor('secondaryLabel')} size={12} style={styles.lock} />}
+        </View>
         <Text style={styles.subtitle} numberOfLines={1}>
           {linkSummary(link)}
         </Text>
@@ -30,8 +33,9 @@ function LinkRow({ link, last }: { link: ShareLink; last: boolean }) {
 }
 
 /**
- * Shared Links: every link the account has made, to an album or to a few photos, newest first. A
- * row's actions share it again, copy it or turn it off; the web app changes what one allows.
+ * Shared Links: every link the account has made, to an album or to a few photos, newest first, as
+ * the web's Sharing page lists them. A row's actions share it, copy it, open its page, change what
+ * it allows, make a few photos an album, or turn it off.
  */
 export default function SharedLinks() {
   const links = useLinks()
@@ -82,7 +86,9 @@ const styles = StyleSheet.create({
   symbol: { width: 22, height: 22 },
   text: { flex: 1, alignSelf: 'stretch', justifyContent: 'center', paddingRight: 16, gap: 2 },
   separated: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: PlatformColor('separator') },
-  title: { fontSize: 17, color: PlatformColor('label') },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  title: { fontSize: 17, color: PlatformColor('label'), flexShrink: 1 },
+  lock: { width: 12, height: 12 },
   subtitle: { fontSize: 13, color: PlatformColor('secondaryLabel') },
   footer: { fontSize: 13, color: PlatformColor('secondaryLabel'), marginHorizontal: 16, marginTop: 8, lineHeight: 18 },
   empty: { alignItems: 'center', gap: 6, marginTop: 80, paddingHorizontal: 24 },

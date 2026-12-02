@@ -381,6 +381,38 @@ export function sharedAssetOf(db: Db, link: OpenLink, guest: ShareGuest | null, 
   return row ? sharedAsset(row, link, guest) : null
 }
 
+/** The photo a link's page leads with: the album's cover if it still shows, else its newest. */
+export function linkCover(db: Db, link: OpenLink): { id: string; checksum: string } | null {
+  const rows = db.prepare(`${SHARED_SELECT} ORDER BY a.taken_local DESC, a.id DESC`).all(link.album.id) as SharedRow[]
+  const cover = db.prepare('SELECT cover_id FROM album WHERE id = ?').get(link.album.id) as { cover_id: string | null }
+  const row = rows.find((r) => r.id === cover.cover_id) ?? rows[0]
+  return row ? { id: row.id, checksum: row.checksum } : null
+}
+
+export interface LinkPreview {
+  title: string
+  description: string
+  /** Whether the page may show its cover: never for a link with a password. */
+  image: boolean
+}
+
+/**
+ * What a messenger shows for a link pasted into it, read from the page's tags: the album's name,
+ * how many photos and whose, and its cover. A link with a password says only that it is an album.
+ */
+export function linkPreview(db: Db, token: string): LinkPreview {
+  const link = openLink(db, token)
+  if (!link || link.expired) return { title: 'Imagery', description: 'This link has ended.', image: false }
+  if (link.grant.password_hash) return { title: 'Shared album', description: 'Open it to give its password.', image: false }
+  const count = (db.prepare(`SELECT count(*) AS n FROM (${SHARED_SELECT})`).get(link.album.id) as { n: number }).n
+  const items = count === 1 ? '1 item' : `${count.toLocaleString('en')} items`
+  return {
+    title: link.album.hidden ? selectionName(count) : link.album.name,
+    description: `${items} shared by ${link.owner.name}${link.grant.access === 'add' ? ' · Add yours too' : ''}`,
+    image: count > 0,
+  }
+}
+
 /** Whether a photo is one the link shows: in its album, processed, and not in the trash. */
 export function linkShows(db: Db, link: OpenLink, assetId: string): boolean {
   return Boolean(db.prepare(`${SHARED_SELECT} AND a.id = ?`).get(link.album.id, assetId))

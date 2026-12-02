@@ -589,8 +589,8 @@ resource. The server pairs and extracts them. Previews are SDR at first; HDR pre
   chosen per link. Sharing lists every link, to copy again, change, turn off, or (for a few
   photos) make into an album. A link's page, `/s/<token>`, is the same app with no account: the
   album in the same grid and viewer, a download where allowed, and Add Photos for a guest who gives
-  a name, through the same uploads. Not yet: the server rendering a light HTML page with
-  OpenGraph tags for each link, so links preview in messengers.
+  a name, through the same uploads. The server writes each link page's OpenGraph tags, so a link
+  previews in messengers with the album's name and cover (none for a link with a password).
 - A viewer with keyboard shortcuts, a map (MapLibre GL), and an installable PWA. The web app is
   online-only, like Google Photos on the web.
 

@@ -15,6 +15,9 @@ Share button and share sheet are where it starts.
   page, listed under Sharing, and made one of your albums by giving it a name.
 - A link made where the server has no public address, at a home address, says it works only on the
   home network, and how to fix that.
+- **Pasted into a messenger,** a link shows the album's name, "12 items shared by Alice" and its
+  cover; with a password, only "Shared album".
+- The web and the phone do the same things to links: anything one can change, the other can.
 
 ## Web
 
@@ -44,9 +47,14 @@ Share button and share sheet are where it starts.
   secure field under it. Create makes the link and opens the system share sheet with it, then the
   sheet closes. Made at a home address with no public address set, it says the link works at home
   only first, with Share Anyway.
-- **Shared Links** (Collections → Utilities) lists every link with its cover, its name and a line
-  saying what it allows; a row's action sheet is Share Link, Copy Link and Turn Off Link (red,
-  confirmed). Changing what a link allows is the web app's, for now.
+- **An album's sheet** lists its links first, under Links to This Album, a padlock on one with a
+  password, and the choices for a new one under New Link, as the web's dialog does.
+- **Shared Links** (Collections → Utilities) lists every link with its cover, its name (a padlock
+  when it has a password) and a line saying what it allows. A row's action sheet: Share Link, Copy
+  Link, Open Link Page, Edit Link… (the same sheet, filled in, Save in its bar; a password left
+  empty keeps the one it has, and an end the web set that is none of the presets shows as its
+  date until another is chosen), Make Album… on a few photos' link, and Turn Off Link (red,
+  confirmed).
 - Later: opening a link in the app with no server shows the album beside the device's photos, and
   adds from the camera roll where the link allows it.
 

@@ -2,7 +2,7 @@ import type { LinkAccess, ShareLink } from '@imagery/contracts'
 import * as Clipboard from 'expo-clipboard'
 import { router } from 'expo-router'
 import { useSyncExternalStore } from 'react'
-import { ActionSheetIOS, Alert, Share } from 'react-native'
+import { ActionSheetIOS, Alert, Linking, Share } from 'react-native'
 import { currentAccount, serverClient } from '@/core/account'
 import { database } from '@/core/db'
 import { resolve } from './server-albums'
@@ -44,10 +44,13 @@ const dateFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: '
 export function linkSummary(link: ShareLink): string {
   const parts = [link.access === 'add' ? 'Can Add Photos' : 'Can View']
   if (link.expiresAt !== null) parts.push(link.expiresAt <= Date.now() ? 'Expired' : `Ends ${dateFormat.format(link.expiresAt)}`)
-  if (link.hasPassword) parts.push('Password')
+  if (!link.allowDownload) parts.push('No Downloads')
+  if (link.showLocation) parts.push('Shows Places')
   if (link.access === 'add' && link.guests > 0) parts.push(link.guests === 1 ? '1 Person Added' : `${link.guests} People Added`)
   return parts.join(' · ')
 }
+
+export const endDate = (at: number) => dateFormat.format(at)
 
 /** The cover as a grid id, from the server's photo this iPhone already knows. */
 export function linkCover(link: ShareLink): string | undefined {
@@ -95,6 +98,64 @@ export interface LinkChoices {
   /** Days from now, or null for never. */
   endsInDays: number | null
   password: string | null
+}
+
+/** A link the account has, as last read. */
+export function linkById(id: string): ShareLink | null {
+  return links?.find((l) => l.id === id) ?? null
+}
+
+function replaceLink(link: ShareLink) {
+  links = links?.map((l) => (l.id === link.id ? link : l)) ?? [link]
+  announce()
+}
+
+/**
+ * Changes what a link allows, as the web's Sharing page does: `endsInDays` undefined keeps its end
+ * where it was set; a password of '' keeps the one it has, null takes it away.
+ */
+export async function saveLink(link: ShareLink, choices: Omit<LinkChoices, 'endsInDays'> & { endsInDays: number | null | undefined }): Promise<void> {
+  const client = serverClient()
+  if (!client) throw new Error('Sign in to your server to change a link.')
+  replaceLink(
+    await client.updateLink(link.id, {
+      access: choices.access,
+      allowDownload: choices.allowDownload,
+      showLocation: choices.showLocation,
+      ...(choices.endsInDays !== undefined && { expiresAt: choices.endsInDays === null ? null : Date.now() + choices.endsInDays * 86_400_000 }),
+      ...(choices.password === null ? { password: null } : choices.password ? { password: choices.password } : {}),
+    }),
+  )
+}
+
+/** Reads one album's links into the list, for its Share Link sheet to show as the web's dialog does. */
+export async function loadAlbumLinks(albumId: string): Promise<void> {
+  const fresh = (await serverClient()?.links(albumId)) ?? []
+  const others = (links ?? []).filter((l) => l.albumId !== albumId)
+  links = [...fresh, ...others].sort((a, b) => b.createdAt - a.createdAt)
+  announce()
+}
+
+export function editLink(link: ShareLink): void {
+  router.push({ pathname: '/share-link', params: { link: link.id } })
+}
+
+/** A few photos' link becomes one of the account's albums once it has a name; the link goes on working. */
+export function makeAlbum(link: ShareLink): void {
+  Alert.prompt('Make an Album', 'The photos become an album in Collections, and the link still works.', [
+    { text: 'Cancel', style: 'cancel' },
+    {
+      text: 'Make Album',
+      onPress: async (name?: string) => {
+        if (!name?.trim()) return
+        try {
+          replaceLink((await serverClient()!.updateLink(link.id, { albumName: name.trim() })))
+        } catch (error) {
+          Alert.alert("Couldn't Make the Album", error instanceof Error ? error.message : String(error))
+        }
+      },
+    },
+  ])
 }
 
 /** Makes the link the sheet was opened for. Photos only on this iPhone aren't in it, and the answer says how many. */
@@ -149,20 +210,24 @@ export function confirmTurnOff(link: ShareLink): void {
   )
 }
 
-/** What can be done with a link from its row: share it, copy it, turn it off. */
+/** What can be done with a link from its row, as on the web's Sharing page: share, copy, open, change, make an album, turn off. */
 export function linkActions(link: ShareLink): void {
+  const actions: [string, () => void][] = [
+    ['Share Link', () => void shareLink(link)],
+    ['Copy Link', () => void copyLink(link)],
+    ['Open Link Page', () => void Linking.openURL(linkUrl(link))],
+    ['Edit Link…', () => editLink(link)],
+    ...(link.selection ? ([['Make Album…', () => makeAlbum(link)]] as [string, () => void][]) : []),
+    ['Turn Off Link', () => confirmTurnOff(link)],
+  ]
   ActionSheetIOS.showActionSheetWithOptions(
     {
       title: link.name,
       message: linkSummary(link),
-      options: ['Share Link', 'Copy Link', 'Turn Off Link', 'Cancel'],
-      destructiveButtonIndex: 2,
-      cancelButtonIndex: 3,
+      options: [...actions.map(([title]) => title), 'Cancel'],
+      destructiveButtonIndex: actions.length - 1,
+      cancelButtonIndex: actions.length,
     },
-    (index) => {
-      if (index === 0) void shareLink(link)
-      else if (index === 1) void copyLink(link)
-      else if (index === 2) confirmTurnOff(link)
-    },
+    (index) => actions[index]?.[1](),
   )
 }
