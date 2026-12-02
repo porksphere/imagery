@@ -43,7 +43,7 @@ export function createServer(config: Config): Server {
     },
     config.workers,
   )
-  const uploads = new Uploads(db, config, library, processing.exiftool)
+  const uploads = new Uploads(db, config, library, processing.exiftool, enqueue)
   let compaction: NodeJS.Timeout | null = null
 
   const server: Server = {

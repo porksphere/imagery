@@ -322,10 +322,134 @@ export type ChangePassword = z.infer<typeof ChangePassword>
 /** Where the library is and how much room is left on its disk (admins only). */
 export const ServerInfo = z.object({
   libraryRoot: z.string(),
+  publicUrl: z.string().nullable(),
   freeBytes: z.number().nullable(),
   totalBytes: z.number().nullable(),
 })
 export type ServerInfo = z.infer<typeof ServerInfo>
+
+/**
+ * What a link lets its holder do (docs/SHARING.md): look, or look and add photos. A guest who adds
+ * photos can remove only their own; renaming the album or removing anyone else's is the owner's.
+ */
+export const LinkAccess = z.enum(['view', 'add'])
+export type LinkAccess = z.infer<typeof LinkAccess>
+
+export const LinkOptions = z.object({
+  access: LinkAccess,
+  /** Whether the page offers the originals to download. Videos stream from the original either way. */
+  allowDownload: z.boolean(),
+  /** Whether the page says where the photos were taken. */
+  showLocation: z.boolean(),
+  /** Milliseconds UTC; null for never. */
+  expiresAt: z.number().int().nullable(),
+  /** A password the page asks for first; null for none. */
+  password: z.string().min(1).max(256).nullable(),
+})
+export type LinkOptions = z.infer<typeof LinkOptions>
+
+/** A link to one of your albums, or to a few photos, which makes an album of its own that only the link shows. */
+export const CreateLinkRequest = LinkOptions.partial()
+  .extend({ access: LinkAccess, albumId: z.string().optional(), assetIds: z.array(z.string()).min(1).max(5000).optional() })
+  .refine((r) => (r.albumId === undefined) !== (r.assetIds === undefined), 'an album or photos, not both')
+export type CreateLinkRequest = z.infer<typeof CreateLinkRequest>
+
+export const UpdateLinkRequest = LinkOptions.partial().extend({
+  /** Gives a few photos shared by link a name, which makes them one of your albums. */
+  albumName: z.string().trim().min(1).max(120).optional(),
+})
+export type UpdateLinkRequest = z.infer<typeof UpdateLinkRequest>
+
+export const ShareLink = z.object({
+  id: z.string(),
+  token: z.string(),
+  /** The link at the server's public address, or null where none is set (the app's own address then). */
+  url: z.string().nullable(),
+  albumId: z.string(),
+  /** The album's name; for a few photos shared by link, what the page calls them. */
+  name: z.string(),
+  /** Made for a few photos rather than for one of your albums. */
+  selection: z.boolean(),
+  count: z.number().int(),
+  coverId: z.string().nullable(),
+  access: LinkAccess,
+  allowDownload: z.boolean(),
+  showLocation: z.boolean(),
+  hasPassword: z.boolean(),
+  expiresAt: z.number().int().nullable(),
+  createdAt: z.number().int(),
+  /** People who gave a name to add photos. */
+  guests: z.number().int(),
+})
+export type ShareLink = z.infer<typeof ShareLink>
+
+export const ShareLinkList = z.object({ links: z.array(ShareLink) })
+export type ShareLinkList = z.infer<typeof ShareLinkList>
+
+/** A photo as a link's page sees it: no path, no checksum, and where it was taken only if the link says. */
+export const SharedAsset = z.object({
+  id: z.string(),
+  version: z.string(),
+  kind: AssetKind,
+  takenLocal: z.string(),
+  width: z.number().int().nullable(),
+  height: z.number().int().nullable(),
+  durationMs: z.number().int().nullable(),
+  thumbhash: z.string().nullable(),
+  place: PlaceV1.nullable(),
+  /** Who added it to the album: the owner's name, or the name a guest gave. */
+  addedBy: z.string(),
+  /** Added by the guest looking, who may remove it. */
+  yours: z.boolean(),
+})
+export type SharedAsset = z.infer<typeof SharedAsset>
+
+export const ShareGuest = z.object({ id: z.string(), name: z.string() })
+export type ShareGuest = z.infer<typeof ShareGuest>
+
+/** A link's page: the album as the link shows it, newest first. */
+export const ShareView = z.object({
+  name: z.string(),
+  owner: z.string(),
+  access: LinkAccess,
+  allowDownload: z.boolean(),
+  expiresAt: z.number().int().nullable(),
+  assets: z.array(SharedAsset),
+  /** The guest this browser or app is, once they have given a name. */
+  guest: ShareGuest.nullable(),
+})
+export type ShareView = z.infer<typeof ShareView>
+
+export const UnlockShareRequest = z.object({ password: z.string().max(256) })
+export type UnlockShareRequest = z.infer<typeof UnlockShareRequest>
+
+export const JoinShareRequest = z.object({ name: z.string().trim().min(1).max(60) })
+export type JoinShareRequest = z.infer<typeof JoinShareRequest>
+
+/** The guest's token goes in an `X-Imagery-Guest` header from an app; a browser keeps it as a cookie. */
+export const JoinShareResponse = z.object({ guest: ShareGuest, token: z.string() })
+export type JoinShareResponse = z.infer<typeof JoinShareResponse>
+
+/** A guest's upload: parts to send, or the photo the album already holds. Nothing else about the owner's library is said. */
+export const GuestUploadResponse = z.discriminatedUnion('status', [
+  z.object({
+    status: z.literal('upload'),
+    uploadId: z.string(),
+    partSize: z.number().int(),
+    files: z.array(z.object({ index: z.number().int(), parts: z.number().int() })),
+  }),
+  z.object({ status: z.literal('present'), assetId: z.string() }),
+])
+export type GuestUploadResponse = z.infer<typeof GuestUploadResponse>
+
+export const GuestCompleteResponse = z.object({ assetId: z.string() })
+export type GuestCompleteResponse = z.infer<typeof GuestCompleteResponse>
+
+export const ServerSettings = z.object({
+  /** Where people outside reach this server (`https://photos.example.com`), which links are made from. */
+  publicUrl: z.string().url().nullable(),
+})
+export type ServerSettings = z.infer<typeof ServerSettings>
 
 export const LibraryStatus = z.object({
   state: LibraryState,
@@ -349,6 +473,10 @@ export const api = {
   userPassword: (id: string) => `/api/users/${id}/password`,
   myPassword: '/api/auth/me/password',
   serverInfo: '/api/server',
+  serverSettings: '/api/server/settings',
+  links: '/api/links',
+  link: (id: string) => `/api/links/${id}`,
+  share: (token: string) => `/api/s/${token}`,
   uploadCheck: '/api/uploads/check',
   uploads: '/api/uploads',
   feed: '/api/sync/feed',

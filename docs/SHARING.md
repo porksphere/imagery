@@ -1,7 +1,9 @@
 # Sharing: on one server, between servers, and with people who have no account
 
-Status: investigation, 2026-11-30. It extends [ARCHITECTURE.md](ARCHITECTURE.md). Nothing here is
-built.
+Status: links are built (2026-12-02): view links and links that let people add photos, with
+passwords, expiry and links to a few photos, on the server and the web. Sharing between accounts on
+one server, the app joining by link and federation are not built yet. It extends
+[ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What people want to do
 
@@ -47,6 +49,48 @@ someone.
 Every album item records `added_by`, an identity. The UI shows it ("Added by Bob"), and it is what
 lets a contributor remove their own items.
 
+### What a link allows
+
+A link either lets people **view** the album, or lets them **add photos** too. Someone who adds
+photos can remove, and later caption, only what they added. Renaming the album, removing anyone
+else's photos or changing its cover stay with the owner, and later with named people (an account
+on the server, someone on another server), never with a link, since anyone can forward one.
+
+Each link also says whether the page offers the originals to download (videos stream from their
+original either way, so this is no lock on a video), whether it says where the photos were taken
+(off by default; a downloaded original still carries its own GPS), when it ends, and whether it
+asks for a password. A link that lets people add photos ends after 30 days unless its owner says
+otherwise; a view link never does. A link is turned off at once, and is kept, revoked, so what
+guests added still says who added it.
+
+**A few photos, not an album.** Select photos and share them, and they become an album that only
+the link shows, as Google Photos does: not among your albums, not in the feed, not written to the
+folder (without its link it is nothing). The Sharing page lists it, with every other link, and
+naming it makes it one of your albums. Turning off its last link removes it; the photos stay.
+
+### As built
+
+- **Tables:** `share_grant` (a link's `token`, kept as it is so its owner can copy the link again,
+  or a `user_id` for sharing on one server later; `access` `view` or `add`; download, location,
+  password hash, expiry, `revoked_at`) and `guest` (a name and a token hash, per link).
+  `album.hidden` marks an album made for a link. `album_asset.added_by_guest` says which guest
+  added a photo.
+- **The owner:** `GET/POST /api/links`, `PATCH` and `DELETE /api/links/:id`. Each link carries its
+  `url` at the server's public address (Settings → Sharing) where one is set.
+- **A link's page:** `/s/<token>` in the web app, which asks `/api/s/<token>` for the album and
+  serves each photo's thumbnail, preview and original under it, only for the album's photos that
+  are processed and not in the trash. A password, once given, is kept as a cookie (or an
+  `X-Imagery-Unlock` header from an app) that a new password makes worthless. A guest gives a name
+  to add photos and is known after by a cookie (or `X-Imagery-Guest`).
+- **Guests' photos** go through the same part uploads as the apps, into
+  `<owner>/Contributions/<album>/` (`Shared <date>` for a few photos' link), and join the album.
+  They are the owner's photos, in the owner's folder, so they show in the owner's Photos too. A
+  guest is never told whether the owner already has a photo: the upload answers only for the
+  album. A guest removing a photo takes it out of the album and puts it in the owner's trash, unless
+  the owner has since put it in an album of their own.
+- **Not yet:** approval before guests' photos appear, a verified email, notifying the owner, the
+  link page's preview in messengers (OpenGraph), and the app's side.
+
 ## Five ways in
 
 | Who | What holds the grant | What they get |
@@ -75,26 +119,29 @@ lets a contributor remove their own items.
 
 **Keeping it safe.** This is a public upload endpoint, often on someone's home server.
 
-- **Only photos and videos are accepted,** checked by their content, not their filename. SVG and
-  HTML are never accepted.
+- **Only photos and videos are accepted,** checked by their content, not their filename
+  (`library/sniff.ts`). SVG and HTML are never accepted.
 - **Nothing a guest uploads is shown before it is processed.** Viewers see the re-encoded preview.
   Originals download as attachments, with `X-Content-Type-Options: nosniff` and a sandboxing CSP.
 - **Caps and expiry are on by default,** set in one place in code. A server setting overrides them,
   and each link can override the server:
 
   ```ts
-  // apps/server/src/sharing/collect-defaults.ts
+  // apps/server/src/sharing.ts
   export const COLLECT_LINK_DEFAULTS = {
     expiresAfterDays: 30,
     maxItemsPerGuest: 500,
     maxBytesPerGuest: 10 * GiB,
     maxBytesPerLink: 50 * GiB,
     maxFileBytes: 4 * GiB,
-    needsApproval: false,
-    requireVerifiedEmail: false, // true on hosted instances
   } as const
   ```
-- **Rate limits** per address and per link. Uploads stop before the owner's storage runs out.
+
+  Approval before photos appear and a verified email join it when they are built. A server
+  setting and a link's own override come later too.
+- **Rate limits** per address: ten wrong link passwords in a quarter of an hour, or thirty secrets
+  that open nothing, and that address waits (`limits.ts`; signing in has the same limit). Uploads
+  stop before the owner's storage runs out (not yet).
 - **Hosted:** anonymous uploads would make the hosted service a host of content from unknown
   people, with the legal duties that brings (takedowns, reporting obligations). So collect links on
   hosted instances require a verified email. Self-hosters choose for themselves.
@@ -214,9 +261,10 @@ federation ships later.
 ## Phasing
 
 1. **Grants and identities in the first schema.** Same-server sharing and partner sharing are built
-   on them.
-2. **View links** in the browser.
+   on them. (Grants built; sharing between accounts next.)
+2. **View links** in the browser. (Built.)
 3. **Collect links:** uploads from a browser, with caps, approval, and removal of your own uploads.
+   (Built, but approval.)
 4. **The app joins by link** with no server (guests in device-only mode).
 5. **Between servers:** discovery, signatures, invites and link redemption, pull with pings, the
    media cache, contributions copied in.
@@ -234,6 +282,12 @@ server is offline, a revocation, a version mismatch.
 3. **Default caps:** the values in `COLLECT_LINK_DEFAULTS` above for now, kept in one place so they
    are easy to change.
 4. **When federation ships:** after links (phasing step 5).
+5. **What a link allows (2026-12-02):** view, or view and add photos. Adding lets a guest change
+   only what they added; editing the album stays with its owner.
+6. **A few photos are shared as an album only the link shows** (2026-12-02), listed on Sharing and
+   made a real album by naming it.
+7. **Links are made from the server's public address,** set in Settings by an admin, so a link
+   made at home works outside it.
 
 ## Sources
 

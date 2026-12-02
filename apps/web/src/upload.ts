@@ -2,7 +2,7 @@ import { api, type UploadFileRole } from '@imagery/contracts'
 import { groupFolder } from '@imagery/contracts/files'
 import { useSyncExternalStore } from 'react'
 import { addToAlbum } from './albums.ts'
-import { ApiError, change, completeUpload, createUpload, newId, uploadCheck } from './api.ts'
+import { ApiError, change, completeUpload, createUpload, newId, share, uploadCheck } from './api.ts'
 import { libraryChanged } from './library.ts'
 import { toast } from './toast.tsx'
 
@@ -14,12 +14,15 @@ export interface Picked {
 
 export type UploadState = 'waiting' | 'preparing' | 'sending' | 'uploaded' | 'present' | 'restored' | 'failed'
 
+/** Where an upload goes: into the account's library (and an album of its own, if one is open), or through a link into its album. */
+export type UploadTarget = { kind: 'library'; albumId: string | null } | { kind: 'link'; token: string }
+
 export interface UploadItem {
   readonly id: number
   readonly name: string
   readonly files: readonly { role: UploadFileRole; file: File }[]
   readonly size: number
-  readonly albumId: string | null
+  readonly target: UploadTarget
   state: UploadState
   /** Bytes the server has, of `size`. */
   sent: number
@@ -77,7 +80,7 @@ window.addEventListener('beforeunload', (e) => {
  * a folder (a Live Photo's still and video, a RAW and its JPEG, an iPhone edit, its adjustments),
  * into the album being looked at if there is one.
  */
-export function upload(picked: Picked[], albumId: string | null): void {
+export function upload(picked: Picked[], target: UploadTarget): void {
   const byFolder = new Map<string, Picked[]>()
   for (const p of picked) {
     // `._IMG_0001.HEIC` is macOS's resource fork beside the photo, not a photo.
@@ -98,7 +101,7 @@ export function upload(picked: Picked[], albumId: string | null): void {
         name: group.original.name,
         files,
         size: files.reduce((sum, f) => sum + f.file.size, 0),
-        albumId,
+        target,
         state: 'waiting',
         sent: 0,
         error: null,
@@ -151,16 +154,27 @@ function pump() {
 
 const albumAdds = new Map<string, string[]>()
 let changedTimer: ReturnType<typeof setTimeout> | undefined
+const arrived = new Set<() => void>()
+
+/** Calls `listener` a moment after photos arrive through a link, for its page to read the album again. */
+export function onLinkUploads(listener: () => void): () => void {
+  arrived.add(listener)
+  return () => arrived.delete(listener)
+}
 
 function finish(item: UploadItem, state: UploadState, assetId: string | null) {
   item.state = state
   item.sent = item.size
   item.upload = null
-  if (item.albumId && assetId) albumAdds.set(item.albumId, [...(albumAdds.get(item.albumId) ?? []), assetId])
+  const target = item.target
+  if (target.kind === 'library' && target.albumId && assetId) albumAdds.set(target.albumId, [...(albumAdds.get(target.albumId) ?? []), assetId])
   emit()
-  // The grid reads its months again a moment after photos arrive, not once per photo.
+  // The grid reads its photos again a moment after they arrive, not once per photo.
   clearTimeout(changedTimer)
-  changedTimer = setTimeout(libraryChanged, 2000)
+  changedTimer = setTimeout(() => {
+    libraryChanged()
+    arrived.forEach((listener) => listener())
+  }, 2000)
 }
 
 async function drained() {
@@ -176,7 +190,8 @@ async function drained() {
 }
 
 function message(err: unknown): string {
-  if (err instanceof ApiError && err.status === 401) return 'Signed out. Sign in again and retry.'
+  if (err instanceof ApiError && err.status === 401) return err.message === 'sign in first' ? 'Signed out. Sign in again and retry.' : err.message
+  if (err instanceof ApiError && err.status === 410) return 'This link has expired.'
   if (err instanceof TypeError) return "Couldn't reach the server."
   return err instanceof Error ? err.message : String(err)
 }
@@ -191,23 +206,33 @@ async function send(item: UploadItem): Promise<void> {
       item.checksums = sums
     }
     const checksums = item.checksums
-    const [found] = (await retrying(() => uploadCheck([checksums[0]!]))).results
-    if (found?.status === 'present') return finish(item, 'present', found.assetId)
-    // Chosen again, a photo in the trash comes back out of it rather than in twice.
-    if (found?.status === 'trashed' && found.assetId) {
-      await retrying(() => change([{ type: 'SetTrashed', opId: newId(), assetId: found.assetId!, value: false }]))
-      return finish(item, 'restored', found.assetId)
+    const target = item.target
+    // A link is never asked whether its owner has a photo: that is the owner's to know. The upload
+    // itself answers for the album.
+    if (target.kind === 'library') {
+      const [found] = (await retrying(() => uploadCheck([checksums[0]!]))).results
+      if (found?.status === 'present') return finish(item, 'present', found.assetId)
+      // Chosen again, a photo in the trash comes back out of it rather than in twice.
+      if (found?.status === 'trashed' && found.assetId) {
+        await retrying(() => change([{ type: 'SetTrashed', opId: newId(), assetId: found.assetId!, value: false }]))
+        return finish(item, 'restored', found.assetId)
+      }
     }
     if (!item.upload) {
       const modified = item.files[0]!.file.lastModified
-      const created = await retrying(() =>
-        createUpload({
-          files: item.files.map(({ role, file }, i) => ({ role, name: file.name, size: file.size, checksum: checksums[i]! })),
-          ...(modified > 0 && { modifiedAt: modified, modifiedOffset: -new Date(modified).getTimezoneOffset() }),
-        }),
-      )
-      if (created.status === 'present') return finish(item, 'present', created.asset.id)
-      item.upload = { id: created.uploadId, partSize: created.partSize, parts: created.files.map((f) => f.parts), done: new Set() }
+      const request = {
+        files: item.files.map(({ role, file }, i) => ({ role, name: file.name, size: file.size, checksum: checksums[i]! })),
+        ...(modified > 0 && { modifiedAt: modified, modifiedOffset: -new Date(modified).getTimezoneOffset() }),
+      }
+      if (target.kind === 'library') {
+        const created = await retrying(() => createUpload(request))
+        if (created.status === 'present') return finish(item, 'present', created.asset.id)
+        item.upload = { id: created.uploadId, partSize: created.partSize, parts: created.files.map((f) => f.parts), done: new Set() }
+      } else {
+        const created = await retrying(() => share.createUpload(target.token, request))
+        if (created.status === 'present') return finish(item, 'present', created.assetId)
+        item.upload = { id: created.uploadId, partSize: created.partSize, parts: created.files.map((f) => f.parts), done: new Set() }
+      }
     }
     item.state = 'sending'
     emit()
@@ -224,7 +249,7 @@ async function send(item: UploadItem): Promise<void> {
         const start = part * partSize
         const before = doneBytes()
         await retrying(() =>
-          putPart(id, index, part, file.slice(start, Math.min(file.size, start + partSize)), (loaded) => {
+          putPart(target, id, index, part, file.slice(start, Math.min(file.size, start + partSize)), (loaded) => {
             item.sent = before + loaded
             emit()
           }),
@@ -232,8 +257,9 @@ async function send(item: UploadItem): Promise<void> {
         done.add(`${index}:${part}`)
       }
     }
-    const { asset } = await retrying(() => completeUpload(id))
-    finish(item, 'uploaded', asset.id)
+    const assetId =
+      target.kind === 'library' ? (await retrying(() => completeUpload(id))).asset.id : (await retrying(() => share.completeUpload(target.token, id))).assetId
+    finish(item, 'uploaded', assetId)
   } catch (err) {
     // An upload the server no longer has (given up after a week, or after a failed check) starts over.
     if (err instanceof ApiError && (err.status === 404 || err.status === 409 || err.status === 422)) item.upload = null
@@ -266,10 +292,11 @@ function sha256(file: File): Promise<string> {
 }
 
 /** A part sent with XMLHttpRequest, since fetch can't say how much of a body has gone. */
-function putPart(uploadId: string, file: number, part: number, body: Blob, progress: (loaded: number) => void): Promise<void> {
+function putPart(target: UploadTarget, uploadId: string, file: number, part: number, body: Blob, progress: (loaded: number) => void): Promise<void> {
+  const base = target.kind === 'library' ? api.uploads : `${api.share(target.token)}/uploads`
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
-    xhr.open('PUT', `${api.uploads}/${uploadId}/files/${file}/parts/${part}`)
+    xhr.open('PUT', `${base}/${uploadId}/files/${file}/parts/${part}`)
     xhr.upload.onprogress = (e) => progress(e.loaded)
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) return resolve()

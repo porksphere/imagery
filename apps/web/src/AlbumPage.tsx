@@ -1,5 +1,5 @@
 import type { AlbumDetail } from '@imagery/contracts'
-import { ChevronLeft, ImageUp, ListMinus, Pencil, Trash2, X } from 'lucide-react'
+import { ChevronLeft, ImageUp, ListMinus, Pencil, Share2, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddToAlbum } from './AlbumPicker.tsx'
 import { deleteAlbum, removeFromAlbum, renameAlbum, setAlbumCover, useAlbumsVersion } from './albums.ts'
@@ -8,6 +8,7 @@ import { ConfirmDialog, PromptDialog } from './Dialog.tsx'
 import { GAP, type GridItem, rowHeightFor, TileGrid, useSelection, useWidth } from './Grid.tsx'
 import { justify } from './justify.ts'
 import { linkTo, navigate } from './router.ts'
+import { ShareDialog } from './ShareDialog.tsx'
 import { toast } from './toast.tsx'
 import { Viewer, type ViewerItem } from './Viewer.tsx'
 
@@ -21,7 +22,7 @@ export function AlbumPage({ id }: { id: string }) {
   const [detail, setDetail] = useState<AlbumDetail | null>(null)
   const [missing, setMissing] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
-  const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null)
+  const [dialog, setDialog] = useState<'rename' | 'delete' | 'share' | null>(null)
   const selection = useSelection()
 
   const load = useCallback(() => {
@@ -156,6 +157,10 @@ export function AlbumPage({ id }: { id: string }) {
                 Select
               </button>
             )}
+            <button className="quiet icon labelled" onClick={() => setDialog('share')} disabled={!detail}>
+              <Share2 size={18} />
+              <span>Share</span>
+            </button>
             <button className="quiet icon" onClick={() => setDialog('rename')} aria-label="Rename album" title="Rename album" disabled={!detail}>
               <Pencil size={18} />
             </button>
@@ -214,6 +219,7 @@ export function AlbumPage({ id }: { id: string }) {
           }
         />
       )}
+      {dialog === 'share' && <ShareDialog title={`“${name}”`} albumId={id} onClose={() => setDialog(null)} />}
       {dialog === 'rename' && (
         <PromptDialog title="Rename album" initial={name} confirm="Rename" onClose={() => setDialog(null)} onSubmit={(next) => renameAlbum(id, next)} />
       )}

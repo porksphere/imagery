@@ -225,6 +225,43 @@ const migrations: string[] = [
   -- The part of a city a photo was taken in, from the same list of places ("Shibuya" in Tokyo).
   ALTER TABLE asset ADD COLUMN place_area TEXT;
   `,
+  `
+  -- An album made for a link to a few photos: not among the account's albums, not in the feed, and
+  -- not written to the folder, since without its link it is nothing (docs/SHARING.md).
+  ALTER TABLE album ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+
+  -- Who may see an album, or see it and add to it: anyone holding a link's secret, or (later) a
+  -- person on this server. Kept once revoked, so what guests added still says who added it.
+  CREATE TABLE share_grant (
+    id TEXT PRIMARY KEY,
+    album_id TEXT NOT NULL REFERENCES album(id) ON DELETE CASCADE,
+    -- A link's secret, kept as it is: its owner copies the link again whenever they like.
+    token TEXT UNIQUE,
+    user_id TEXT REFERENCES user(id) ON DELETE CASCADE,
+    access TEXT NOT NULL CHECK (access IN ('view', 'add')),
+    allow_download INTEGER NOT NULL DEFAULT 1,
+    show_location INTEGER NOT NULL DEFAULT 0,
+    password_hash TEXT,
+    expires_at INTEGER,
+    created_by TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    revoked_at INTEGER,
+    CHECK ((token IS NULL) != (user_id IS NULL))
+  );
+  CREATE INDEX share_grant_album ON share_grant (album_id);
+
+  -- Someone with no account who gave a name to add photos through a link.
+  CREATE TABLE guest (
+    id TEXT PRIMARY KEY,
+    grant_id TEXT NOT NULL REFERENCES share_grant(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    created_at INTEGER NOT NULL
+  );
+
+  ALTER TABLE album_asset ADD COLUMN added_by_guest TEXT REFERENCES guest(id) ON DELETE SET NULL;
+  ALTER TABLE upload ADD COLUMN guest_id TEXT REFERENCES guest(id) ON DELETE CASCADE;
+  `,
 ]
 
 export function openDb(file: string): Db {

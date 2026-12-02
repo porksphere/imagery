@@ -8,6 +8,7 @@ import {
   confirmMissing,
   createAccount,
   libraryStatus,
+  saveServerSettings,
   scanNow,
   serverInfo,
   setAccountPassword,
@@ -171,6 +172,8 @@ export function SettingsPage({ user }: { user: User }) {
         </Section>
       )}
 
+      {user.isAdmin && info && <PublicAddress current={info.publicUrl} onSaved={() => void load()} />}
+
       {places && (
         <Section
           title="Place names"
@@ -292,5 +295,48 @@ export function SettingsPage({ user }: { user: User }) {
         />
       )}
     </div>
+  )
+}
+
+/** Where people outside reach the server, which share links are made from. */
+function PublicAddress({ current, onSaved }: { current: string | null; onSaved: () => void }) {
+  const [value, setValue] = useState(current ?? '')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const changed = value.trim() !== (current ?? '')
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await saveServerSettings({ publicUrl: value.trim() === '' ? null : value.trim() })
+      toast(value.trim() ? 'Links are now made from the public address' : 'Links are now made from the address they are made at')
+      onSaved()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Section
+      title="Sharing"
+      footer={
+        error ??
+        'The address people outside your home reach this server at, through your own domain name, a reverse proxy or a tunnel. Share links are made from it; without one, a link only works where it was made.'
+      }
+    >
+      <form className="settings-form" onSubmit={save}>
+        <label className="settings-row">
+          <span className="settings-label">Public address</span>
+          <input type="url" placeholder="https://photos.example.com" value={value} onChange={(e) => setValue(e.target.value)} />
+        </label>
+        <div className="settings-actions">
+          <button type="submit" className="quiet labelled" disabled={busy || !changed}>
+            Save
+          </button>
+        </div>
+      </form>
+    </Section>
   )
 }

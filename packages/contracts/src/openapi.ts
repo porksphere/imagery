@@ -2,7 +2,7 @@ import { z } from 'zod'
 import * as c from './index.ts'
 
 interface Route {
-  method: 'get' | 'post' | 'put'
+  method: 'get' | 'post' | 'put' | 'patch' | 'delete'
   path: string
   summary: string
   request?: z.ZodType
@@ -66,6 +66,55 @@ const routes: Route[] = [
   { method: 'get', path: c.api.trash, summary: 'Your photos in the trash, the most recently deleted first', response: c.AssetList },
   { method: 'get', path: c.api.albums, summary: 'Your albums, newest change first', response: c.AlbumList },
   { method: 'get', path: '/api/albums/{id}', summary: 'One album and its photos', response: c.AlbumDetail },
+  {
+    method: 'get',
+    path: c.api.links,
+    summary: 'Your share links, the newest first',
+    response: c.ShareLinkList,
+    query: { album: "Only this album's links" },
+  },
+  {
+    method: 'post',
+    path: c.api.links,
+    summary: 'Share an album, or a few photos, by a link that lets people look, or look and add photos',
+    request: c.CreateLinkRequest,
+    response: c.ShareLink,
+    status: 201,
+  },
+  { method: 'patch', path: '/api/links/{id}', summary: "Change what a link allows, or name a few photos' link to make them an album", request: c.UpdateLinkRequest, response: c.ShareLink },
+  { method: 'delete', path: '/api/links/{id}', summary: 'Turn a link off at once', status: 204 },
+  { method: 'get', path: c.api.serverSettings, summary: "The server's settings (admins only)", response: c.ServerSettings },
+  { method: 'put', path: c.api.serverSettings, summary: "Change the server's settings (admins only)", request: c.ServerSettings, response: c.ServerSettings },
+  {
+    method: 'get',
+    path: '/api/s/{token}',
+    summary: "A link's album, as anyone holding it sees it. 401 with passwordRequired when it has a password not yet given; 410 once it has expired",
+    response: c.ShareView,
+    public: true,
+  },
+  { method: 'post', path: '/api/s/{token}/unlock', summary: "Give a link's password; the answer's unlock value goes in X-Imagery-Unlock from an app", request: c.UnlockShareRequest, public: true },
+  {
+    method: 'post',
+    path: '/api/s/{token}/guest',
+    summary: 'Give a name, to add photos through a link that allows it; the token goes in X-Imagery-Guest from an app',
+    request: c.JoinShareRequest,
+    response: c.JoinShareResponse,
+    status: 201,
+    public: true,
+  },
+  { method: 'get', path: '/api/s/{token}/assets/{id}/thumbnail', summary: "A link's photo, small", produces: 'image/webp', public: true },
+  { method: 'get', path: '/api/s/{token}/assets/{id}/preview', summary: "A link's photo, large", produces: 'image/webp', public: true },
+  {
+    method: 'get',
+    path: '/api/s/{token}/assets/{id}/original',
+    summary: "A link's original, if it offers downloads (a video's always, to play it); ?download to save it",
+    produces: 'application/octet-stream',
+    public: true,
+  },
+  { method: 'delete', path: '/api/s/{token}/assets/{id}', summary: 'A guest takes back a photo they added', status: 204, public: true },
+  { method: 'post', path: '/api/s/{token}/uploads', summary: 'A guest starts an upload into the album', request: c.CreateUploadRequest, response: c.GuestUploadResponse, public: true },
+  { method: 'put', path: '/api/s/{token}/uploads/{id}/files/{file}/parts/{part}', summary: "Send one part of a guest's upload", binaryBody: true, status: 204, public: true },
+  { method: 'post', path: '/api/s/{token}/uploads/{id}/complete', summary: "Finish a guest's upload: it joins the album", response: c.GuestCompleteResponse, public: true },
   { method: 'get', path: c.api.buckets, summary: "The timeline's months and how many photos each holds", response: c.TimelineBuckets },
   { method: 'get', path: '/api/timeline/buckets/{month}', summary: 'One month of the timeline', response: c.TimelineBucket },
   { method: 'get', path: '/api/assets/{id}/thumbnail', summary: 'A small WebP, for grids', produces: 'image/webp' },

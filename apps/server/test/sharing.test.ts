@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { after, before, describe, it } from 'node:test'
+import {
+  type AlbumList,
+  api,
+  type AssetList,
+  type GuestUploadResponse,
+  type JoinShareResponse,
+  type ShareLink,
+  type ShareLinkList,
+  type ShareView,
+} from '@imagery/contracts'
+import { sha256File } from '../src/library/hash.ts'
+import { type Harness, harness, makePhoto, outside } from './helpers.ts'
+
+const LISBON = { DateTimeOriginal: '2026:05:01 10:00:00', GPSLatitude: 38.7139, GPSLongitude: -9.1394 }
+
+describe('share links', () => {
+  let h: Harness
+  let inAlbum: string
+  let elsewhere: string
+  const albumId = '0193b0c0-0000-7000-8000-00000000a1b1'
+
+  /** A request from someone with no account: only the link, and what their browser kept. */
+  const anon = (method: string, path: string, opts: { body?: unknown; guest?: string; unlock?: string } = {}) =>
+    h.server.app.request(path, {
+      method,
+      headers: {
+        ...(opts.guest && { 'x-imagery-guest': opts.guest }),
+        ...(opts.unlock && { 'x-imagery-unlock': opts.unlock }),
+        ...(opts.body !== undefined && !(opts.body instanceof Uint8Array) && { 'content-type': 'application/json' }),
+      },
+      body: opts.body === undefined ? undefined : opts.body instanceof Uint8Array ? opts.body : JSON.stringify(opts.body),
+    })
+  const view = async (token: string, opts: { guest?: string; unlock?: string } = {}) => {
+    const res = await anon('GET', api.share(token), opts)
+    assert.equal(res.status, 200, await res.clone().text())
+    return (await res.json()) as ShareView
+  }
+  const link = (body: object) => h.json<ShareLink>('POST', api.links, body)
+  const joinAs = async (token: string, name: string) => ((await (await anon('POST', `${api.share(token)}/guest`, { body: { name } })).json()) as JoinShareResponse).token
+
+  /** A guest's upload, through the link, in the parts the phones use. */
+  const guestUpload = async (token: string, guest: string, abs: string, name: string) => {
+    const bytes = readFileSync(abs)
+    const res = await anon('POST', `${api.share(token)}/uploads`, {
+      guest,
+      body: { files: [{ role: 'original', name, size: bytes.length, checksum: await sha256File(abs) }] },
+    })
+    if (res.status !== 200) return res
+    const created = (await res.json()) as GuestUploadResponse
+    if (created.status === 'present') return created
+    const put = await anon('PUT', `${api.share(token)}/uploads/${created.uploadId}/files/0/parts/0`, { guest, body: new Uint8Array(bytes) })
+    assert.equal(put.status, 204)
+    return anon('POST', `${api.share(token)}/uploads/${created.uploadId}/complete`, { guest })
+  }
+
+  before(async () => {
+    h = await harness()
+    inAlbum = (await h.upload(await makePhoto(h.server, outside('belem.jpg'), { color: { r: 1, g: 90, b: 200 }, tags: LISBON }), 'belem.jpg')).id
+    elsewhere = (await h.upload(await makePhoto(h.server, outside('home.jpg'), { color: { r: 200, g: 9, b: 1 }, tags: LISBON }), 'home.jpg')).id
+    await h.settle()
+    await h.json('POST', api.ops, {
+      ops: [
+        { type: 'CreateAlbum', opId: crypto.randomUUID(), albumId, name: 'Lisbon' },
+        { type: 'AddToAlbum', opId: crypto.randomUUID(), albumId, assetIds: [inAlbum] },
+      ],
+    })
+  })
+  after(() => h.close())
+
+  it("shows an album to anyone with its link, where the photos were taken only if it says, and only the album's photos", async () => {
+    const shared = await link({ albumId, access: 'view' })
+    assert.equal(shared.expiresAt, null)
+    assert.equal(shared.url, null)
+    const page = await view(shared.token)
+    assert.equal(page.name, 'Lisbon')
+    assert.equal(page.owner, 'Alice')
+    assert.deepEqual(page.assets.map((a) => [a.id, a.place, a.addedBy, a.yours]), [[inAlbum, null, 'Alice', false]])
+    assert.ok(!('path' in page.assets[0]!) && !('checksum' in page.assets[0]!))
+
+    await h.json('PATCH', api.link(shared.id), { showLocation: true })
+    assert.equal((await view(shared.token)).assets[0]!.place?.city, 'Lisbon')
+
+    assert.equal((await anon('GET', `${api.share(shared.token)}/assets/${inAlbum}/thumbnail`)).status, 200)
+    assert.equal((await anon('GET', `${api.share(shared.token)}/assets/${elsewhere}/thumbnail`)).status, 404)
+    const original = await anon('GET', `${api.share(shared.token)}/assets/${inAlbum}/original?download`)
+    assert.equal(original.status, 200)
+    assert.match(original.headers.get('content-disposition')!, /^attachment/)
+    assert.match(original.headers.get('content-security-policy')!, /sandbox/)
+
+    await h.json('PATCH', api.link(shared.id), { allowDownload: false })
+    assert.equal((await anon('GET', `${api.share(shared.token)}/assets/${inAlbum}/original`)).status, 403)
+    assert.equal((await anon('POST', `${api.share(shared.token)}/guest`, { body: { name: 'Sam' } })).status, 403)
+    assert.equal((await anon('GET', api.share('not-a-link-at-all'))).status, 404)
+  })
+
+  it('stops at once when turned off, ends when it expires, and asks for its password', async () => {
+    const shared = await link({ albumId, access: 'view', password: 'tram 28' })
+    const locked = await anon('GET', api.share(shared.token))
+    assert.equal(locked.status, 401)
+    assert.equal(((await locked.json()) as { passwordRequired: boolean }).passwordRequired, true)
+    assert.equal((await anon('GET', `${api.share(shared.token)}/assets/${inAlbum}/thumbnail`)).status, 401)
+    assert.equal((await anon('POST', `${api.share(shared.token)}/unlock`, { body: { password: 'tram 15' } })).status, 403)
+    const { unlock } = (await (await anon('POST', `${api.share(shared.token)}/unlock`, { body: { password: 'tram 28' } })).json()) as { unlock: string }
+    assert.equal((await view(shared.token, { unlock })).name, 'Lisbon')
+    // A new password, and what the old one opened is closed again.
+    await h.json('PATCH', api.link(shared.id), { password: 'tram 12' })
+    assert.equal((await anon('GET', api.share(shared.token), { unlock })).status, 401)
+
+    await h.json('PATCH', api.link(shared.id), { password: null, expiresAt: Date.now() - 1000 })
+    assert.equal((await anon('GET', api.share(shared.token))).status, 410)
+    await h.json('PATCH', api.link(shared.id), { expiresAt: null })
+    assert.equal((await anon('GET', api.share(shared.token))).status, 200)
+
+    assert.equal((await h.request('DELETE', api.link(shared.id))).status, 204)
+    assert.equal((await anon('GET', api.share(shared.token))).status, 404)
+    assert.ok(!(await h.json<ShareLinkList>('GET', api.links)).links.some((l) => l.id === shared.id))
+  })
+
+  it("takes guests' photos into the owner's Contributions folder and the album, and lets each remove only their own", async () => {
+    const collect = await link({ albumId, access: 'add' })
+    assert.ok(collect.expiresAt! > Date.now() + 29 * 86_400_000 && collect.expiresAt! < Date.now() + 31 * 86_400_000)
+    const sam = await joinAs(collect.token, 'Sam')
+    const kim = await joinAs(collect.token, 'Kim')
+    assert.equal((await anon('POST', `${api.share(collect.token)}/uploads`, { body: { files: [] } })).status, 401)
+
+    const photo = await makePhoto(h.server, outside('sams-tram.jpg'), { color: { r: 250, g: 200, b: 0 }, tags: LISBON })
+    const res = (await guestUpload(collect.token, sam, photo, 'tram.jpg')) as Response
+    assert.equal(res.status, 200)
+    const { assetId } = (await res.json()) as { assetId: string }
+    assert.ok(existsSync(join(h.root, 'Alice', 'Contributions', 'Lisbon', 'tram.jpg')))
+    await h.settle()
+
+    const asSam = await view(collect.token, { guest: sam })
+    assert.equal(asSam.guest?.name, 'Sam')
+    assert.deepEqual(
+      asSam.assets.map((a) => [a.id === assetId ? 'tram' : 'belem', a.addedBy, a.yours]).sort(),
+      [
+        ['belem', 'Alice', false],
+        ['tram', 'Sam', true],
+      ],
+    )
+    assert.equal((await view(collect.token, { guest: kim })).assets.find((a) => a.id === assetId)!.yours, false)
+    assert.equal((await h.json<{ links: ShareLink[] }>('GET', `${api.links}?album=${albumId}`)).links.find((l) => l.id === collect.id)!.guests, 2)
+
+    // The same photo again joins the album once; the owner's own photo, sent by a guest, joins it too.
+    const again = (await guestUpload(collect.token, kim, photo, 'tram.jpg')) as GuestUploadResponse
+    assert.deepEqual(again, { status: 'present', assetId })
+
+    const page = outside('page.jpg')
+    mkdirSync(dirname(page), { recursive: true })
+    writeFileSync(page, '<html><script>alert(1)</script></html>')
+    assert.equal(((await guestUpload(collect.token, sam, page, 'page.jpg')) as Response).status, 415)
+
+    assert.equal((await anon('DELETE', `${api.share(collect.token)}/assets/${assetId}`, { guest: kim })).status, 403)
+    assert.equal((await anon('DELETE', `${api.share(collect.token)}/assets/${inAlbum}`, { guest: sam })).status, 403)
+    assert.equal((await anon('DELETE', `${api.share(collect.token)}/assets/${assetId}`, { guest: sam })).status, 204)
+    assert.ok(!(await view(collect.token)).assets.some((a) => a.id === assetId))
+    assert.ok((await h.json<AssetList>('GET', api.trash)).assets.some((a) => a.id === assetId))
+  })
+
+  it('shares a few photos as an album only the link shows, until it is given a name', async () => {
+    const shared = await link({ assetIds: [inAlbum, elsewhere], access: 'view' })
+    assert.equal(shared.selection, true)
+    assert.equal(shared.name, '2 photos')
+    assert.equal((await view(shared.token)).assets.length, 2)
+    assert.ok(!(await h.json<AlbumList>('GET', api.albums)).albums.some((a) => a.id === shared.albumId))
+    assert.ok(!(await h.feed()).events.some((e) => e.type === 'AlbumV1' && e.data.id === shared.albumId))
+    await h.server.jobs.drain()
+    assert.ok(!existsSync(join(h.root, '.imagery', 'albums', 'Alice', '.json')))
+
+    const named = await h.json<ShareLink>('PATCH', api.link(shared.id), { albumName: 'Picnic' })
+    assert.equal(named.selection, false)
+    assert.ok((await h.json<AlbumList>('GET', api.albums)).albums.some((a) => a.id === shared.albumId && a.name === 'Picnic'))
+    await h.server.jobs.drain()
+    assert.ok(existsSync(join(h.root, '.imagery', 'albums', 'Alice', 'Picnic.json')))
+
+    const brief = await link({ assetIds: [elsewhere], access: 'view' })
+    await h.request('DELETE', api.link(brief.id))
+    assert.equal((await anon('GET', api.share(brief.token))).status, 404)
+    assert.ok(!(await h.feed()).events.some((e) => e.type === 'AlbumV1' && e.data.id === brief.albumId))
+  })
+
+  it('makes links from the public address once one is set', async () => {
+    await h.json('PUT', api.serverSettings, { publicUrl: 'https://photos.example.com/' })
+    const shared = await link({ albumId, access: 'view' })
+    assert.equal(shared.url, `https://photos.example.com/s/${shared.token}`)
+  })
+})
+
+describe('signing in', () => {
+  let h: Harness
+  before(async () => {
+    h = await harness()
+  })
+  after(() => h.close())
+
+  it('waits out a quarter of an hour after ten wrong passwords from one address', async () => {
+    const tryAs = (password: string) =>
+      h.server.app.request(api.login, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ name: 'Alice', password }),
+      })
+    for (let i = 0; i < 10; i++) assert.equal((await tryAs(`wrong horse ${i}`)).status, 401)
+    const limited = await tryAs('correct horse')
+    assert.equal(limited.status, 429)
+    assert.ok(Number(limited.headers.get('retry-after')) > 800)
+  })
+})

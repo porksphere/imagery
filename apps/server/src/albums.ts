@@ -17,6 +17,7 @@ interface AlbumRow {
   updated_at: number
   deleted_at: number | null
   file: string | null
+  hidden: number
 }
 
 /** The file an album is written to: readable by a person, and enough to rebuild it from. */
@@ -38,7 +39,8 @@ function row(db: Db, id: string): AlbumRow | undefined {
 
 export function loadAlbum(db: Db, id: string): AlbumV1 | null {
   const album = row(db, id)
-  if (!album || album.deleted_at !== null) return null
+  // An album made for a link is only the link's (sharing.ts): devices never list it.
+  if (!album || album.deleted_at !== null || album.hidden) return null
   const members = db.prepare('SELECT asset_id FROM album_asset WHERE album_id = ? ORDER BY added_at, rowid').all(id) as { asset_id: string }[]
   return {
     id: album.id,
@@ -129,6 +131,7 @@ export function writeAlbumFile(db: Db, root: string, id: string): void {
     db.prepare('DELETE FROM album WHERE id = ? AND deleted_at IS NOT NULL').run(id)
     return
   }
+  if (album.hidden) return
   const dir = joinRel(ALBUMS_DIR, sanitizeName(album.folder, 'library'))
   mkdirSync(toAbs(root, dir), { recursive: true })
   const taken = new Set<string>()
@@ -250,7 +253,7 @@ export function listAlbums(db: Db, library: string): AlbumList {
          coalesce(al.cover_id, (SELECT a.id FROM album_asset m JOIN asset a ON a.id = m.asset_id
             WHERE m.album_id = al.id AND a.deleted_at IS NULL AND a.ready = 1
             ORDER BY a.taken_local DESC, a.id DESC LIMIT 1)) AS cover
-       FROM album al WHERE al.library_id = ? AND al.deleted_at IS NULL
+       FROM album al WHERE al.library_id = ? AND al.deleted_at IS NULL AND al.hidden = 0
        ORDER BY al.updated_at DESC`,
     )
     .all(library) as { id: string; name: string; updated_at: number; count: number; cover: string | null }[]

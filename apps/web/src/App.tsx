@@ -8,6 +8,8 @@ import { ListPage } from './ListPage.tsx'
 import { MapPage } from './MapPage.tsx'
 import { SearchPage } from './SearchPage.tsx'
 import { SettingsPage } from './SettingsPage.tsx'
+import { SharePage } from './SharePage.tsx'
+import { SharingPage } from './SharingPage.tsx'
 import { ApiError, authStatus, logout, me } from './api.ts'
 import { navigate, useRoute } from './router.ts'
 import { Sidebar } from './Sidebar.tsx'
@@ -28,6 +30,8 @@ export function App() {
   const albumName = albums?.find((a) => a.id === albumId)?.name ?? null
 
   useEffect(() => {
+    // A link's page asks nothing of an account: whoever holds the link may not have one.
+    if (route.kind === 'share') return
     me()
       .then((user) => setGate({ kind: 'signed-in', user }))
       .catch(async (err: unknown) => {
@@ -37,6 +41,7 @@ export function App() {
       })
   }, [])
 
+  if (route.kind === 'share') return <SharePage token={route.token} />
   if (gate.kind === 'loading') return null
   if (gate.kind === 'signed-out') {
     return <SignIn setupNeeded={gate.setupNeeded} onSignedIn={(user) => setGate({ kind: 'signed-in', user })} />
@@ -69,7 +74,7 @@ export function App() {
         </form>
         <StatusPill isAdmin={gate.user.isAdmin} />
         <span className="spacer" />
-        <UploadButton albumId={albumId} />
+        <UploadButton target={{ kind: 'library', albumId }} />
         <span className="who">{gate.user.name}</span>
         <button
           className="quiet"
@@ -91,10 +96,11 @@ export function App() {
           {route.kind === 'map' && <MapPage />}
           {route.kind === 'search' && <SearchPage q={route.q} />}
           {route.kind === 'settings' && <SettingsPage user={gate.user} />}
+          {route.kind === 'sharing' && <SharingPage />}
         </div>
       </div>
       <UploadTray />
-      <DropTarget albumId={albumId} albumName={albumName} />
+      <DropTarget target={{ kind: 'library', albumId }} into={albumName} />
       <Toasts />
     </div>
   )

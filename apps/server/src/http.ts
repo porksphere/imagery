@@ -12,35 +12,72 @@ import {
   ApplyOpsRequest,
   AuthStatus,
   ChangePassword,
+  CreateLinkRequest,
   CreateUploadRequest,
   Credentials,
   FEED_CONTENT_TYPE,
+  JoinShareRequest,
   type LibraryStatus,
   NewPassword,
   type ServerInfo,
+  ServerSettings,
   type Session,
+  UnlockShareRequest,
+  UpdateLinkRequest,
   UploadCheckRequest,
   type User,
 } from '@imagery/contracts'
 import { albumDetail, listAlbums } from './albums.ts'
 import { renamePlaces } from './places.ts'
 import { search } from './search.ts'
-import { FEED_WAIT_MAX_S, feed, listAssets, loadAsset, mapPoints, timelineBucket, timelineBuckets, waitForFeed } from './assets.ts'
+import { FEED_WAIT_MAX_S, feed, listAssets, loadAsset, mapPoints, timelineBucket, timelineBuckets, toAssetV1, waitForFeed } from './assets.ts'
 import { checkPassword, createSession, createUser, endSession, HttpError, listAccounts, login, ownLibrary, sessionUser, setPassword, userCount, visibleLibraries } from './auth.ts'
 import { openapi } from '@imagery/contracts/openapi'
+import { Limiter, clientAddress } from './limits.ts'
 import { applyOps } from './ops.ts'
+import {
+  checkLinkPassword,
+  checkRoom,
+  contributionsDir,
+  createLink,
+  guestOf,
+  isUnlocked,
+  joinLink,
+  linkShows,
+  listLinks,
+  type OpenLink,
+  openLink,
+  publicUrl,
+  removeOwn,
+  revokeLink,
+  setPublicUrl,
+  shareView,
+  unlockValue,
+  updateLink,
+} from './sharing.ts'
+import { accountUploader, type Uploader } from './uploads.ts'
 import type { Server } from './server.ts'
 import { toAbs } from './library/paths.ts'
 
 const COOKIE = 'imagery_session'
+const UNLOCK_COOKIE = 'imagery_unlock'
+const GUEST_COOKIE = 'imagery_guest'
+
+class LockedError extends Error {
+  constructor() {
+    super('this link needs its password')
+  }
+}
 
 type Env = { Variables: { user: User; token: string } }
 
 export function createApp(server: Server): Hono<Env> {
   const { db, config, library, uploads, jobs, places } = server
+  const enqueue = (kind: Parameters<typeof jobs.enqueue>[0], id: string) => jobs.enqueue(kind, id)
   const app = new Hono<Env>()
 
   app.onError((err, c) => {
+    if (err instanceof LockedError) return c.json({ error: err.message, passwordRequired: true }, 401)
     if (err instanceof HttpError) return c.json({ error: err.message }, err.status as 400)
     if (err instanceof ZodError) return c.json({ error: 'invalid request', issues: err.issues }, 400)
     console.error(err)
@@ -61,6 +98,18 @@ export function createApp(server: Server): Hono<Env> {
     if (!c.get('user').isAdmin) throw new HttpError(403, 'admins only')
     await next()
   })
+
+  // Ten wrong passwords from one address in a quarter of an hour, and it waits out the rest of it.
+  const signInFailures = new Limiter(10, 15 * 60_000)
+  const linkPasswordFailures = new Limiter(10, 15 * 60_000)
+  const linkGuesses = new Limiter(30, 15 * 60_000)
+  const slowDown = (c: Context, limiter: Limiter, key: string) => {
+    const wait = limiter.retryAfter(key)
+    if (wait > 0) {
+      c.header('retry-after', String(wait))
+      throw new HttpError(429, 'too many tries; wait a few minutes and try again')
+    }
+  }
 
   const signIn = (c: Context<Env>, user: User, deviceName?: string): Session => {
     const token = createSession(db, user.id, deviceName)
@@ -92,8 +141,14 @@ export function createApp(server: Server): Hono<Env> {
 
   app.post(api.login, async (c) => {
     const body = Credentials.parse(await c.req.json())
+    const address = clientAddress(c)
+    slowDown(c, signInFailures, address)
     const user = login(db, body.name, body.password)
-    if (!user) throw new HttpError(401, 'wrong name or password')
+    if (!user) {
+      signInFailures.fail(address)
+      throw new HttpError(401, 'wrong name or password')
+    }
+    signInFailures.clear(address)
     return c.json(signIn(c, user, body.deviceName))
   })
 
@@ -107,7 +162,11 @@ export function createApp(server: Server): Hono<Env> {
 
   app.post(api.myPassword, authed, async (c) => {
     const body = ChangePassword.parse(await c.req.json())
-    if (!checkPassword(db, c.get('user').id, body.current)) throw new HttpError(403, 'the current password is wrong')
+    slowDown(c, signInFailures, c.get('user').id)
+    if (!checkPassword(db, c.get('user').id, body.current)) {
+      signInFailures.fail(c.get('user').id)
+      throw new HttpError(403, 'the current password is wrong')
+    }
     setPassword(db, c.get('user').id, body.password, c.get('token'))
     return c.body(null, 204)
   })
@@ -125,6 +184,7 @@ export function createApp(server: Server): Hono<Env> {
     const disk = await statfs(config.libraryRoot).catch(() => null)
     const info: ServerInfo = {
       libraryRoot: config.libraryRoot,
+      publicUrl: publicUrl(db),
       freeBytes: disk ? disk.bavail * disk.bsize : null,
       totalBytes: disk ? disk.blocks * disk.bsize : null,
     }
@@ -143,19 +203,46 @@ export function createApp(server: Server): Hono<Env> {
     return c.json(uploads.check(c.get('user'), body.checksums))
   })
 
+  const assetOf = (id: string) => toAssetV1(loadAsset(db, id)!)
+
   app.post(api.uploads, authed, async (c) => {
     const body = CreateUploadRequest.parse(await c.req.json())
-    return c.json(uploads.create(c.get('user'), body))
+    const created = uploads.create(accountUploader(db, c.get('user')), body)
+    return c.json(created.status === 'present' ? { status: 'present', asset: assetOf(created.assetId) } : created)
   })
 
   app.put(`${api.uploads}/:id/files/:file/parts/:part`, authed, async (c) => {
     const body = new Uint8Array(await c.req.arrayBuffer())
-    await uploads.putPart(c.get('user'), c.req.param('id'), Number(c.req.param('file')), Number(c.req.param('part')), body)
+    await uploads.putPart(accountUploader(db, c.get('user')), c.req.param('id'), Number(c.req.param('file')), Number(c.req.param('part')), body)
     return c.body(null, 204)
   })
 
   app.post(`${api.uploads}/:id/complete`, authed, async (c) => {
-    return c.json(await uploads.complete(c.get('user'), c.req.param('id')))
+    return c.json({ asset: assetOf(await uploads.complete(accountUploader(db, c.get('user')), c.req.param('id'))) })
+  })
+
+  app.get(api.links, authed, (c) => c.json(listLinks(db, c.get('user'), c.req.query('album'))))
+
+  app.post(api.links, authed, async (c) => {
+    return c.json(createLink(db, c.get('user'), CreateLinkRequest.parse(await c.req.json())), 201)
+  })
+
+  app.patch(`${api.links}/:id`, authed, async (c) => {
+    return c.json(updateLink(db, c.get('user'), c.req.param('id'), UpdateLinkRequest.parse(await c.req.json()), enqueue))
+  })
+
+  app.delete(`${api.links}/:id`, authed, (c) => {
+    revokeLink(db, c.get('user'), c.req.param('id'), enqueue)
+    return c.body(null, 204)
+  })
+
+  app.get(api.serverSettings, authed, admin, (c) => c.json({ publicUrl: publicUrl(db) }))
+
+  app.put(api.serverSettings, authed, admin, async (c) => {
+    const body = ServerSettings.parse(await c.req.json())
+    if (body.publicUrl && !/^https?:\/\//.test(body.publicUrl)) throw new HttpError(400, 'the public address starts with https:// or http://')
+    setPublicUrl(db, body.publicUrl)
+    return c.json({ publicUrl: publicUrl(db) })
   })
 
   app.get(api.feed, authed, async (c) => {
@@ -212,51 +299,29 @@ export function createApp(server: Server): Hono<Env> {
     return asset
   }
 
-  for (const kind of ['thumbnail', 'preview'] as const) {
-    app.get(`/api/assets/:id/${kind}`, authed, async (c) => {
-      const asset = visibleAsset(c.get('user'), c.req.param('id'))
-      const row = db.prepare('SELECT path FROM derivative WHERE asset_id = ? AND kind = ?').get(asset.id, kind) as
-        | { path: string }
-        | undefined
-      const abs = row && join(config.dataDir, row.path)
-      if (!abs || !existsSync(abs)) throw new HttpError(404, `no ${kind} yet`)
-      return c.body(await readFile(abs), 200, {
-        'content-type': 'image/webp',
-        // The URL carries the asset's version, so a cached copy never goes stale.
-        'cache-control': 'private, max-age=31536000, immutable',
-      })
+  const sendDerivative = async (c: Context, assetId: string, kind: 'thumbnail' | 'preview') => {
+    const row = db.prepare('SELECT path FROM derivative WHERE asset_id = ? AND kind = ?').get(assetId, kind) as { path: string } | undefined
+    const abs = row && join(config.dataDir, row.path)
+    if (!abs || !existsSync(abs)) throw new HttpError(404, `no ${kind} yet`)
+    return c.body(await readFile(abs), 200, {
+      'content-type': 'image/webp',
+      // The URL carries the asset's version, so a cached copy never goes stale.
+      'cache-control': 'private, max-age=31536000, immutable',
     })
   }
 
-  // A Live Photo's video, for a phone saving the photo back into its library as a Live Photo.
-  app.get('/api/assets/:id/paired-video', authed, (c) => {
-    const asset = visibleAsset(c.get('user'), c.req.param('id'))
-    const row = db.prepare("SELECT path FROM asset_file WHERE asset_id = ? AND role = 'paired_video'").get(asset.id) as
-      | { path: string }
-      | undefined
-    const abs = row && toAbs(library.root, row.path)
-    if (!abs || !existsSync(abs)) throw new HttpError(404, 'no paired video')
-    const size = statSync(abs).size
-    const body = Readable.toWeb(createReadStream(abs)) as ReadableStream<Uint8Array>
-    return c.body(body, 200, {
-      'content-type': 'video/quicktime',
-      'content-length': String(size),
-      'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(row.path.split('/').pop()!)}`,
-      'cache-control': 'private, no-cache',
-    })
-  })
-
-  app.get('/api/assets/:id/original', authed, (c) => {
-    const asset = visibleAsset(c.get('user'), c.req.param('id'))
-    const abs = toAbs(library.root, asset.path)
-    if (!existsSync(abs)) throw new HttpError(404, 'the original is missing from the library folder')
+  /** A file from the library, in ranges for a video's player, inline or as a download. */
+  const sendFile = (c: Context, rel: string, mime: string, disposition: 'inline' | 'attachment', extra: Record<string, string> = {}) => {
+    const abs = toAbs(library.root, rel)
+    if (!existsSync(abs)) throw new HttpError(404, 'the file is missing from the library folder')
     const size = statSync(abs).size
     const headers: Record<string, string> = {
-      'content-type': asset.mime,
+      'content-type': mime,
       'accept-ranges': 'bytes',
       'x-content-type-options': 'nosniff',
-      'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(asset.path.split('/').pop()!)}`,
+      'content-disposition': `${disposition}; filename*=UTF-8''${encodeURIComponent(rel.split('/').pop()!)}`,
       'cache-control': 'private, no-cache',
+      ...extra,
     }
     const range = /^bytes=(\d*)-(\d*)$/.exec(c.req.header('range') ?? '')
     if (range && (range[1] || range[2])) {
@@ -268,6 +333,144 @@ export function createApp(server: Server): Hono<Env> {
     }
     const body = Readable.toWeb(createReadStream(abs)) as ReadableStream<Uint8Array>
     return c.body(body, 200, { ...headers, 'content-length': String(size) })
+  }
+
+  const pairedVideoPath = (assetId: string) => {
+    const row = db.prepare("SELECT path FROM asset_file WHERE asset_id = ? AND role = 'paired_video'").get(assetId) as { path: string } | undefined
+    if (!row) throw new HttpError(404, 'no paired video')
+    return row.path
+  }
+
+  for (const kind of ['thumbnail', 'preview'] as const) {
+    app.get(`/api/assets/:id/${kind}`, authed, async (c) => sendDerivative(c, visibleAsset(c.get('user'), c.req.param('id')).id, kind))
+  }
+
+  // A Live Photo's video, for a phone saving the photo back into its library as a Live Photo.
+  app.get('/api/assets/:id/paired-video', authed, (c) => {
+    const asset = visibleAsset(c.get('user'), c.req.param('id'))
+    return sendFile(c, pairedVideoPath(asset.id), 'video/quicktime', 'inline')
+  })
+
+  app.get('/api/assets/:id/original', authed, (c) => {
+    const asset = visibleAsset(c.get('user'), c.req.param('id'))
+    return sendFile(c, asset.path, asset.mime, 'inline')
+  })
+
+  // A link's page (sharing.ts): no account, only the link's secret, its password if it has one,
+  // and for adding photos the token of the guest who gave a name.
+  const share = (c: Context, opts: { locked?: boolean } = {}): OpenLink => {
+    const address = clientAddress(c)
+    slowDown(c, linkGuesses, address)
+    const link = openLink(db, c.req.param('token')!)
+    if (!link) {
+      linkGuesses.fail(address)
+      throw new HttpError(404, 'this link has been turned off, or never was')
+    }
+    if (link.expired) throw new HttpError(410, 'this link has expired')
+    if (!opts.locked && !isUnlocked(db, link.grant, c.req.header('x-imagery-unlock') ?? getCookie(c, UNLOCK_COOKIE))) {
+      throw new LockedError()
+    }
+    return link
+  }
+  const guestToken = (c: Context) => c.req.header('x-imagery-guest') ?? getCookie(c, GUEST_COOKIE)
+  const cookiePath = (c: Context) => api.share(c.req.param('token')!)
+  const shareCookie = (c: Context, name: string, value: string) =>
+    setCookie(c, name, value, {
+      httpOnly: true,
+      sameSite: 'Lax',
+      path: cookiePath(c),
+      secure: new URL(c.req.url).protocol === 'https:',
+      maxAge: 60 * 60 * 24 * 365,
+    })
+  const shareGuest = (c: Context, link: OpenLink) => {
+    if (link.grant.access !== 'add') throw new HttpError(403, 'this link is for looking only')
+    const guest = guestOf(db, link, guestToken(c))
+    if (!guest) throw new HttpError(401, 'give your name first')
+    return guest
+  }
+  const guestUploader = (link: OpenLink, guest: { id: string }): Uploader => ({
+    userId: link.owner.id,
+    libraryId: link.album.library_id,
+    guest: { id: guest.id, albumId: link.album.id, dir: contributionsDir(link) },
+  })
+  const sharedFile = (c: Context, link: OpenLink) => {
+    const id = c.req.param('id')!
+    if (!linkShows(db, link, id)) throw new HttpError(404, 'no such photo in this album')
+    return loadAsset(db, id)!
+  }
+  // Nothing a link serves runs as a page: a file that claims to be one is shown as text, in a sandbox.
+  const SANDBOX = { 'content-security-policy': "sandbox; default-src 'none'" }
+
+  app.get(`${api.share(':token')}`, (c) => {
+    const link = share(c)
+    return c.json(shareView(db, link, guestOf(db, link, guestToken(c))))
+  })
+
+  app.post(`${api.share(':token')}/unlock`, async (c) => {
+    const link = share(c, { locked: true })
+    const { password } = UnlockShareRequest.parse(await c.req.json())
+    const key = `${clientAddress(c)} ${link.grant.id}`
+    slowDown(c, linkPasswordFailures, key)
+    if (!checkLinkPassword(link.grant, password)) {
+      linkPasswordFailures.fail(key)
+      throw new HttpError(403, 'that is not the password')
+    }
+    linkPasswordFailures.clear(key)
+    const value = unlockValue(db, link.grant)
+    shareCookie(c, UNLOCK_COOKIE, value)
+    return c.json({ unlock: value })
+  })
+
+  app.post(`${api.share(':token')}/guest`, async (c) => {
+    const link = share(c)
+    const joined = joinLink(db, link, JoinShareRequest.parse(await c.req.json()).name)
+    shareCookie(c, GUEST_COOKIE, joined.token)
+    return c.json(joined, 201)
+  })
+
+  for (const kind of ['thumbnail', 'preview'] as const) {
+    app.get(`${api.share(':token')}/assets/:id/${kind}`, async (c) => sendDerivative(c, sharedFile(c, share(c)).id, kind))
+  }
+
+  app.get(`${api.share(':token')}/assets/:id/original`, (c) => {
+    const link = share(c)
+    const asset = sharedFile(c, link)
+    // Videos play from their original, so a link that offers no downloads still streams them.
+    if (!link.grant.allow_download && asset.kind !== 'video') throw new HttpError(403, 'this link offers no downloads')
+    return sendFile(c, asset.path, asset.mime, c.req.query('download') !== undefined ? 'attachment' : 'inline', SANDBOX)
+  })
+
+  app.get(`${api.share(':token')}/assets/:id/paired-video`, (c) => {
+    const asset = sharedFile(c, share(c))
+    return sendFile(c, pairedVideoPath(asset.id), 'video/quicktime', 'inline', SANDBOX)
+  })
+
+  app.delete(`${api.share(':token')}/assets/:id`, (c) => {
+    const link = share(c)
+    removeOwn(db, library, link, shareGuest(c, link), c.req.param('id'), enqueue)
+    return c.body(null, 204)
+  })
+
+  app.post(`${api.share(':token')}/uploads`, async (c) => {
+    const link = share(c)
+    const guest = shareGuest(c, link)
+    const body = CreateUploadRequest.parse(await c.req.json())
+    checkRoom(db, link, guest, body.files.map((f) => f.size))
+    return c.json(uploads.create(guestUploader(link, guest), body))
+  })
+
+  app.put(`${api.share(':token')}/uploads/:id/files/:file/parts/:part`, async (c) => {
+    const link = share(c)
+    const guest = shareGuest(c, link)
+    const body = new Uint8Array(await c.req.arrayBuffer())
+    await uploads.putPart(guestUploader(link, guest), c.req.param('id'), Number(c.req.param('file')), Number(c.req.param('part')), body)
+    return c.body(null, 204)
+  })
+
+  app.post(`${api.share(':token')}/uploads/:id/complete`, async (c) => {
+    const link = share(c)
+    const guest = shareGuest(c, link)
+    return c.json({ assetId: await uploads.complete(guestUploader(link, guest), c.req.param('id')) })
   })
 
   app.get(api.libraryStatus, authed, (c) => {

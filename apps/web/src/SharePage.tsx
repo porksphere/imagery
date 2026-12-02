@@ -1,0 +1,223 @@
+import type { ShareView } from '@imagery/contracts'
+import { Download, ImagePlus, Trash2 } from 'lucide-react'
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ApiError, share } from './api.ts'
+import { PromptDialog } from './Dialog.tsx'
+import { GAP, type GridItem, rowHeightFor, TileGrid, useWidth } from './Grid.tsx'
+import { justify } from './justify.ts'
+import { shareMedia } from './media.ts'
+import { toast, Toasts } from './toast.tsx'
+import { DropTarget, UploadButton, UploadTray } from './Uploads.tsx'
+import { onLinkUploads } from './upload.ts'
+import { Viewer, type ViewerItem } from './Viewer.tsx'
+
+type State = { kind: 'loading' } | { kind: 'gone'; title: string; detail: string } | { kind: 'locked' } | { kind: 'open'; view: ShareView }
+
+const NONE = new Set<string>()
+const count = (n: number) => (n === 1 ? '1 item' : `${n.toLocaleString()} items`)
+
+/**
+ * A link's page, for anyone holding it, with no account: the album, its photos in the viewer, a
+ * download where the link allows one, and adding photos where it lets people add them.
+ */
+export function SharePage({ token }: { token: string }) {
+  const [state, setState] = useState<State>({ kind: 'loading' })
+
+  const load = useCallback(async () => {
+    try {
+      setState({ kind: 'open', view: await share.view(token) })
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401 && err.detail.passwordRequired) setState({ kind: 'locked' })
+      else if (err instanceof ApiError && err.status === 410) setState({ kind: 'gone', title: 'This link has expired', detail: 'Ask whoever sent it for a new one.' })
+      else if (err instanceof ApiError && err.status === 404)
+        setState({ kind: 'gone', title: "This link doesn't work", detail: 'It may have been turned off. Ask whoever sent it for a new one.' })
+      else if (err instanceof ApiError && err.status === 429) setState({ kind: 'gone', title: 'Too many tries', detail: 'Wait a few minutes, then reload the page.' })
+      else setState((s) => (s.kind === 'open' ? s : { kind: 'gone', title: "The album couldn't be opened", detail: 'Check your connection and reload the page.' }))
+    }
+  }, [token])
+
+  useEffect(() => {
+    void load()
+    const off = onLinkUploads(() => void load())
+    // Others add photos too: the page reads the album again now and then while it is open.
+    const timer = setInterval(() => document.visibilityState === 'visible' && void load(), 30_000)
+    return () => {
+      off()
+      clearInterval(timer)
+    }
+  }, [load])
+
+  const name = state.kind === 'open' ? state.view.name : null
+  useEffect(() => {
+    document.title = name ? `${name} · Imagery` : 'Imagery'
+  }, [name])
+
+  if (state.kind === 'loading') return null
+  if (state.kind === 'locked') return <Unlock token={token} onUnlocked={() => void load()} />
+  if (state.kind === 'gone') {
+    return (
+      <main className="share-gone">
+        <span className="wordmark">Imagery</span>
+        <h1>{state.title}</h1>
+        <p>{state.detail}</p>
+      </main>
+    )
+  }
+
+  return <OpenShare token={token} view={state.view} reload={load} />
+}
+
+function OpenShare({ token, view: v, reload }: { token: string; view: ShareView; reload: () => Promise<void> }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const width = useWidth(ref)
+  const [open, setOpen] = useState<string | null>(null)
+  const [naming, setNaming] = useState(false)
+  const media = useMemo(() => shareMedia(token), [token])
+
+  const grid = useMemo<GridItem[]>(
+    () =>
+      v.assets.map((a) => ({
+        id: a.id,
+        version: a.version,
+        ratio: a.width && a.height ? a.width / a.height : 1,
+        thumbhash: a.thumbhash,
+        kind: a.kind,
+        durationMs: a.durationMs,
+        favorite: false,
+      })),
+    [v],
+  )
+  const viewerItems = useMemo<ViewerItem[]>(
+    () => v.assets.map((a) => ({ id: a.id, version: a.version, kind: a.kind, takenLocal: a.takenLocal, favorite: false })),
+    [v],
+  )
+  const rowHeight = rowHeightFor(width)
+  const layout = useMemo(() => (width > 0 ? justify(grid.map((g) => g.ratio), width, rowHeight, GAP) : null), [grid, width, rowHeight])
+
+  const current = v.assets.find((a) => a.id === open)
+  const canAdd = v.access === 'add'
+  const target = canAdd && v.guest ? ({ kind: 'link', token } as const) : null
+
+  return (
+    <div className="share-page">
+      <header className="bar">
+        <span className="wordmark">Imagery</span>
+        <span className="spacer" />
+        {canAdd &&
+          (target ? (
+            <UploadButton target={target} label="Add photos" />
+          ) : (
+            <button className="quiet icon labelled" onClick={() => setNaming(true)}>
+              <ImagePlus size={20} />
+              <span>Add photos</span>
+            </button>
+          ))}
+      </header>
+      <main className="share-album" ref={ref}>
+        <div className="share-title">
+          <h1>{v.name}</h1>
+          <p className="hint">
+            Shared by {v.owner} · {count(v.assets.length)}
+            {v.guest && ` · You're adding as ${v.guest.name}`}
+          </p>
+        </div>
+        {v.assets.length === 0 && (
+          <div className="empty">
+            <h2>Nothing here yet</h2>
+            {canAdd && <p>Add photos and videos from this device, or drop them on the page.</p>}
+          </div>
+        )}
+        {layout && <TileGrid items={grid} layout={layout} height={layout.height} selecting={false} selected={NONE} onOpen={setOpen} onToggle={() => {}} media={media} />}
+      </main>
+      {open && current && (
+        <Viewer
+          items={viewerItems}
+          current={open}
+          onNavigate={setOpen}
+          onClose={() => setOpen(null)}
+          media={media}
+          subtitle={[current.yours ? 'Added by you' : `Added by ${current.addedBy}`, current.place && [current.place.city, current.place.country].filter(Boolean).join(', ')]
+            .filter(Boolean)
+            .join(' · ')}
+          actions={
+            <>
+              {v.allowDownload && (
+                <a className="quiet icon on-dark" href={media.original(open, true)} aria-label="Download" title="Download">
+                  <Download size={20} />
+                </a>
+              )}
+              {current.yours && (
+                <button
+                  className="quiet icon on-dark"
+                  aria-label="Remove what you added"
+                  title="Remove what you added"
+                  onClick={async () => {
+                    const index = viewerItems.findIndex((i) => i.id === open)
+                    const next = viewerItems[index + 1] ?? viewerItems[index - 1]
+                    try {
+                      await share.remove(token, open)
+                      setOpen(next && next.id !== open ? next.id : null)
+                      toast('Removed')
+                      await reload()
+                    } catch (err) {
+                      toast(`Couldn't remove it: ${err instanceof Error ? err.message : String(err)}`)
+                    }
+                  }}
+                >
+                  <Trash2 size={20} />
+                </button>
+              )}
+            </>
+          }
+        />
+      )}
+      {naming && (
+        <PromptDialog
+          title="Your name"
+          placeholder="So everyone knows who added what"
+          confirm="Continue"
+          onClose={() => setNaming(false)}
+          onSubmit={async (name) => {
+            await share.join(token, name)
+            await reload()
+            toast(`Now choose photos, or drop them on the page`)
+          }}
+        />
+      )}
+      <UploadTray />
+      <DropTarget target={target} into={v.name} />
+      <Toasts />
+    </div>
+  )
+}
+
+function Unlock({ token, onUnlocked }: { token: string; onUnlocked: () => void }) {
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await share.unlock(token, password)
+      onUnlocked()
+    } catch (err) {
+      setError(err instanceof ApiError && err.status === 403 ? "That isn't the password." : err instanceof Error ? err.message : String(err))
+      setBusy(false)
+    }
+  }
+  return (
+    <main className="signin">
+      <form onSubmit={submit}>
+        <h1>Imagery</h1>
+        <p className="hint">This album asks for a password.</p>
+        <input type="password" autoFocus autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        {error && <p className="error">{error}</p>}
+        <button type="submit" disabled={busy || password === ''}>
+          Open
+        </button>
+      </form>
+    </main>
+  )
+}

@@ -188,9 +188,10 @@ taken at 11pm in Tokyo belongs to that day in Tokyo.
 
 ### Server tables (SQLite)
 
-`user`, `library`, `asset`, `asset_file`, `album`, `album_asset` (with `added_by`), `identity`
-(local, remote or guest), `grant` (who may do what to an album or a library, partner sharing
-included; see [SHARING.md](SHARING.md)), `remote_server`, `remote_scope`, `person`, `face` (bounding box, embedding, person),
+`user`, `library`, `asset`, `asset_file`, `album`, `album_asset` (with `added_by`, and
+`added_by_guest`), `guest` (someone with no account, by the name they gave a link), `share_grant`
+(who may do what to an album: a link's holder now, a person on the server or another server later,
+partner sharing included; see [SHARING.md](SHARING.md)), `identity` (remote, later), `remote_server`, `remote_scope`, `person`, `face` (bounding box, embedding, person),
 `asset_embedding` (model id, vector, in a `sqlite-vec` table), `asset_text` (OCR text, in an FTS5 index), `place` (offline
 reverse geocoding from GeoNames), `device`, `upload`, `upload_part`, `tombstone` (checksums the user
 deleted), `asset_version`, `change_log`, `op_log` (operation ids already applied), and the job queue's tables.
@@ -583,8 +584,13 @@ resource. The server pairs and extracts them. Previews are SDR at first; HDR pre
 - **Settings:** your account and password for everyone. An admin also sees the library's health
   (Scan Now, the missing to confirm), the disk, the list places are named by (Check for Update),
   and the accounts (add one, set a password, which signs out its devices).
-- **Share pages:** the server renders a light HTML page with OpenGraph tags for each public link,
-  so links preview in messengers.
+- **Share links:** Share on an album, or on photos selected in Photos, makes a link that lets
+  people view the photos, or also add their own, with downloads, places, an end and a password
+  chosen per link. Sharing lists every link, to copy again, change, turn off, or (for a few
+  photos) make into an album. A link's page, `/s/<token>`, is the same app with no account: the
+  album in the same grid and viewer, a download where allowed, and Add Photos for a guest who gives
+  a name, through the same uploads. Not yet: the server rendering a light HTML page with
+  OpenGraph tags for each link, so links preview in messengers.
 - A viewer with keyboard shortcuts, a map (MapLibre GL), and an installable PWA. The web app is
   online-only, like Google Photos on the web.
 
@@ -818,7 +824,9 @@ flowchart TB
   `ASWebAuthenticationSession` or Custom Tabs.
 - **Media URLs:** a same-origin cookie on the web, a header on mobile, and short-lived signed URLs
   for share links and presigned storage.
-- Rate limits on auth and share links. An audit log for sharing and deletes.
+- Rate limits on auth and share links: ten failures from an address in a quarter of an hour, and
+  it waits (`apps/server/src/limits.ts`; a reverse proxy on the same machine or network is believed
+  about whom it forwards for). An audit log for sharing and deletes.
 
 ---
 

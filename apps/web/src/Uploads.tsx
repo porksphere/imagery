@@ -2,7 +2,7 @@ import { MEDIA_EXTENSIONS } from '@imagery/contracts/files'
 import { AlertCircle, Check, ChevronDown, ChevronUp, FileImage, FolderUp, LoaderCircle, RotateCcw, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { formatBytes } from './format.ts'
-import { chosenFiles, clearFinished, droppedFiles, isFinished, retryFailed, type UploadItem, upload, useUploads } from './upload.ts'
+import { chosenFiles, clearFinished, droppedFiles, isFinished, retryFailed, type UploadItem, type UploadTarget, upload, useUploads } from './upload.ts'
 
 const ACCEPT = ['image/*', 'video/*', ...MEDIA_EXTENSIONS, '.aae'].join(',')
 
@@ -10,7 +10,7 @@ const ACCEPT = ['image/*', 'video/*', ...MEDIA_EXTENSIONS, '.aae'].join(',')
  * The bar's Upload button: photos and videos, or a whole folder of them, from the computer, into
  * the album being looked at if there is one.
  */
-export function UploadButton({ albumId }: { albumId: string | null }) {
+export function UploadButton({ target, label = 'Upload' }: { target: UploadTarget; label?: string }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const files = useRef<HTMLInputElement>(null)
@@ -31,7 +31,7 @@ export function UploadButton({ albumId }: { albumId: string | null }) {
   }, [open])
 
   const chosen = (input: HTMLInputElement) => {
-    if (input.files?.length) upload(chosenFiles(input.files), albumId)
+    if (input.files?.length) upload(chosenFiles(input.files), target)
     input.value = ''
   }
 
@@ -39,7 +39,7 @@ export function UploadButton({ albumId }: { albumId: string | null }) {
     <div className="picker" ref={ref}>
       <button className="quiet icon labelled" onClick={() => setOpen((o) => !o)} aria-haspopup="menu" aria-expanded={open}>
         <Upload size={20} />
-        <span>Upload</span>
+        <span>{label}</span>
       </button>
       {open && (
         <div className="menu" role="menu">
@@ -78,17 +78,17 @@ export function UploadButton({ albumId }: { albumId: string | null }) {
 }
 
 /** Photos and folders dragged in from the computer, dropped anywhere on the window. */
-export function DropTarget({ albumId, albumName }: { albumId: string | null; albumName: string | null }) {
+export function DropTarget({ target, into }: { target: UploadTarget | null; into: string | null }) {
   const [over, setOver] = useState(false)
-  const target = useRef(albumId)
+  const current = useRef(target)
   useEffect(() => {
-    target.current = albumId
-  }, [albumId])
+    current.current = target
+  }, [target])
 
   useEffect(() => {
     // Enter and leave fire for every element crossed, so the overlay counts them rather than trusting one.
     let depth = 0
-    const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes('Files') ?? false
+    const hasFiles = (e: DragEvent) => current.current !== null && (e.dataTransfer?.types.includes('Files') ?? false)
     const enter = (e: DragEvent) => {
       if (!hasFiles(e)) return
       depth++
@@ -109,7 +109,8 @@ export function DropTarget({ albumId, albumName }: { albumId: string | null; alb
       e.preventDefault()
       depth = 0
       setOver(false)
-      void droppedFiles(e.dataTransfer!).then((picked) => picked.length > 0 && upload(picked, target.current))
+      const target = current.current!
+      void droppedFiles(e.dataTransfer!).then((picked) => picked.length > 0 && upload(picked, target))
     }
     window.addEventListener('dragenter', enter)
     window.addEventListener('dragleave', leave)
@@ -129,7 +130,7 @@ export function DropTarget({ albumId, albumName }: { albumId: string | null; alb
       <div className="drop-card">
         <Upload size={36} />
         <strong>Drop to upload</strong>
-        <span>{albumName ? `Into ${albumName}` : 'Photos, videos and whole folders'}</span>
+        <span>{into ? `Into ${into}` : 'Photos, videos and whole folders'}</span>
       </div>
     </div>
   )

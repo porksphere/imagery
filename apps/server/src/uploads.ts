@@ -2,20 +2,14 @@ import { constants, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { copyFile, open, rename, rm, stat } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import type { ExifTool } from 'exiftool-vendored'
-import type {
-  CompleteUploadResponse,
-  CreateUploadRequest,
-  CreateUploadResponse,
-  UploadCheckResponse,
-  UploadCheckStatus,
-  User,
-} from '@imagery/contracts'
-import { loadAsset, toAssetV1 } from './assets.ts'
+import type { CreateUploadRequest, UploadCheckResponse, UploadCheckStatus, User } from '@imagery/contracts'
 import { HttpError, ownLibrary } from './auth.ts'
 import type { Config } from './config.ts'
-import type { Db } from './db.ts'
+import { type Db, recordChange } from './db.ts'
 import { uuidv7 } from './ids.ts'
+import type { JobKind } from './jobs.ts'
 import { sha256File } from './library/hash.ts'
+import { isMediaContent } from './library/sniff.ts'
 import type { Library, LibraryRow, ReceivedFile } from './library/library.ts'
 import { joinRel, sanitizeName, toAbs } from './library/paths.ts'
 import { renderTemplate, withSuffix } from './library/template.ts'
@@ -31,7 +25,22 @@ interface UploadRow {
   library_id: string
   request: string
   part_size: number
+  guest_id: string | null
 }
+
+/**
+ * Whom an upload is for: an account, into its own library; or a guest adding to a shared album,
+ * into the album owner's library, under the folder given, and into the album.
+ */
+export interface Uploader {
+  userId: string
+  libraryId: string
+  guest?: { id: string; albumId: string; dir: string }
+}
+
+export const accountUploader = (db: Db, user: User): Uploader => ({ userId: user.id, libraryId: ownLibrary(db, user) })
+
+export type Created = { status: 'upload'; uploadId: string; partSize: number; files: { index: number; parts: number }[] } | { status: 'present'; assetId: string }
 
 /**
  * Uploads in parts that each stand alone, so each maps onto one background upload task on a phone
@@ -42,12 +51,14 @@ export class Uploads {
   readonly #config: Config
   readonly #library: Library
   readonly #exiftool: ExifTool
+  readonly #enqueue: (kind: JobKind, id: string) => void
 
-  constructor(db: Db, config: Config, library: Library, exiftool: ExifTool) {
+  constructor(db: Db, config: Config, library: Library, exiftool: ExifTool, enqueue: (kind: JobKind, id: string) => void) {
     this.#db = db
     this.#config = config
     this.#library = library
     this.#exiftool = exiftool
+    this.#enqueue = enqueue
   }
 
   #dir(uploadId: string): string {
@@ -72,17 +83,16 @@ export class Uploads {
     return { results: checksums.map((checksum) => ({ checksum, ...this.status(lib, checksum) })) }
   }
 
-  create(user: User, request: CreateUploadRequest): CreateUploadResponse {
-    const lib = ownLibrary(this.#db, user)
-    const existing = this.status(lib, request.files[0]!.checksum)
+  create(uploader: Uploader, request: CreateUploadRequest): Created {
+    const existing = this.status(uploader.libraryId, request.files[0]!.checksum)
     if (existing.status === 'present' && existing.assetId) {
-      const asset = loadAsset(this.#db, existing.assetId)
-      if (asset) return { status: 'present', asset: toAssetV1(asset) }
+      if (uploader.guest) this.#join(uploader.guest, existing.assetId)
+      return { status: 'present', assetId: existing.assetId }
     }
     const id = uuidv7()
     this.#db
-      .prepare('INSERT INTO upload (id, user_id, library_id, request, part_size, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(id, user.id, lib, JSON.stringify(request), PART_SIZE, Date.now())
+      .prepare('INSERT INTO upload (id, user_id, library_id, request, part_size, created_at, guest_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(id, uploader.userId, uploader.libraryId, JSON.stringify(request), PART_SIZE, Date.now(), uploader.guest?.id ?? null)
     mkdirSync(this.#dir(id), { recursive: true })
     return {
       status: 'upload',
@@ -92,14 +102,31 @@ export class Uploads {
     }
   }
 
-  #upload(user: User, uploadId: string): { row: UploadRow; request: CreateUploadRequest } {
-    const row = this.#db.prepare('SELECT * FROM upload WHERE id = ? AND user_id = ?').get(uploadId, user.id) as UploadRow | undefined
+  /** A guest's photo joins the album they are adding to; the album's file and the feed follow. */
+  #join(guest: NonNullable<Uploader['guest']>, assetId: string): void {
+    this.#db.transaction(() => {
+      const added = this.#db
+        .prepare('INSERT OR IGNORE INTO album_asset (album_id, asset_id, added_by_guest, added_at) VALUES (?, ?, ?, ?)')
+        .run(guest.albumId, assetId, guest.id, Date.now())
+      if (added.changes === 0) return
+      const album = this.#db.prepare('UPDATE album SET updated_at = ? WHERE id = ? RETURNING library_id').get(Date.now(), guest.albumId) as {
+        library_id: string
+      }
+      recordChange(this.#db, album.library_id, guest.albumId, 'upsert', 'album')
+      this.#enqueue('album', guest.albumId)
+    })()
+  }
+
+  #upload(uploader: Uploader, uploadId: string): { row: UploadRow; request: CreateUploadRequest } {
+    const row = this.#db
+      .prepare('SELECT * FROM upload WHERE id = ? AND user_id = ? AND guest_id IS ?')
+      .get(uploadId, uploader.userId, uploader.guest?.id ?? null) as UploadRow | undefined
     if (!row) throw new HttpError(404, 'no such upload')
     return { row, request: JSON.parse(row.request) as CreateUploadRequest }
   }
 
-  async putPart(user: User, uploadId: string, fileIndex: number, partIndex: number, body: Uint8Array): Promise<void> {
-    const { row, request } = this.#upload(user, uploadId)
+  async putPart(uploader: Uploader, uploadId: string, fileIndex: number, partIndex: number, body: Uint8Array): Promise<void> {
+    const { row, request } = this.#upload(uploader, uploadId)
     const file = request.files[fileIndex]
     if (!file) throw new HttpError(404, 'no such file in this upload')
     const parts = Math.max(1, Math.ceil(file.size / row.part_size))
@@ -119,8 +146,9 @@ export class Uploads {
       .run(uploadId, fileIndex, partIndex)
   }
 
-  async complete(user: User, uploadId: string): Promise<CompleteUploadResponse> {
-    const { row, request } = this.#upload(user, uploadId)
+  /** Resolves with the asset the upload became, or already was. */
+  async complete(uploader: Uploader, uploadId: string): Promise<string> {
+    const { row, request } = this.#upload(uploader, uploadId)
     const dir = this.#dir(uploadId)
     for (const [index, file] of request.files.entries()) {
       const have = (
@@ -134,6 +162,12 @@ export class Uploads {
       const size = (await stat(path)).size
       if (size !== file.size) throw new HttpError(409, `${file.name} is ${size} bytes, not ${file.size}`)
       if ((await sha256File(path)) !== file.checksum) throw new HttpError(422, `${file.name} doesn't match its checksum`)
+      // From someone with no account, only a photo or a video is taken, judged by what is in the
+      // file and not by its name: never a page or a script that a browser would run.
+      if (uploader.guest && !(await isMediaContent(path))) {
+        this.#discard(uploadId)
+        throw new HttpError(415, `${file.name} isn't a photo or a video`)
+      }
     }
 
     const library = this.#library.libraries().find((l) => l.id === row.library_id)
@@ -143,16 +177,19 @@ export class Uploads {
     const duplicate = this.status(row.library_id, original.checksum)
     if (duplicate.status === 'present' && duplicate.assetId) {
       this.#discard(uploadId)
-      return { asset: toAssetV1(loadAsset(this.#db, duplicate.assetId)!) }
+      if (uploader.guest) this.#join(uploader.guest, duplicate.assetId)
+      return duplicate.assetId
     }
 
     const date = await this.#date(join(dir, '0'), original.name, request)
-    const { dir: target } = renderTemplate(this.#library.template(), {
-      account: library.folder,
-      local: date.local,
-      filename: original.name,
-      device: request.deviceName,
-    })
+    const target =
+      uploader.guest?.dir ??
+      renderTemplate(this.#library.template(), {
+        account: library.folder,
+        local: date.local,
+        filename: original.name,
+        device: request.deviceName,
+      }).dir
     mkdirSync(toAbs(this.#library.root, target), { recursive: true })
 
     // Into the destination folder under names the scanner ignores, then renamed into place.
@@ -164,8 +201,9 @@ export class Uploads {
     }
 
     const assetId = this.#place(library, target, request, staged, date)
+    if (uploader.guest) this.#join(uploader.guest, assetId)
     this.#discard(uploadId)
-    return { asset: toAssetV1(loadAsset(this.#db, assetId)!) }
+    return assetId
   }
 
   /** Everything here is synchronous, so the scanner can't see the files between the rename and the insert. */

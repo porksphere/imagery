@@ -1232,3 +1232,294 @@ a.quiet {
     font-size: 13px;
   }
 }
+
+/* Share links. */
+
+.viewer-title {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.viewer-title small {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.share-dialog {
+  display: grid;
+  gap: 12px;
+}
+
+.made-link {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.made-link input {
+  flex: 1;
+  min-width: 0;
+}
+
+.share-note {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.share-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.link-form {
+  display: grid;
+  gap: 10px;
+}
+
+.link-form .access {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.link-form legend {
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+.link-form .access label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+
+.link-form .access label.chosen {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.link-form .access input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.link-form .access span {
+  display: flex;
+  flex-direction: column;
+}
+
+.link-form .access small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.link-form .check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.link-form .row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.link-form select,
+.link-form input[type='password'],
+.made-link input,
+.settings-form input {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+
+.link-form select:focus,
+.link-form input[type='password']:focus,
+.made-link input:focus,
+.settings-form input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.settings-form input {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+}
+
+.link-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.link-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.link-summary {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.sharing-page {
+  padding: 0 16px 64px;
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+.sharing-page > .share-note {
+  margin: 8px 0 4px;
+}
+
+.links {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.link-card {
+  border-radius: 14px;
+  background: var(--surface);
+  padding: 10px;
+  display: grid;
+  gap: 12px;
+}
+
+.link-card .link-form {
+  padding: 0 6px 6px;
+}
+
+.link-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.link-cover {
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background: var(--tile);
+  color: var(--muted);
+}
+
+.link-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.link-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.link-text strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link-text span {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.link-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.link-card .quiet:hover {
+  background: var(--bg);
+}
+
+@media (max-width: 600px) {
+  .link-head {
+    flex-wrap: wrap;
+  }
+
+  .link-actions {
+    width: 100%;
+  }
+}
+
+.share-album {
+  padding: 0 16px 48px;
+  max-width: 1600px;
+  margin: 0 auto;
+}
+
+.share-title {
+  margin: 12px 0 16px;
+}
+
+.share-title h1 {
+  font-size: 28px;
+  font-weight: 650;
+  margin: 0 0 2px;
+  letter-spacing: -0.01em;
+}
+
+.share-gone {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  padding: 16px;
+  text-align: center;
+}
+
+.share-gone h1 {
+  font-size: 22px;
+  margin: 16px 0 0;
+}
+
+.share-gone p {
+  color: var(--muted);
+  margin: 0;
+}

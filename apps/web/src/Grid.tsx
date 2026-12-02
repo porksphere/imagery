@@ -1,9 +1,9 @@
 import type { AssetKind } from '@imagery/contracts'
 import { CheckCircle2, Circle, Heart } from 'lucide-react'
 import { useLayoutEffect, useState } from 'react'
-import { thumbnailUrl } from './api.ts'
 import { duration, placeholder } from './format.ts'
 import type { Layout } from './justify.ts'
+import { accountMedia, type Media } from './media.ts'
 
 export const GAP = 4
 
@@ -46,6 +46,7 @@ export function TileGrid({
   selected,
   onOpen,
   onToggle,
+  media = accountMedia,
 }: {
   items: GridItem[] | null
   layout: Layout | null
@@ -54,6 +55,7 @@ export function TileGrid({
   selected: ReadonlySet<string>
   onOpen: (id: string) => void
   onToggle: (id: string) => void
+  media?: Media
 }) {
   return (
     <div className={`grid${selecting ? ' selecting' : ''}`} style={{ height }}>
@@ -72,7 +74,7 @@ export function TileGrid({
               aria-pressed={selecting ? picked : undefined}
             >
               <img
-                src={thumbnailUrl(item.id, item.version)}
+                src={media.thumbnail(item.id, item.version)}
                 alt=""
                 loading="lazy"
                 decoding="async"

@@ -1,0 +1,375 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import type { CreateLinkRequest, PlaceV1, SharedAsset, ShareGuest, ShareLink, ShareLinkList, ShareView, UpdateLinkRequest, User } from '@imagery/contracts'
+import { hashPassword, HttpError, ownLibrary, verifyPassword, visibleLibraries } from './auth.ts'
+import { type Db, getState, recordChange, setState } from './db.ts'
+import { sha256, uuidv7 } from './ids.ts'
+import type { JobKind } from './jobs.ts'
+import type { Library } from './library/library.ts'
+import { joinRel, sanitizeName } from './library/paths.ts'
+
+const GiB = 1024 ** 3
+
+/**
+ * What a link that lets people add photos allows unless its owner says otherwise. In one place, so
+ * they are easy to change (docs/SHARING.md → Collect links).
+ */
+export const COLLECT_LINK_DEFAULTS = {
+  expiresAfterDays: 30,
+  maxItemsPerGuest: 500,
+  maxBytesPerGuest: 10 * GiB,
+  maxBytesPerLink: 50 * GiB,
+  maxFileBytes: 4 * GiB,
+} as const
+
+export interface GrantRow {
+  id: string
+  album_id: string
+  token: string | null
+  access: 'view' | 'add'
+  allow_download: number
+  show_location: number
+  password_hash: string | null
+  expires_at: number | null
+  created_by: string
+  created_at: number
+  revoked_at: number | null
+}
+
+export interface OpenLink {
+  grant: GrantRow
+  album: { id: string; name: string; hidden: number; library_id: string; folder: string }
+  owner: { id: string; name: string }
+}
+
+/** A link's secret: 128 random bits, short enough to read aloud in a pinch. */
+const newToken = () => randomBytes(16).toString('base64url')
+
+/** What a page calls a few photos shared by link, since their album has no name. */
+const selectionName = (count: number) => (count === 1 ? '1 photo' : `${count.toLocaleString('en')} photos`)
+
+function linkOf(db: Db, grant: GrantRow, publicUrl: string | null): ShareLink {
+  const album = db.prepare('SELECT name, hidden, cover_id FROM album WHERE id = ?').get(grant.album_id) as {
+    name: string
+    hidden: number
+    cover_id: string | null
+  }
+  const shown = db
+    .prepare(
+      `SELECT a.id FROM album_asset m JOIN asset a ON a.id = m.asset_id
+       WHERE m.album_id = ? AND a.deleted_at IS NULL AND a.ready = 1 ORDER BY a.taken_local DESC, a.id DESC`,
+    )
+    .all(grant.album_id) as { id: string }[]
+  const guests = (db.prepare('SELECT count(*) AS n FROM guest WHERE grant_id = ?').get(grant.id) as { n: number }).n
+  return {
+    id: grant.id,
+    token: grant.token!,
+    url: publicUrl ? `${publicUrl.replace(/\/+$/, '')}/s/${grant.token}` : null,
+    albumId: grant.album_id,
+    name: album.hidden ? selectionName(shown.length) : album.name,
+    selection: album.hidden === 1,
+    count: shown.length,
+    coverId: shown.some((s) => s.id === album.cover_id) ? album.cover_id : (shown[0]?.id ?? null),
+    access: grant.access,
+    allowDownload: grant.allow_download === 1,
+    showLocation: grant.show_location === 1,
+    hasPassword: grant.password_hash !== null,
+    expiresAt: grant.expires_at,
+    createdAt: grant.created_at,
+    guests,
+  }
+}
+
+export const publicUrl = (db: Db) => getState(db, 'public_url')
+export const setPublicUrl = (db: Db, url: string | null) => setState(db, 'public_url', url ? url.replace(/\/+$/, '') : null)
+
+/** A link the account may change: on one of its own albums, and not revoked. */
+function ownGrant(db: Db, user: User, id: string): GrantRow {
+  const grant = db
+    .prepare(
+      `SELECT g.* FROM share_grant g JOIN album a ON a.id = g.album_id
+       WHERE g.id = ? AND g.token IS NOT NULL AND g.revoked_at IS NULL AND a.library_id = ? AND a.deleted_at IS NULL`,
+    )
+    .get(id, ownLibrary(db, user)) as GrantRow | undefined
+  if (!grant) throw new HttpError(404, 'no such link')
+  return grant
+}
+
+/**
+ * Makes a link to one of the account's albums, or to a few of the photos it can see, which become
+ * an album of their own that only the link shows. A link that lets people add photos ends after
+ * 30 days unless its owner says when.
+ */
+export function createLink(db: Db, user: User, request: CreateLinkRequest): ShareLink {
+  const library = ownLibrary(db, user)
+  const now = Date.now()
+  const defaultExpiry = request.access === 'add' ? now + COLLECT_LINK_DEFAULTS.expiresAfterDays * 86_400_000 : null
+  const grant = db.transaction(() => {
+    let albumId = request.albumId
+    if (albumId === undefined) {
+      const ids = [...new Set(request.assetIds!)]
+      const visible = visibleLibraries(db, user)
+      const found = db
+        .prepare(
+          `SELECT id FROM asset WHERE id IN (${ids.map(() => '?').join(', ')}) AND library_id IN (${visible.map(() => '?').join(', ')})
+           AND deleted_at IS NULL`,
+        )
+        .all(...ids, ...visible) as { id: string }[]
+      if (found.length !== ids.length) throw new HttpError(400, 'a photo is not in your library, or is in the trash')
+      albumId = uuidv7()
+      db.prepare('INSERT INTO album (id, library_id, name, created_at, updated_at, hidden) VALUES (?, ?, ?, ?, ?, 1)').run(albumId, library, '', now, now)
+      const add = db.prepare('INSERT INTO album_asset (album_id, asset_id, added_by, added_at) VALUES (?, ?, ?, ?)')
+      ids.forEach((id, i) => add.run(albumId, id, user.id, now + i))
+    } else if (!db.prepare('SELECT 1 FROM album WHERE id = ? AND library_id = ? AND deleted_at IS NULL').get(albumId, library)) {
+      throw new HttpError(404, 'no such album')
+    }
+    const row: GrantRow = {
+      id: uuidv7(),
+      album_id: albumId,
+      token: newToken(),
+      access: request.access,
+      allow_download: request.allowDownload === false ? 0 : 1,
+      show_location: request.showLocation ? 1 : 0,
+      password_hash: request.password ? hashPassword(request.password) : null,
+      expires_at: request.expiresAt === undefined ? defaultExpiry : request.expiresAt,
+      created_by: user.id,
+      created_at: now,
+      revoked_at: null,
+    }
+    db.prepare(
+      `INSERT INTO share_grant (id, album_id, token, access, allow_download, show_location, password_hash, expires_at, created_by, created_at)
+       VALUES (@id, @album_id, @token, @access, @allow_download, @show_location, @password_hash, @expires_at, @created_by, @created_at)`,
+    ).run(row)
+    return row
+  })()
+  return linkOf(db, grant, publicUrl(db))
+}
+
+/** The account's links, the newest first, an ended one included so it can be brought back. */
+export function listLinks(db: Db, user: User, albumId?: string): ShareLinkList {
+  const rows = db
+    .prepare(
+      `SELECT g.* FROM share_grant g JOIN album a ON a.id = g.album_id
+       WHERE g.token IS NOT NULL AND g.revoked_at IS NULL AND a.library_id = ? AND a.deleted_at IS NULL AND (? IS NULL OR a.id = ?)
+       ORDER BY g.created_at DESC`,
+    )
+    .all(ownLibrary(db, user), albumId ?? null, albumId ?? null) as GrantRow[]
+  const url = publicUrl(db)
+  return { links: rows.map((g) => linkOf(db, g, url)) }
+}
+
+/**
+ * Changes what a link allows. A few photos shared by link become one of the account's albums once
+ * given a name, which then shows among its albums, in the feed and in the folder.
+ */
+export function updateLink(db: Db, user: User, id: string, patch: UpdateLinkRequest & { albumName?: string }, enqueue: (kind: JobKind, id: string) => void): ShareLink {
+  const grant = ownGrant(db, user, id)
+  db.transaction(() => {
+    const set = (column: string, value: unknown) => db.prepare(`UPDATE share_grant SET ${column} = ? WHERE id = ?`).run(value, id)
+    if (patch.access !== undefined) set('access', patch.access)
+    if (patch.allowDownload !== undefined) set('allow_download', patch.allowDownload ? 1 : 0)
+    if (patch.showLocation !== undefined) set('show_location', patch.showLocation ? 1 : 0)
+    if (patch.expiresAt !== undefined) set('expires_at', patch.expiresAt)
+    if (patch.password !== undefined) set('password_hash', patch.password === null ? null : hashPassword(patch.password))
+    const name = patch.albumName?.trim()
+    if (name) {
+      const album = db.prepare('UPDATE album SET name = ?, hidden = 0, updated_at = ? WHERE id = ? RETURNING library_id').get(name.slice(0, 120), Date.now(), grant.album_id) as {
+        library_id: string
+      }
+      recordChange(db, album.library_id, grant.album_id, 'upsert', 'album')
+      enqueue('album', grant.album_id)
+    }
+  })()
+  return linkOf(db, ownGrant(db, user, id), publicUrl(db))
+}
+
+/**
+ * Ends a link at once. A few photos shared by link were an album only for it, and go with it; the
+ * photos stay in the library, and what guests added stays with them.
+ */
+export function revokeLink(db: Db, user: User, id: string, enqueue: (kind: JobKind, id: string) => void): void {
+  const grant = ownGrant(db, user, id)
+  db.transaction(() => {
+    const now = Date.now()
+    db.prepare('UPDATE share_grant SET revoked_at = ? WHERE id = ?').run(now, id)
+    const album = db.prepare('SELECT hidden, library_id FROM album WHERE id = ?').get(grant.album_id) as { hidden: number; library_id: string }
+    const others = db.prepare('SELECT 1 FROM share_grant WHERE album_id = ? AND revoked_at IS NULL').get(grant.album_id)
+    if (album.hidden && !others) {
+      db.prepare('UPDATE album SET deleted_at = ?, updated_at = ? WHERE id = ?').run(now, now, grant.album_id)
+      recordChange(db, album.library_id, grant.album_id, 'delete', 'album')
+      enqueue('album', grant.album_id)
+    }
+  })()
+}
+
+/** The link a secret opens, whether it has ended, or null for a secret nobody holds. */
+export function openLink(db: Db, token: string): (OpenLink & { expired: boolean }) | null {
+  const grant = db.prepare('SELECT * FROM share_grant WHERE token = ? AND revoked_at IS NULL').get(token) as GrantRow | undefined
+  if (!grant) return null
+  const album = db
+    .prepare(
+      `SELECT a.id, a.name, a.hidden, a.library_id, l.folder, u.id AS owner_id, u.name AS owner_name
+       FROM album a JOIN library l ON l.id = a.library_id JOIN user u ON u.id = l.owner_id
+       WHERE a.id = ? AND a.deleted_at IS NULL`,
+    )
+    .get(grant.album_id) as (OpenLink['album'] & { owner_id: string; owner_name: string }) | undefined
+  if (!album) return null
+  return {
+    grant,
+    album: { id: album.id, name: album.name, hidden: album.hidden, library_id: album.library_id, folder: album.folder },
+    owner: { id: album.owner_id, name: album.owner_name },
+    expired: grant.expires_at !== null && grant.expires_at <= Date.now(),
+  }
+}
+
+function secret(db: Db): Buffer {
+  let value = getState(db, 'share_secret')
+  if (!value) {
+    value = randomBytes(32).toString('base64')
+    setState(db, 'share_secret', value)
+  }
+  return Buffer.from(value, 'base64')
+}
+
+/** What a browser keeps once it has given a link's password: worthless once the password changes. */
+export function unlockValue(db: Db, grant: GrantRow): string {
+  return createHmac('sha256', secret(db)).update(`${grant.id}:${grant.password_hash ?? ''}`).digest('base64url')
+}
+
+export function isUnlocked(db: Db, grant: GrantRow, presented: string | undefined): boolean {
+  if (grant.password_hash === null) return true
+  if (!presented) return false
+  const expected = Buffer.from(unlockValue(db, grant))
+  const given = Buffer.from(presented)
+  return expected.length === given.length && timingSafeEqual(expected, given)
+}
+
+export const checkLinkPassword = (grant: GrantRow, password: string) => grant.password_hash !== null && verifyPassword(password, grant.password_hash)
+
+/** A guest joins a link that lets them add photos, by a name; their token is how they are known after. */
+export function joinLink(db: Db, link: OpenLink, name: string): { guest: ShareGuest; token: string } {
+  if (link.grant.access !== 'add') throw new HttpError(403, 'this link is for looking only')
+  const token = randomBytes(32).toString('base64url')
+  const guest = { id: uuidv7(), name: name.trim() }
+  db.prepare('INSERT INTO guest (id, grant_id, name, token_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(guest.id, link.grant.id, guest.name, sha256(token), Date.now())
+  return { guest, token }
+}
+
+export function guestOf(db: Db, link: OpenLink, token: string | undefined): ShareGuest | null {
+  if (!token) return null
+  return (db.prepare('SELECT id, name FROM guest WHERE grant_id = ? AND token_hash = ?').get(link.grant.id, sha256(token)) as ShareGuest | undefined) ?? null
+}
+
+/** Where a guest's photos go: the owner's folder, under Contributions and the album's name (docs/LIBRARY.md). */
+export function contributionsDir(link: OpenLink): string {
+  const name = link.album.hidden ? `Shared ${new Date(link.grant.created_at).toISOString().slice(0, 10)}` : link.album.name
+  return joinRel(link.album.folder, 'Contributions', sanitizeName(name, 'Album'))
+}
+
+/** Refuses an upload that would take a guest or their link past what it may add. */
+export function checkRoom(db: Db, link: OpenLink, guest: ShareGuest, sizes: number[]): void {
+  const limits = COLLECT_LINK_DEFAULTS
+  if (sizes.some((size) => size > limits.maxFileBytes)) throw new HttpError(413, 'a file is larger than this link takes')
+  const added = (where: string, id: string) =>
+    db
+      .prepare(
+        `SELECT count(DISTINCT m.asset_id) AS items, coalesce(sum(f.size), 0) AS bytes FROM album_asset m
+         JOIN guest g ON g.id = m.added_by_guest JOIN asset_file f ON f.asset_id = m.asset_id
+         WHERE ${where} = ?`,
+      )
+      .get(id) as { items: number; bytes: number }
+  const bytes = sizes.reduce((sum, size) => sum + size, 0)
+  const mine = added('g.id', guest.id)
+  if (mine.items + 1 > limits.maxItemsPerGuest) throw new HttpError(413, `you have added the ${limits.maxItemsPerGuest} photos this link takes from each person`)
+  if (mine.bytes + bytes > limits.maxBytesPerGuest) throw new HttpError(413, 'you have added as much as this link takes from each person')
+  if (added('g.grant_id', link.grant.id).bytes + bytes > limits.maxBytesPerLink) throw new HttpError(413, 'this link has taken as much as it can')
+}
+
+interface SharedRow {
+  id: string
+  kind: SharedAsset['kind']
+  checksum: string
+  taken_local: string
+  width: number | null
+  height: number | null
+  duration_ms: number | null
+  thumbhash: string | null
+  place_city: string | null
+  place_area: string | null
+  place_region: string | null
+  place_country: string | null
+  added_by_guest: string | null
+  guest_name: string | null
+  user_name: string | null
+}
+
+const SHARED_SELECT = `
+  SELECT a.id, a.kind, a.checksum, a.taken_local, a.width, a.height, a.duration_ms, a.thumbhash,
+    a.place_city, a.place_area, a.place_region, a.place_country, m.added_by_guest, g.name AS guest_name, u.name AS user_name
+  FROM album_asset m
+  JOIN asset a ON a.id = m.asset_id AND a.deleted_at IS NULL AND a.ready = 1
+  LEFT JOIN guest g ON g.id = m.added_by_guest
+  LEFT JOIN user u ON u.id = m.added_by
+  WHERE m.album_id = ?`
+
+function sharedAsset(row: SharedRow, link: OpenLink, guest: ShareGuest | null): SharedAsset {
+  const place: PlaceV1 | null =
+    link.grant.show_location && row.place_country
+      ? { city: row.place_city, area: row.place_area, region: row.place_region, country: row.place_country }
+      : null
+  return {
+    id: row.id,
+    version: row.checksum.slice(0, 12),
+    kind: row.kind,
+    takenLocal: row.taken_local,
+    width: row.width,
+    height: row.height,
+    durationMs: row.duration_ms,
+    thumbhash: row.thumbhash,
+    place,
+    addedBy: row.guest_name ?? row.user_name ?? link.owner.name,
+    yours: guest !== null && row.added_by_guest === guest.id,
+  }
+}
+
+/** The album as a link shows it: its photos that are ready and not in the trash, newest first. */
+export function shareView(db: Db, link: OpenLink, guest: ShareGuest | null): ShareView {
+  const rows = db.prepare(`${SHARED_SELECT} ORDER BY a.taken_local DESC, a.id DESC`).all(link.album.id) as SharedRow[]
+  return {
+    name: link.album.hidden ? selectionName(rows.length) : link.album.name,
+    owner: link.owner.name,
+    access: link.grant.access,
+    allowDownload: link.grant.allow_download === 1,
+    expiresAt: link.grant.expires_at,
+    assets: rows.map((r) => sharedAsset(r, link, guest)),
+    guest,
+  }
+}
+
+export function sharedAssetOf(db: Db, link: OpenLink, guest: ShareGuest | null, assetId: string): SharedAsset | null {
+  const row = db.prepare(`${SHARED_SELECT} AND a.id = ?`).get(link.album.id, assetId) as SharedRow | undefined
+  return row ? sharedAsset(row, link, guest) : null
+}
+
+/** Whether a photo is one the link shows: in its album, processed, and not in the trash. */
+export function linkShows(db: Db, link: OpenLink, assetId: string): boolean {
+  return Boolean(db.prepare(`${SHARED_SELECT} AND a.id = ?`).get(link.album.id, assetId))
+}
+
+/**
+ * A guest takes back a photo they added. It leaves the album, and goes to the owner's trash for its
+ * 30 days unless the owner has put it in an album of their own since, which says they meant to keep it.
+ */
+export function removeOwn(db: Db, folder: Library, link: OpenLink, guest: ShareGuest, assetId: string, enqueue: (kind: JobKind, id: string) => void): void {
+  db.transaction(() => {
+    const removed = db.prepare('DELETE FROM album_asset WHERE album_id = ? AND asset_id = ? AND added_by_guest = ?').run(link.album.id, assetId, guest.id)
+    if (removed.changes === 0) throw new HttpError(403, 'only a photo you added can be removed')
+    db.prepare('UPDATE album SET cover_id = CASE WHEN cover_id = ? THEN NULL ELSE cover_id END, updated_at = ? WHERE id = ?').run(assetId, Date.now(), link.album.id)
+    recordChange(db, link.album.library_id, link.album.id, 'upsert', 'album')
+    enqueue('album', link.album.id)
+    if (!db.prepare('SELECT 1 FROM album_asset WHERE asset_id = ?').get(assetId)) {
+      const error = folder.trash(assetId)
+      if (error) throw new HttpError(409, error)
+      recordChange(db, link.album.library_id, assetId, 'upsert')
+    }
+  })()
+}

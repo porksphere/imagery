@@ -1,5 +1,5 @@
 import type { TimelineBucket } from '@imagery/contracts'
-import { Archive, Trash2, X } from 'lucide-react'
+import { Archive, Share2, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddToAlbum } from './AlbumPicker.tsx'
 import { applyOps, bucket as fetchBucket, buckets as fetchBuckets, newId } from './api.ts'
@@ -7,6 +7,7 @@ import { monthTitle } from './format.ts'
 import { GAP, type GridItem, rowHeightFor, TileGrid, useSelection, useWidth } from './Grid.tsx'
 import { estimateHeight, justify } from './justify.ts'
 import { setArchived, setTrashed, useLibraryVersion } from './library.ts'
+import { ShareDialog } from './ShareDialog.tsx'
 import { Viewer, type ViewerItem } from './Viewer.tsx'
 
 /** A month's photos as the grid draws them. */
@@ -31,6 +32,7 @@ export function Timeline() {
   const [open, setOpen] = useState<string | null>(null)
   const requested = useRef(new Set<string>())
   const selection = useSelection()
+  const [sharing, setSharing] = useState<string[] | null>(null)
   const version = useLibraryVersion()
 
   const refresh = useCallback(async () => {
@@ -124,6 +126,10 @@ export function Timeline() {
             </button>
             <h1>{picked.length === 0 ? 'Select photos' : `${picked.length.toLocaleString()} selected`}</h1>
             <span className="spacer" />
+            <button className="quiet icon labelled" disabled={picked.length === 0} onClick={() => setSharing(picked)}>
+              <Share2 size={20} />
+              <span>Share</span>
+            </button>
             <AddToAlbum assetIds={picked} onDone={selection.end} />
             <button
               className="quiet icon labelled"
@@ -194,6 +200,16 @@ export function Timeline() {
               </button>
             </>
           }
+        />
+      )}
+      {sharing && (
+        <ShareDialog
+          title={sharing.length === 1 ? '1 photo' : `${sharing.length.toLocaleString()} photos`}
+          assetIds={sharing}
+          onClose={() => {
+            setSharing(null)
+            selection.end()
+          }}
         />
       )}
     </main>

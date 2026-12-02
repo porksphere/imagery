@@ -11,8 +11,17 @@ import {
   type SearchResults,
   type AuthStatus,
   type CompleteUploadResponse,
+  type CreateLinkRequest,
   type CreateUploadRequest,
   type CreateUploadResponse,
+  type GuestCompleteResponse,
+  type GuestUploadResponse,
+  type JoinShareResponse,
+  type ServerSettings,
+  type ShareLink,
+  type ShareLinkList,
+  type ShareView,
+  type UpdateLinkRequest,
   type UploadCheckResponse,
   type LibraryStatus,
   type Op,
@@ -24,9 +33,12 @@ import {
 
 export class ApiError extends Error {
   readonly status: number
-  constructor(status: number, message: string) {
+  /** What the server added beside its message: that a link wants its password, say. */
+  readonly detail: Record<string, unknown>
+  constructor(status: number, message: string, detail: Record<string, unknown> = {}) {
     super(message)
     this.status = status
+    this.detail = detail
   }
 }
 
@@ -38,8 +50,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (!res.ok) {
-    const error = (await res.json().catch(() => null)) as { error?: string } | null
-    throw new ApiError(res.status, error?.error ?? res.statusText)
+    const error = (await res.json().catch(() => null)) as ({ error?: string } & Record<string, unknown>) | null
+    throw new ApiError(res.status, error?.error ?? res.statusText, error ?? {})
   }
   const text = await res.text()
   return (text === '' ? undefined : JSON.parse(text)) as T
@@ -70,6 +82,26 @@ export const mapPoints = () => call<MapPoints>('GET', api.map)
 export const uploadCheck = (checksums: string[]) => call<UploadCheckResponse>('POST', api.uploadCheck, { checksums })
 export const createUpload = (request: CreateUploadRequest) => call<CreateUploadResponse>('POST', api.uploads, request)
 export const completeUpload = (uploadId: string) => call<CompleteUploadResponse>('POST', `${api.uploads}/${uploadId}/complete`)
+export const links = (albumId?: string) => call<ShareLinkList>('GET', albumId ? `${api.links}?album=${encodeURIComponent(albumId)}` : api.links)
+export const createLink = (request: CreateLinkRequest) => call<ShareLink>('POST', api.links, request)
+export const updateLink = (id: string, patch: UpdateLinkRequest) => call<ShareLink>('PATCH', api.link(id), patch)
+export const revokeLink = (id: string) => call<void>('DELETE', api.link(id))
+export const serverSettings = () => call<ServerSettings>('GET', api.serverSettings)
+export const saveServerSettings = (settings: ServerSettings) => call<ServerSettings>('PUT', api.serverSettings, settings)
+
+/** A link's address: at the server's public address where one is set, else at the address this page was opened at. */
+export const linkUrl = (link: ShareLink) => link.url ?? `${location.origin}/s/${link.token}`
+
+/** What a link's page asks of the server, with no account: the link's secret is the only key. */
+export const share = {
+  view: (token: string) => call<ShareView>('GET', api.share(token)),
+  unlock: (token: string, password: string) => call<{ unlock: string }>('POST', `${api.share(token)}/unlock`, { password }),
+  join: (token: string, name: string) => call<JoinShareResponse>('POST', `${api.share(token)}/guest`, { name }),
+  remove: (token: string, assetId: string) => call<void>('DELETE', `${api.share(token)}/assets/${assetId}`),
+  createUpload: (token: string, request: CreateUploadRequest) => call<GuestUploadResponse>('POST', `${api.share(token)}/uploads`, request),
+  completeUpload: (token: string, uploadId: string) => call<GuestCompleteResponse>('POST', `${api.share(token)}/uploads/${uploadId}/complete`),
+}
+
 export const search = (q: string) => call<SearchResults>('GET', `${api.search}?q=${encodeURIComponent(q)}`)
 
 /** Applies ops and throws the server's reason if it refused one. */

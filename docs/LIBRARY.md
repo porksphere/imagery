@@ -49,7 +49,7 @@ D:\Pictures\Imagery\                 the root: you choose it
 │   │   ├── IMG_E1234.HEIC           the iPhone's edited version, beside the original
 │   │   ├── IMG_1234.AAE             the iPhone's adjustments
 │   │   └── IMG_1234.HEIC.xmp        what was changed in Imagery
-│   ├── Contributions\Lisbon 2026\   photos others added to Alice's shared album
+│   ├── Contributions\Lisbon 2026\   photos others added to Alice's shared album by its link
 │   └── Old camera\                  anything dropped in stays where it was put
 ├── Bob\…
 └── Shared\…                         everyone on the server sees this
