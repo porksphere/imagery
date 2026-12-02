@@ -220,6 +220,7 @@ final class BackupEngine: NSObject, URLSessionTaskDelegate, URLSessionDataDelega
   let store = BackupStore()
   var backgroundCompletion: (() -> Void)?
   private let lock = NSLock()
+  private var lastNotified: NSDictionary?
   private var running = false
   private var stopRequested = false
   private var waiters: [() -> Void] = []
@@ -618,8 +619,20 @@ final class BackupEngine: NSObject, URLSessionTaskDelegate, URLSessionDataDelega
     notify()
   }
 
+  /// Tells JavaScript only when the status has changed. Told the same thing again, the app could
+  /// answer it again, and the two would go round as fast as they can: that was the app's freezes.
   private func notify() {
     let status = self.status()
+    let current = status as NSDictionary
+    lock.lock()
+    let same = lastNotified?.isEqual(current) ?? false
+    if !same {
+      lastNotified = current
+    }
+    lock.unlock()
+    if same {
+      return
+    }
     Watchdog.shared.note("runner \(status["state"] ?? "") waiting \(status["waiting"] ?? 0) active \(status["active"] ?? 0)")
     DispatchQueue.main.async {
       NotificationCenter.default.post(name: Self.changed, object: nil, userInfo: status)

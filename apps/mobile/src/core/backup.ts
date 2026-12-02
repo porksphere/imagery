@@ -66,17 +66,21 @@ function requestsWaiting(): number {
   return database().getFirstSync<{ n: number }>(`SELECT count(*) AS n FROM local_asset l WHERE requested = 1 AND ${WAITING}`)?.n ?? 0
 }
 
-/** The runner needs the server, the token and the switch with no JavaScript running. With backup
- *  off it may still upload the photos chosen by hand, but finds no new ones by itself. */
+let configured: string | null = null
+
+/**
+ * The runner needs the server, the token and the switch with no JavaScript running. With backup
+ * off it may still upload the photos chosen by hand, but finds no new ones by itself. Sent only
+ * when it changes: the runner answers a configuration with its status, which this hears and
+ * configures from, and sent every time the two went round without end while backup was off.
+ */
 function configure(account: Account | null) {
   const chosen = !status.enabled && account !== null && requestsWaiting() > 0
-  ImageryMedia?.configureBackup?.(
-    account?.url ?? null,
-    account?.token ?? null,
-    account !== null && (status.enabled || chosen),
-    Constants.deviceName ?? null,
-    status.enabled,
-  )
+  const config = [account?.url ?? null, account?.token ?? null, account !== null && (status.enabled || chosen), Constants.deviceName ?? null, status.enabled] as const
+  const key = JSON.stringify(config)
+  if (key === configured) return
+  configured = key
+  ImageryMedia?.configureBackup?.(...config)
 }
 
 let installed = false
