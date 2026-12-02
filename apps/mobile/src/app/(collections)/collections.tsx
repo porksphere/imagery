@@ -1,6 +1,6 @@
 import { router, Stack } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
-import type { ReactNode } from 'react'
+import { type ReactNode, useEffect } from 'react'
 import { PlatformColor, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { AccessGate } from '@/components/AccessGate'
 import { useAccount } from '@/core/account'
@@ -9,6 +9,7 @@ import { useMapPoints } from '@/lib/map'
 import { type AlbumInfo, useAlbums } from '@/lib/albums'
 import { type Scope, scopeKey, useAssets } from '@/lib/library'
 import { promptNewAlbum, type ServerAlbum, useServerAlbums } from '@/lib/server-albums'
+import { linkCover, refreshLinks, useLinks } from '@/lib/share-links'
 
 const SIDE = 16
 const SPACING = 12
@@ -60,6 +61,15 @@ function AlbumTile({ album, size }: { album: AlbumInfo; size: number }) {
   )
 }
 
+function SharedLinksTile({ size }: { size: number }) {
+  const links = useLinks()
+  useEffect(() => {
+    void refreshLinks()
+  }, [])
+  const newest = links?.[0]
+  return <PinnedCard title="Shared Links" cover={newest && linkCover(newest)} badge="link" size={size} onPress={() => router.push('/links')} />
+}
+
 function CollectionsBody() {
   const { width } = useWindowDimensions()
   const albums = useAlbums()
@@ -99,6 +109,7 @@ function CollectionsBody() {
         <Section title="Utilities">
           <Pinned scope={{ kind: 'archive' }} title="Archive" size={size} badge="archivebox.fill" />
           <Pinned scope={{ kind: 'trash' }} title="Recently Deleted" size={size} badge="trash.fill" />
+          <SharedLinksTile size={size} />
         </Section>
       )}
     </ScrollView>

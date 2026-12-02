@@ -66,7 +66,7 @@ export function search(db: Db, libraries: string[], ownLibrary: string, query: s
     .prepare(
       `SELECT a.id, f.path, a.description, a.camera, a.place_city, a.place_area, a.place_region, a.place_country, a.taken_local, a.kind, a.favorite
        FROM asset a LEFT JOIN asset_file f ON f.asset_id = a.id AND f.role = 'original'
-       WHERE a.library_id IN (${marks}) AND a.deleted_at IS NULL AND a.ready = 1 AND a.archived = 0
+       WHERE a.library_id IN (${marks}) AND a.deleted_at IS NULL AND a.ready = 1 AND a.archived = 0 AND a.album_only = 0
        ORDER BY a.taken_local DESC, a.id DESC`,
     )
     .all(...libraries) as Row[]

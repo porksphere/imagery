@@ -63,6 +63,10 @@ D:\Pictures\Imagery\                 the root: you choose it
   under. `Shared/` belongs to everyone: every account sees it, and until each person has favorites
   of their own, nobody changes its photos from Imagery. Someone with an existing collection can instead point an
   account at any folder (`D:\Photos` for Alice).
+- **`Contributions/` holds what others added to an account's shared albums** by a link. Those
+  photos are the account's, but show in their albums and not in its Photos, map or search, as Google
+  Photos keeps them. It is the folder that says so, so it holds after a rebuild, and moving a file
+  out of `Contributions/` by hand brings it into Photos.
 - **Imagery places only files it receives:** phone uploads, web uploads, and photos others add
   to a shared album. They follow a template (see [Where received files go](#where-received-files-go)).
   Imagery never moves a file you put somewhere yourself.

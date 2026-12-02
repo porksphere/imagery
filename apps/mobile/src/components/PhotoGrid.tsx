@@ -25,6 +25,7 @@ import {
   removeFromServerAlbum,
   useServerAlbums,
 } from '@/lib/server-albums'
+import { startShareLink } from '@/lib/share-links'
 import { backedUpIds } from '@/core/backup'
 import { backUp, downloadToIPhone, removeFromIPhone } from '@/lib/back-up'
 import { dateRange, duration, itemCount } from '@/lib/format'
@@ -377,6 +378,9 @@ const GridHeader = memo(function GridHeader({
           )}
           {album && (
             <Stack.Toolbar.Menu inline>
+              <Stack.Toolbar.MenuAction icon="link" onPress={() => startShareLink({ kind: 'album', albumId: album, title })}>
+                Share Link
+              </Stack.Toolbar.MenuAction>
               <Stack.Toolbar.MenuAction
                 icon="pencil"
                 onPress={() => promptRenameAlbum(album, title, (name) => router.setParams({ title: name }))}
@@ -415,12 +419,30 @@ const GridHeader = memo(function GridHeader({
       )}
       {selecting && !inTrash && (
         <Stack.Toolbar>
-          <Stack.Toolbar.Button
-            icon="square.and.arrow.up"
-            accessibilityLabel="Share"
-            disabled={onPhone.length !== 1}
-            onPress={() => onPhone[0] && shareAsset(onPhone[0])}
-          />
+          {signedIn ? (
+            // Photos' Share, and a link to the photos for people with no account.
+            <Stack.Toolbar.Menu icon="square.and.arrow.up" accessibilityLabel="Share" disabled={selectedIds.length === 0}>
+              <Stack.Toolbar.MenuAction icon="square.and.arrow.up" disabled={onPhone.length !== 1} onPress={() => onPhone[0] && shareAsset(onPhone[0])}>
+                Share Photo
+              </Stack.Toolbar.MenuAction>
+              <Stack.Toolbar.MenuAction
+                icon="link"
+                onPress={() => {
+                  startShareLink({ kind: 'photos', ids: selectedIds })
+                  onDone()
+                }}
+              >
+                Share Link
+              </Stack.Toolbar.MenuAction>
+            </Stack.Toolbar.Menu>
+          ) : (
+            <Stack.Toolbar.Button
+              icon="square.and.arrow.up"
+              accessibilityLabel="Share"
+              disabled={onPhone.length !== 1}
+              onPress={() => onPhone[0] && shareAsset(onPhone[0])}
+            />
+          )}
           {signedIn && <Stack.Toolbar.Spacer />}
           {/* Photos' More: Add to Album, and here Archive, which is where Photos keeps Hide. */}
           {signedIn && (

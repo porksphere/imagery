@@ -20,7 +20,7 @@ export function useMapPoints(): MapPoints {
     let live = true
     void database()
       .getAllAsync<{ id: string; lat: number; lon: number }>(
-        `SELECT id, lat, lon FROM timeline_v1 WHERE archived = 0 AND lat IS NOT NULL AND lon IS NOT NULL
+        `SELECT id, lat, lon FROM timeline_v1 WHERE archived = 0 AND album_only = 0 AND lat IS NOT NULL AND lon IS NOT NULL
          ${signedIn ? '' : 'AND remote = 0'} ORDER BY sort DESC, id DESC`,
       )
       .then((rows) => {

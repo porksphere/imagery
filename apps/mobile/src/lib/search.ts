@@ -36,7 +36,7 @@ function places(words: string[], signedIn: boolean): Suggestion[] {
   // Every photo the Library shows, once: the server's named by the server, the phone's on the phone.
   const rows = database().getAllSync<PlaceRow>(
     `SELECT place_city, place_region, place_country, count(*) AS n FROM timeline_v1
-     WHERE archived = 0 AND place_country IS NOT NULL AND place_country != '' ${signedIn ? '' : 'AND remote = 0'}
+     WHERE archived = 0 AND album_only = 0 AND place_country IS NOT NULL AND place_country != '' ${signedIn ? '' : 'AND remote = 0'}
      GROUP BY place_city, place_region, place_country`,
   )
   // Towns, then regions, then countries, each counted over every photo in it, as Photos lists places.
@@ -63,7 +63,7 @@ function cameras(words: string[]): Suggestion[] {
   if (words.length === 0) return []
   const rows = database().getAllSync<{ camera: string; n: number }>(
     `SELECT camera, count(*) AS n FROM remote_asset
-     WHERE deleted_at IS NULL AND archived = 0 AND camera IS NOT NULL AND camera != '' GROUP BY camera`,
+     WHERE deleted_at IS NULL AND archived = 0 AND album_only = 0 AND camera IS NOT NULL AND camera != '' GROUP BY camera`,
   )
   return rows
     .filter((r) => words.every((w) => fold(r.camera).includes(w)))
@@ -73,7 +73,7 @@ function cameras(words: string[]): Suggestion[] {
 }
 
 function count(q: string, signedIn: boolean): number {
-  const where = ['archived = 0', ...searchConditions(q), ...(signedIn ? [] : ['remote = 0'])].join(' AND ')
+  const where = ['archived = 0', 'album_only = 0', ...searchConditions(q), ...(signedIn ? [] : ['remote = 0'])].join(' AND ')
   return database().getFirstSync<{ n: number }>(`SELECT count(*) AS n FROM timeline_v1 WHERE ${where}`)?.n ?? 0
 }
 

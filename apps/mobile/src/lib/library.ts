@@ -154,7 +154,8 @@ export function timelineQuery(scope: Scope, filter: Filter = 'all'): string | nu
               width, height, kind = 'live' AS live, 0 AS screenshot, taken_ms AS sort, 1 AS backed, archived
             FROM remote_asset WHERE deleted_at IS NOT NULL ${filterClause(filter)} ORDER BY sort, id`
   }
-  // The archive is its own place; everywhere else but an album leaves archived photos out.
+  // The archive is its own place; everywhere else but an album leaves archived photos out, and
+  // photos others added to a shared album (album_only) are in their album alone.
   const area =
     scope.kind === 'search'
       ? `AND ${['1 = 1', ...searchConditions(scope.q)].join(' AND ')}`
@@ -163,8 +164,8 @@ export function timelineQuery(scope: Scope, filter: Filter = 'all'): string | nu
       : ''
   const scoped =
     scope.kind === 'archive'
-      ? 'AND archived = 1'
-      : `AND archived = 0 ${area} ${
+      ? 'AND archived = 1 AND album_only = 0'
+      : `AND archived = 0 AND album_only = 0 ${area} ${
           scope.kind === 'favorites' ? 'AND favorite = 1' : scope.kind === 'videos' ? 'AND video = 1' : scope.kind === 'screenshots' ? 'AND screenshot = 1' : ''
         }`
   const signedIn = getValue('server.user') !== null

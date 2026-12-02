@@ -50,6 +50,11 @@ export const AssetV1 = z.object({
   place: PlaceV1.nullable().optional(),
   /** The camera, as its make and model name it ("Apple iPhone 15 Pro"). */
   camera: z.string().nullable().optional(),
+  /**
+   * Added to a shared album by someone else, and kept out of Photos: it shows in its albums only.
+   * Absent from a server older than share links.
+   */
+  albumOnly: z.boolean().optional(),
 })
 export type AssetV1 = z.infer<typeof AssetV1>
 

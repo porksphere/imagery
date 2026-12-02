@@ -24,6 +24,7 @@ import { setArchived } from '@/lib/archive'
 import { useAccount } from '@/core/account'
 import { useAlbums } from '@/lib/albums'
 import { addToServerAlbum, promptNewAlbum, removeFromServerAlbum, useServerAlbums } from '@/lib/server-albums'
+import { startShareLink } from '@/lib/share-links'
 import { isBackedUp } from '@/core/backup'
 import { backUp, downloadToIPhone, removeFromIPhone } from '@/lib/back-up'
 import { placeTitle } from '@imagery/places'
@@ -642,6 +643,9 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                     Back Up
                   </Stack.Toolbar.MenuAction>
                 )}
+                <Stack.Toolbar.MenuAction icon="link" onPress={() => startShareLink({ kind: 'photos', ids: [current.id] })}>
+                  Share Link
+                </Stack.Toolbar.MenuAction>
               </Stack.Toolbar.Menu>
             )}
             {/* Signed in, Imagery's albums, any photo; signed out, the iPhone's own, its photos. */}

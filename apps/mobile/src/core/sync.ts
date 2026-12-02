@@ -154,8 +154,9 @@ export function saveRemote(asset: AssetV1): void {
   db.runSync(
     `INSERT OR REPLACE INTO remote_asset
        (id, checksum, kind, taken_local, taken_offset, taken_ms, shot_sec, dims, width, height, duration_ms, thumbhash,
-        favorite, archived, deleted_at, updated_at, lat, lon, place_city, place_area, place_region, place_country, camera, search_text)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        favorite, archived, deleted_at, updated_at, lat, lon, place_city, place_area, place_region, place_country, camera, search_text,
+        album_only)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     asset.id,
     asset.checksum,
     asset.kind,
@@ -184,6 +185,7 @@ export function saveRemote(asset: AssetV1): void {
         .filter(Boolean)
         .join(' '),
     ),
+    asset.albumOnly ? 1 : 0,
   )
   db.runSync('DELETE FROM remote_checksum WHERE asset_id = ?', asset.id)
   for (const checksum of new Set([asset.checksum, ...asset.checksums])) {

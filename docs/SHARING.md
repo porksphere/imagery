@@ -84,9 +84,10 @@ naming it makes it one of your albums. Turning off its last link removes it; the
   to add photos and is known after by a cookie (or `X-Imagery-Guest`).
 - **Guests' photos** go through the same part uploads as the apps, into
   `<owner>/Contributions/<album>/` (`Shared <date>` for a few photos' link), and join the album.
-  They are the owner's photos, in the owner's folder, so they show in the owner's Photos too. A
-  guest is never told whether the owner already has a photo: the upload answers only for the
-  album. A guest removing a photo takes it out of the album and puts it in the owner's trash, unless
+  They are the owner's, in the owner's folder, but stay out of the owner's Photos, map and search,
+  as Google Photos keeps them: they show in their album. Moving a file out of Contributions by hand
+  brings it into Photos (decided 2026-12-02). A guest is never told whether the owner already has a
+  photo: the upload answers only for the album. A guest removing a photo takes it out of the album and puts it in the owner's trash, unless
   the owner has since put it in an album of their own.
 - **Not yet:** approval before guests' photos appear, a verified email, notifying the owner, the
   link page's preview in messengers (OpenGraph), and the app's side.

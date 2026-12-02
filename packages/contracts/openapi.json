@@ -975,6 +975,9 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "albumOnly": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -1287,6 +1290,9 @@
                             "string",
                             "null"
                           ]
+                        },
+                        "albumOnly": {
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -1562,6 +1568,9 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "albumOnly": {
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -2423,6 +2432,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "albumOnly": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -2686,6 +2698,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "albumOnly": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -3095,6 +3110,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "albumOnly": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -3467,6 +3485,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "albumOnly": {
+                            "type": "boolean"
                           }
                         },
                         "required": [

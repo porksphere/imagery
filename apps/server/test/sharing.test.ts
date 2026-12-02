@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import {
@@ -8,9 +8,13 @@ import {
   type AssetList,
   type GuestUploadResponse,
   type JoinShareResponse,
+  type MapPoints,
+  type SearchResults,
   type ShareLink,
   type ShareLinkList,
   type ShareView,
+  type TimelineBucket,
+  type TimelineBuckets,
 } from '@imagery/contracts'
 import { sha256File } from '../src/library/hash.ts'
 import { type Harness, harness, makePhoto, outside } from './helpers.ts'
@@ -160,6 +164,30 @@ describe('share links', () => {
     assert.equal((await anon('DELETE', `${api.share(collect.token)}/assets/${assetId}`, { guest: sam })).status, 204)
     assert.ok(!(await view(collect.token)).assets.some((a) => a.id === assetId))
     assert.ok((await h.json<AssetList>('GET', api.trash)).assets.some((a) => a.id === assetId))
+  })
+
+  it("keeps guests' photos out of the owner's Photos, map and search, until the owner moves the file out of Contributions", async () => {
+    const collect = await link({ albumId, access: 'add' })
+    const ana = await joinAs(collect.token, 'Ana')
+    const photo = await makePhoto(h.server, outside('anas-castle.jpg'), { color: { r: 20, g: 220, b: 90 }, tags: LISBON })
+    const { assetId } = (await ((await guestUpload(collect.token, ana, photo, 'castle.jpg')) as Response).json()) as { assetId: string }
+    await h.settle()
+
+    const inPhotos = async () => {
+      const ids: string[] = []
+      for (const { month } of (await h.json<TimelineBuckets>('GET', api.buckets)).buckets) ids.push(...(await h.json<TimelineBucket>('GET', api.bucket(month))).ids)
+      return ids.includes(assetId)
+    }
+    assert.equal(await inPhotos(), false)
+    assert.ok(!(await h.json<MapPoints>('GET', api.map)).ids.includes(assetId))
+    assert.ok(!(await h.json<SearchResults>('GET', `${api.search}?q=castle`)).assets.some((a) => a.id === assetId))
+    assert.equal((await h.assets()).get(assetId)?.albumOnly, true)
+    assert.ok((await view(collect.token)).assets.some((a) => a.id === assetId))
+
+    renameSync(join(h.root, 'Alice', 'Contributions', 'Lisbon', 'castle.jpg'), join(h.root, 'Alice', 'castle.jpg'))
+    await h.settle()
+    assert.equal(await inPhotos(), true)
+    assert.equal((await h.assets()).get(assetId)?.albumOnly, false)
   })
 
   it('shares a few photos as an album only the link shows, until it is given a name', async () => {

@@ -4,12 +4,16 @@ import {
   type AssetV1,
   AuthStatus,
   CompleteUploadResponse,
+  type CreateLinkRequest,
   type CreateUploadRequest,
   CreateUploadResponse,
   type Credentials,
   FeedEvent,
   type Op,
   Session,
+  ShareLink,
+  ShareLinkList,
+  type UpdateLinkRequest,
   UploadCheckResponse,
 } from '@imagery/contracts'
 
@@ -98,6 +102,24 @@ export class ServerClient {
   async complete(uploadId: string): Promise<AssetV1> {
     const response = await this.#request(`${api.uploads}/${uploadId}/complete`, { method: 'POST' })
     return CompleteUploadResponse.parse(await response.json()).asset
+  }
+
+  /** The account's share links, the newest first; an album's alone when one is named. */
+  async links(albumId?: string): Promise<ShareLink[]> {
+    const path = albumId ? `${api.links}?album=${encodeURIComponent(albumId)}` : api.links
+    return ShareLinkList.parse(await (await this.#request(path)).json()).links
+  }
+
+  async createLink(request: CreateLinkRequest): Promise<ShareLink> {
+    return ShareLink.parse(await (await this.#request(api.links, { json: request })).json())
+  }
+
+  async updateLink(id: string, patch: UpdateLinkRequest): Promise<ShareLink> {
+    return ShareLink.parse(await (await this.#request(api.link(id), { method: 'PATCH', json: patch })).json())
+  }
+
+  async revokeLink(id: string): Promise<void> {
+    await this.#request(api.link(id), { method: 'DELETE' })
   }
 
   /** Changes to assets, each applied once however often it is sent (its `opId` says which). */

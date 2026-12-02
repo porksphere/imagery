@@ -17,6 +17,7 @@ interface AssetJoinRow {
   thumbhash: string | null
   favorite: number
   archived: number
+  album_only: number
   rating: number | null
   description: string | null
   deleted_at: number | null
@@ -59,6 +60,7 @@ export function loadAsset(db: Db, id: string): (AssetV1 & { ready: boolean }) | 
     thumbhash: row.thumbhash,
     favorite: row.favorite === 1,
     archived: row.archived === 1,
+    albumOnly: row.album_only === 1,
     rating: row.rating,
     description: row.description,
     deletedAt: row.deleted_at,
@@ -184,7 +186,7 @@ export function compactFeed(db: Db, deleteRetentionMs = DELETE_RETENTION_MS): { 
   })()
 }
 
-const LISTED = 'deleted_at IS NULL AND ready = 1 AND archived = 0'
+const LISTED = 'deleted_at IS NULL AND ready = 1 AND archived = 0 AND album_only = 0'
 
 export function mapPoints(db: Db, libraries: string[]): MapPoints {
   const points: MapPoints = {

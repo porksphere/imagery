@@ -262,6 +262,34 @@ const migrations: string[] = [
   ALTER TABLE album_asset ADD COLUMN added_by_guest TEXT REFERENCES guest(id) ON DELETE SET NULL;
   ALTER TABLE upload ADD COLUMN guest_id TEXT REFERENCES guest(id) ON DELETE CASCADE;
   `,
+  `
+  -- A photo whose original is in its account's Contributions folder was added to a shared album by
+  -- someone else: it shows in its albums, not in Photos, the map or a search (docs/LIBRARY.md).
+  -- Worked out from where the file is, so the folder says it after a rebuild, and moving the file
+  -- out of Contributions by hand brings the photo into Photos.
+  ALTER TABLE asset ADD COLUMN album_only INTEGER NOT NULL DEFAULT 0;
+
+  CREATE TRIGGER asset_album_only_added AFTER INSERT ON asset_file WHEN NEW.role = 'original'
+  BEGIN
+    UPDATE asset SET album_only = coalesce((
+      SELECT lower(substr(NEW.path, 1, length(l.folder) + 15)) = lower(l.folder || '/Contributions/')
+      FROM library l WHERE l.id = asset.library_id), 0)
+    WHERE id = NEW.asset_id;
+  END;
+
+  CREATE TRIGGER asset_album_only_moved AFTER UPDATE OF path ON asset_file WHEN NEW.role = 'original'
+  BEGIN
+    UPDATE asset SET album_only = coalesce((
+      SELECT lower(substr(NEW.path, 1, length(l.folder) + 15)) = lower(l.folder || '/Contributions/')
+      FROM library l WHERE l.id = asset.library_id), 0)
+    WHERE id = NEW.asset_id;
+  END;
+
+  UPDATE asset SET album_only = 1 WHERE EXISTS (
+    SELECT 1 FROM asset_file f JOIN library l ON l.id = asset.library_id
+    WHERE f.asset_id = asset.id AND f.role = 'original'
+      AND lower(substr(f.path, 1, length(l.folder) + 15)) = lower(l.folder || '/Contributions/'));
+  `,
 ]
 
 export function openDb(file: string): Db {

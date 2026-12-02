@@ -32,13 +32,23 @@ Share button and share sheet are where it starts.
   with a drop anywhere on the page. A password comes first where there is one. An expired, turned
   off or unknown link says so in words, with nothing of the album.
 
-## iOS (planned)
+## iOS
 
-- Share in an album's bar and in Select's toolbar offers Share Link, which opens the same choices
-  as a sheet and then the system share sheet with the link.
-- Sharing lists the links under Collections, with the same actions as swipe and context menu rows.
-- Opening a link in the app with no server shows the album beside the device's photos, and adds
-  from the camera roll where the link allows it.
+- **Share Link** is in an album's ⋯ menu (Imagery's albums), in Select's Share menu for the photos
+  picked, and in the viewer's More. Photos only on this iPhone aren't in a link: the sheet says how
+  many are left out, and with none on the server it asks to back up first.
+- **The sheet** ("Share Link", Cancel and Create in its bar) is a grouped form: the album's name or
+  "12 Photos"; People With the Link Can, View or Add Photos, a checkmark on the chosen one; Allow
+  Downloads and Show Locations switches; Link Ends, a row whose action sheet offers Never, In a
+  Day, In a Week, In 30 Days (Add Photos starts at 30 days); Require Password, a switch with a
+  secure field under it. Create makes the link and opens the system share sheet with it, then the
+  sheet closes. Made at a home address with no public address set, it says the link works at home
+  only first, with Share Anyway.
+- **Shared Links** (Collections → Utilities) lists every link with its cover, its name and a line
+  saying what it allows; a row's action sheet is Share Link, Copy Link and Turn Off Link (red,
+  confirmed). Changing what a link allows is the web app's, for now.
+- Later: opening a link in the app with no server shows the album beside the device's photos, and
+  adds from the camera roll where the link allows it.
 
 ## States
 

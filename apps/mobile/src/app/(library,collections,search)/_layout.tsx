@@ -34,6 +34,17 @@ export default function TabStack({ segment }: { segment: string }) {
       <Stack.Screen name={home.name} options={{ title: home.title }} />
       <Stack.Screen name="album/[id]" options={{ title: '' }} />
       <Stack.Screen name="map" options={{ title: 'Map', headerLargeTitle: false }} />
+      <Stack.Screen name="links" options={{ title: 'Shared Links', contentStyle: { backgroundColor: PlatformColor('systemGroupedBackground') } }} />
+      <Stack.Screen
+        name="share-link"
+        options={{
+          presentation: 'modal',
+          title: 'Share Link',
+          headerLargeTitle: false,
+          headerTransparent: false,
+          contentStyle: { backgroundColor: PlatformColor('systemGroupedBackground') },
+        }}
+      />
       <Stack.Screen
         name="account"
         options={{

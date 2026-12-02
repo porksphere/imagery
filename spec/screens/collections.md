@@ -31,6 +31,9 @@ Everything grouped: Apple Photos' Collections tab (iOS 26/27) is the reference.
       of its bottom bar, and Select the same, as Photos' Recently Deleted does; the bar's menu,
       Recover All and Delete All. Deleting for good asks first and can't be undone; the server
       keeps the photo's checksum so a phone that still has it doesn't upload it again.
+    - **Shared Links:** every link to an album or to a few photos (spec/screens/sharing.md), its
+      card showing the newest link's cover. A row's action sheet shares the link again, copies it,
+      or turns it off.
     (Later: Hidden, Duplicates. The phone's own Recently Deleted is Apple's and isn't open to apps.)
 - **Cards:** rounded with continuous corners, about 20pt on the small square cards and 26pt on the
   large memory cards. A card's title sits at its bottom-left in white over the picture.
