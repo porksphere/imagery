@@ -105,6 +105,25 @@ export function linkById(id: string): ShareLink | null {
   return links?.find((l) => l.id === id) ?? null
 }
 
+/** The account's own link with this secret, read fresh: a link someone opens may be one they made. */
+export async function ownLinkByToken(token: string): Promise<ShareLink | null> {
+  if (!serverClient()) return null
+  await refreshLinks().catch(() => {})
+  return links?.find((l) => l.token === token) ?? null
+}
+
+/** Opens what one of the account's own links shares: its album, or for a few photos, Shared Links. */
+export function openOwnLink(link: ShareLink, how: 'push' | 'replace' = 'push'): void {
+  const go = how === 'replace' ? router.replace : router.push
+  if (link.selection) go('/links')
+  else go({ pathname: '/album/[id]', params: { id: `server-album:${link.albumId}`, title: link.name } })
+}
+
+/** The secrets of the account's links as last read, for telling its own from others'. */
+export function ownTokens(): Set<string> {
+  return new Set((links ?? []).map((l) => l.token))
+}
+
 function replaceLink(link: ShareLink) {
   links = links?.map((l) => (l.id === link.id ? link : l)) ?? [link]
   announce()

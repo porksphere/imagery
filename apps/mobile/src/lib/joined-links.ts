@@ -1,9 +1,10 @@
-import { api, type GuestUploadResponse, type JoinShareResponse, type SharedAsset, type ShareView } from '@imagery/contracts'
+import { api, type GuestUploadResponse, type JoinShareResponse, type SharedAsset, type ShareLink, type ShareView } from '@imagery/contracts'
 import { File, Paths } from 'expo-file-system'
 import type { ImagePickerAsset } from 'expo-image-picker'
 import { useSyncExternalStore } from 'react'
 import { database } from '@/core/db'
 import { ImageryMedia } from '../../modules/imagery-media'
+import { ownLinkByToken, ownTokens } from './share-links'
 
 /**
  * Links to other people's albums opened on this iPhone (docs/SHARING.md → The app with no server):
@@ -129,14 +130,32 @@ const update = (token: string, sql: string, ...values: (string | number | null)[
   reload()
 }
 
-/** Keeps a link on this iPhone and reads its album. Resolves with its token. */
-export async function addLink(text: string): Promise<string> {
+/**
+ * Keeps a link on this iPhone and reads its album; resolves with its token. One the signed-in
+ * account made itself isn't someone else's album to keep: it resolves with that link instead.
+ */
+export async function addLink(text: string): Promise<{ token: string } | { own: ShareLink }> {
   const parsed = parseLink(text)
   if (!parsed) throw new LinkError(400, "That isn't a link to an Imagery album.")
+  const own = await ownLinkByToken(parsed.token)
+  if (own) {
+    forgetLink(parsed.token)
+    return { own }
+  }
   database().runSync('INSERT OR IGNORE INTO joined_link (base, token, added_at) VALUES (?, ?, ?)', parsed.base, parsed.token, Date.now())
   reload()
   await refreshLink(parsed.token).catch(() => {})
-  return parsed.token
+  return { token: parsed.token }
+}
+
+/** Takes the account's own links out of Shared With You, where an earlier build kept them. */
+export function forgetOwnLinks(): void {
+  const own = ownTokens()
+  if (version === 0) reload()
+  const kept = links.filter((l) => own.has(l.token))
+  if (kept.length === 0) return
+  for (const link of kept) database().runSync('DELETE FROM joined_link WHERE token = ?', link.token)
+  reload()
 }
 
 export function forgetLink(token: string): void {

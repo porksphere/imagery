@@ -59,7 +59,9 @@ Share button and share sheet are where it starts.
 - **Opening someone's link in the app,** with or without a server of this iPhone's own: a link's
   page in Safari offers Open in the Imagery app (`imagery://link?url=…`), and Collections' Open
   Shared Album takes the link on the clipboard or one pasted in. The album then stays under Shared
-  With You in Collections, read from its link's server each time it opens or is pulled down.
+  With You in Collections, read from its link's server each time it opens or is pulled down. A
+  link the signed-in account made itself opens the album it shares instead (Shared Links, for a few
+  photos), and is never kept under Shared With You.
   - Its page: the album's name as the large title, "Shared by Alice · 12 items" (and "You're
     adding as Sam" once named), and its photos as a square grid, thumbhashes until they load.
     A password is asked for first (Enter Password); an expired or turned-off link says so.

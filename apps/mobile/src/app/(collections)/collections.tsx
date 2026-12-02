@@ -9,8 +9,8 @@ import { useMapPoints } from '@/lib/map'
 import { type AlbumInfo, useAlbums } from '@/lib/albums'
 import { type Scope, scopeKey, useAssets } from '@/lib/library'
 import { promptNewAlbum, type ServerAlbum, useServerAlbums } from '@/lib/server-albums'
-import { linkCover, refreshLinks, useLinks } from '@/lib/share-links'
-import { addLink, type JoinedLink, linkMedia, parseLink, refreshLink, useJoinedLinks } from '@/lib/joined-links'
+import { linkCover, openOwnLink, refreshLinks, useLinks } from '@/lib/share-links'
+import { addLink, forgetOwnLinks, type JoinedLink, linkMedia, parseLink, refreshLink, useJoinedLinks } from '@/lib/joined-links'
 import * as Clipboard from 'expo-clipboard'
 
 const SIDE = 16
@@ -90,8 +90,9 @@ function JoinedTile({ link, size }: { link: JoinedLink; size: number }) {
 async function openSharedLink() {
   const open = async (text: string) => {
     try {
-      const token = await addLink(text)
-      router.push({ pathname: '/shared/[token]', params: { token } })
+      const added = await addLink(text)
+      if ('own' in added) openOwnLink(added.own)
+      else router.push({ pathname: '/shared/[token]', params: { token: added.token } })
     } catch (error) {
       Alert.alert("Couldn't Open the Link", error instanceof Error ? error.message : String(error))
     }
@@ -117,6 +118,7 @@ function CollectionsBody() {
   const places = useMapPoints()
   const joined = useJoinedLinks()
   useEffect(() => {
+    if (account) void refreshLinks().then(forgetOwnLinks, () => {})
     for (const link of joined) void refreshLink(link.token).catch(() => {})
     // Each link's album is read once as Collections opens, not on every change to the list.
   }, [])
