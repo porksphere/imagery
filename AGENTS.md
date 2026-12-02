@@ -13,7 +13,9 @@ moves away from it.
 - `apps/web`: the web app, React and Vite, served by the server in production.
 - `apps/mobile`: the iOS and Android app, Expo SDK 58 with expo-router. Built in CI on macOS; it
   hot-reloads from any OS through the dev client (docs/ARCHITECTURE.md → Iterating without a Mac).
-- `packages/contracts`: the API and sync event types as zod schemas, imported by all of them.
+- `packages/contracts`: the API and sync event types as zod schemas, and the folder's file rules
+  (`files.ts`: which files are media, which belong together), imported by all of them.
+- `packages/places`: names places offline from the GeoNames list Imagery publishes monthly.
 - `spec/`: a spec per screen, and the parity list.
 
 # Rules the code depends on

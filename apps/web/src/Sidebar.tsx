@@ -1,4 +1,4 @@
-import { Archive, Images, Library, Map as MapIcon, Plus, Trash2 } from 'lucide-react'
+import { Archive, Images, Library, Map as MapIcon, Plus, Settings, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { createAlbum, refreshAlbums, useAlbums } from './albums.ts'
 import { PromptDialog } from './Dialog.tsx'
@@ -61,6 +61,12 @@ export function Sidebar({ route, open, onClose }: { route: Route; open: boolean;
             <span className="side-count">{a.count.toLocaleString()}</span>
           </a>
         ))}
+        <div className="side-foot">
+          <a {...item('/settings', route.kind === 'settings')}>
+            <Settings size={20} />
+            Settings
+          </a>
+        </div>
       </nav>
       {naming && (
         <PromptDialog

@@ -23,6 +23,7 @@ import { dateFromFilename, localAt, type TakenDate } from './media/dates.ts'
 import { dateFromTags } from './media/metadata.ts'
 
 export const PART_SIZE = 16 * 1024 * 1024
+const ABANDONED_MS = 7 * 24 * 60 * 60_000
 
 interface UploadRow {
   id: string
@@ -178,7 +179,11 @@ export class Uploads {
       renameSync(staged[i]!, toAbs(this.#library.root, rel))
       return { role: f.role, rel, checksum: f.checksum }
     })
-    return this.#library.recordReceived(library, received, date, { takenAt: request.takenAt, takenOffset: request.takenOffset })
+    // A browser's modified time is kept as a phone's clock is, so the metadata job doesn't later
+    // prefer the month of the folder this very date chose.
+    const modified = date.source === 'file' && request.modifiedAt !== undefined
+    const hint = modified ? { takenAt: request.modifiedAt, takenOffset: date.offset ?? undefined } : { takenAt: request.takenAt, takenOffset: request.takenOffset }
+    return this.#library.recordReceived(library, received, date, hint)
   }
 
   async #date(path: string, name: string, request: CreateUploadRequest): Promise<TakenDate> {
@@ -202,9 +207,16 @@ export class Uploads {
     }
     const fromName = dateFromFilename(name)
     if (fromName) return { ...fromName, offset: null, source: 'filename' }
-    const now = Date.now()
-    const offset = -new Date(now).getTimezoneOffset()
-    return { local: localAt(now, offset), offset, precision: 'exact', source: 'file' }
+    const at = request.modifiedAt ?? Date.now()
+    const offset = request.modifiedOffset ?? -new Date(at).getTimezoneOffset()
+    return { local: localAt(at, offset), offset, precision: 'exact', source: 'file' }
+  }
+
+  /** Gives up uploads begun over a week ago and never completed (a tab closed, a phone gone), and their parts. */
+  sweep(now = Date.now()): number {
+    const old = this.#db.prepare('SELECT id FROM upload WHERE created_at < ?').all(now - ABANDONED_MS) as { id: string }[]
+    for (const { id } of old) this.#discard(id)
+    return old.length
   }
 
   #discard(uploadId: string): void {

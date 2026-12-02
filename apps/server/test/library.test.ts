@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
-import { api, type LibraryStatus, type TimelineBucket, type TimelineBuckets, type UploadCheckResponse } from '@imagery/contracts'
+import { api, type CreateUploadResponse, type LibraryStatus, type TimelineBucket, type TimelineBuckets, type UploadCheckResponse } from '@imagery/contracts'
 import { sha256File } from '../src/library/hash.ts'
 import { type Harness, harness, makePhoto, makeVideo, outside } from './helpers.ts'
 
@@ -53,6 +53,30 @@ describe('uploads', () => {
     assert.equal(asset.path, 'Alice/2025/2025-07/photo.jpg')
     await h.server.jobs.drain()
     assert.equal((await h.assets()).get(asset.id)!.takenLocal, '2025-07-04T19:30:00')
+  })
+
+  it("dates a browser's file with no date of its own by when it was last modified, after a date in its name", async () => {
+    const plain = await makePhoto(h.server, outside('scan.jpg'), { color: { r: 4, g: 4, b: 4 } })
+    const modified = { modifiedAt: Date.UTC(2019, 2, 10, 12, 0), modifiedOffset: 60 }
+    const asset = await h.upload(plain, 'scan.jpg', [], modified)
+    assert.equal(asset.path, 'Alice/2019/2019-03/scan.jpg')
+    await h.server.jobs.drain()
+    assert.equal((await h.assets()).get(asset.id)!.takenLocal, '2019-03-10T13:00:00')
+    const named = await makePhoto(h.server, outside('IMG_20210805_101500.jpg'), { color: { r: 5, g: 5, b: 5 } })
+    assert.equal((await h.upload(named, 'IMG_20210805_101500.jpg', [], modified)).path, 'Alice/2021/2021-08/IMG_20210805_101500.jpg')
+  })
+
+  it('gives up an upload left unfinished for a week, parts and all', async () => {
+    const created = await h.json<CreateUploadResponse>('POST', api.uploads, {
+      files: [{ role: 'original', name: 'left.jpg', size: 10, checksum: 'a'.repeat(64) }],
+    })
+    assert.equal(created.status, 'upload')
+    if (created.status !== 'upload') return
+    assert.equal((await h.request('PUT', `${api.uploads}/${created.uploadId}/files/0/parts/0`, new Uint8Array(10))).status, 204)
+    assert.equal(h.server.uploads.sweep(Date.now() + 6 * 24 * 60 * 60_000), 0)
+    assert.equal(h.server.uploads.sweep(Date.now() + 8 * 24 * 60 * 60_000), 1)
+    assert.ok(!existsSync(join(h.server.config.dataDir, 'uploads', created.uploadId)))
+    assert.equal((await h.request('POST', `${api.uploads}/${created.uploadId}/complete`)).status, 404)
   })
 
   it("keeps a Live Photo's still and video together under one name", async () => {

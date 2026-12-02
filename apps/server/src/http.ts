@@ -1,5 +1,5 @@
 import { createReadStream, existsSync, statSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { readFile, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { serveStatic } from '@hono/node-server/serve-static'
@@ -11,10 +11,13 @@ import {
   api,
   ApplyOpsRequest,
   AuthStatus,
+  ChangePassword,
   CreateUploadRequest,
   Credentials,
   FEED_CONTENT_TYPE,
   type LibraryStatus,
+  NewPassword,
+  type ServerInfo,
   type Session,
   UploadCheckRequest,
   type User,
@@ -23,7 +26,7 @@ import { albumDetail, listAlbums } from './albums.ts'
 import { renamePlaces } from './places.ts'
 import { search } from './search.ts'
 import { FEED_WAIT_MAX_S, feed, listAssets, loadAsset, mapPoints, timelineBucket, timelineBuckets, waitForFeed } from './assets.ts'
-import { createSession, createUser, endSession, HttpError, login, ownLibrary, sessionUser, userCount, visibleLibraries } from './auth.ts'
+import { checkPassword, createSession, createUser, endSession, HttpError, listAccounts, login, ownLibrary, sessionUser, setPassword, userCount, visibleLibraries } from './auth.ts'
 import { openapi } from '@imagery/contracts/openapi'
 import { applyOps } from './ops.ts'
 import type { Server } from './server.ts'
@@ -101,6 +104,32 @@ export function createApp(server: Server): Hono<Env> {
   })
 
   app.get(api.me, authed, (c) => c.json(c.get('user')))
+
+  app.post(api.myPassword, authed, async (c) => {
+    const body = ChangePassword.parse(await c.req.json())
+    if (!checkPassword(db, c.get('user').id, body.current)) throw new HttpError(403, 'the current password is wrong')
+    setPassword(db, c.get('user').id, body.password, c.get('token'))
+    return c.body(null, 204)
+  })
+
+  app.get(api.users, authed, admin, (c) => c.json({ accounts: listAccounts(db) }))
+
+  app.put(`${api.users}/:id/password`, authed, admin, async (c) => {
+    const body = NewPassword.parse(await c.req.json())
+    const id = c.req.param('id')
+    setPassword(db, id, body.password, id === c.get('user').id ? c.get('token') : undefined)
+    return c.body(null, 204)
+  })
+
+  app.get(api.serverInfo, authed, admin, async (c) => {
+    const disk = await statfs(config.libraryRoot).catch(() => null)
+    const info: ServerInfo = {
+      libraryRoot: config.libraryRoot,
+      freeBytes: disk ? disk.bavail * disk.bsize : null,
+      totalBytes: disk ? disk.blocks * disk.bsize : null,
+    }
+    return c.json(info)
+  })
 
   app.post(api.users, authed, admin, async (c) => {
     const body = Credentials.parse(await c.req.json())

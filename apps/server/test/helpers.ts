@@ -27,7 +27,7 @@ export interface Harness {
   json<T>(method: string, path: string, body?: unknown): Promise<T>
   feed(cursor?: string): Promise<{ events: FeedEvent[]; cursor: string }>
   assets(): Promise<Map<string, AssetV1>>
-  upload(abs: string, name: string, extra?: { role: UploadFileRole; abs: string; name: string }[], hints?: { takenAt?: number; takenOffset?: number }): Promise<AssetV1>
+  upload(abs: string, name: string, extra?: { role: UploadFileRole; abs: string; name: string }[], hints?: { takenAt?: number; takenOffset?: number; modifiedAt?: number; modifiedOffset?: number }): Promise<AssetV1>
   /** Throws the database away and starts a fresh server on the same folder, as after losing it. */
   rebuild(): Promise<void>
   close(): Promise<void>

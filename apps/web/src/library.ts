@@ -17,13 +17,18 @@ export function useLibraryVersion(): number {
   )
 }
 
+/** Tells each page that photos came or went, so it reads its list again. */
+export function libraryChanged(): void {
+  version++
+  listeners.forEach((listener) => listener())
+}
+
 const photos = (n: number) => (n === 1 ? '1 photo' : `${n.toLocaleString()} photos`)
 
 async function apply(what: string, ops: Op[], done: string): Promise<boolean> {
   try {
     for (let i = 0; i < ops.length; i += 500) await change(ops.slice(i, i + 500))
-    version++
-    listeners.forEach((listener) => listener())
+    libraryChanged()
     toast(done)
     return true
   } catch (err) {

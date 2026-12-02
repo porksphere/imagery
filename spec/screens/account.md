@@ -15,6 +15,11 @@ profile picture.
   the server's words.
 - **Signed in:** Server (Address, Signed in as), then Backup: a "Back Up This iPhone" switch and a
   status line, then Free Up Space where anything can be freed, then Sign Out in red on its own.
+- **Place Names:** in its own group, signed in or not: "GeoNames" with the date of the list this
+  iPhone names places by ("Downloading…" or "Not downloaded yet" before it has one), "Last
+  checked", and "Check for Update", which looks for a newer list now (the phone also looks once a
+  week by itself). The footer says why the last look failed, or what the look found, or that a
+  photo's location is never sent anywhere to be named.
 - **Copy Diagnostics:** in its own group at the bottom, signed in or not: copies a report of what a
   recording can't show (each grid's bounds, insets, content size and offset as UIKit has them, the
   last pinch's plan and a trace of its frames, each layer's scale, offset and opacity and the
@@ -56,4 +61,7 @@ profile picture.
 ## Differs by platform
 
 - **Android:** the same model, Material's components.
-- **Web:** the web app is the server's own; it signs in there and uploads instead.
+- **Web:** the web app is the server's own; it signs in there and uploads instead (the bar's
+  Upload, or a drop anywhere on the page). Its Settings page has the account and its password,
+  the server's list of places with Check for Update, and for an admin the library's health, the
+  disk and the accounts.

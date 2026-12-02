@@ -49,26 +49,7 @@ export function isIgnoredRel(rel: string): boolean {
   return rel.split('/').some(isIgnoredName)
 }
 
-export type FileClass = 'image' | 'raw' | 'video' | 'sidecar' | 'adjustments' | 'other'
-
-const IMAGE = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.heic', '.heif', '.avif', '.tif', '.tiff', '.bmp', '.jxl'])
-const RAW = new Set(['.dng', '.cr2', '.cr3', '.nef', '.nrw', '.arw', '.raf', '.orf', '.rw2', '.pef', '.srw', '.3fr', '.iiq'])
-const VIDEO = new Set(['.mp4', '.mov', '.m4v', '.3gp', '.mkv', '.webm', '.avi', '.mts', '.m2ts'])
-
-export function classify(name: string): FileClass {
-  const ext = extname(name).toLowerCase()
-  if (IMAGE.has(ext)) return 'image'
-  if (RAW.has(ext)) return 'raw'
-  if (VIDEO.has(ext)) return 'video'
-  if (ext === '.xmp') return 'sidecar'
-  if (ext === '.aae') return 'adjustments'
-  return 'other'
-}
-
-export function isMedia(name: string): boolean {
-  const c = classify(name)
-  return c === 'image' || c === 'raw' || c === 'video'
-}
+export { classify, type FileClass, isMedia } from '@imagery/contracts/files'
 
 /** Containers whose creation dates are UTC by specification rather than the camera's wall clock. */
 export function datesAreUtc(name: string): boolean {

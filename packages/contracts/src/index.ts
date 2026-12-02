@@ -137,6 +137,13 @@ export const CreateUploadRequest = z.object({
   /** The device's own capture time, used only when the file carries no date. Milliseconds UTC. */
   takenAt: z.number().int().optional(),
   takenOffset: z.number().int().optional(),
+  /**
+   * The file's own modification time, as a browser or a folder knows it: used only when neither the
+   * file nor its name carries a date, as the scanner uses a file's. Milliseconds UTC, and the
+   * uploader's UTC offset in minutes then.
+   */
+  modifiedAt: z.number().int().optional(),
+  modifiedOffset: z.number().int().optional(),
   deviceName: z.string().max(128).optional(),
 })
 export type CreateUploadRequest = z.infer<typeof CreateUploadRequest>
@@ -293,6 +300,33 @@ export const PlacesCheckResult = z.object({
 })
 export type PlacesCheckResult = z.infer<typeof PlacesCheckResult>
 
+/** An account as an admin sees it on the Settings page. */
+export const Account = User.extend({
+  createdAt: z.number().int(),
+  /** Photos and videos in its folder, not counting the trash. */
+  assets: z.number().int(),
+  /** Phones and browsers signed in to it. */
+  sessions: z.number().int(),
+})
+export type Account = z.infer<typeof Account>
+
+export const AccountList = z.object({ accounts: z.array(Account) })
+export type AccountList = z.infer<typeof AccountList>
+
+export const NewPassword = z.object({ password: z.string().min(8).max(256) })
+export type NewPassword = z.infer<typeof NewPassword>
+
+export const ChangePassword = NewPassword.extend({ current: z.string().max(256) })
+export type ChangePassword = z.infer<typeof ChangePassword>
+
+/** Where the library is and how much room is left on its disk (admins only). */
+export const ServerInfo = z.object({
+  libraryRoot: z.string(),
+  freeBytes: z.number().nullable(),
+  totalBytes: z.number().nullable(),
+})
+export type ServerInfo = z.infer<typeof ServerInfo>
+
 export const LibraryStatus = z.object({
   state: LibraryState,
   assets: z.number().int(),
@@ -312,6 +346,9 @@ export const api = {
   logout: '/api/auth/logout',
   me: '/api/auth/me',
   users: '/api/users',
+  userPassword: (id: string) => `/api/users/${id}/password`,
+  myPassword: '/api/auth/me/password',
+  serverInfo: '/api/server',
   uploadCheck: '/api/uploads/check',
   uploads: '/api/uploads',
   feed: '/api/sync/feed',

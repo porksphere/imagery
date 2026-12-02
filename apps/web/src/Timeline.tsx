@@ -157,7 +157,7 @@ export function Timeline() {
       {months?.length === 0 && (
         <div className="empty">
           <h2>No photos yet</h2>
-          <p>Drop photos into your folder in the library, or back up a phone, and they appear here.</p>
+          <p>Upload photos from this computer or drop them on the page, put them in your folder in the library, or back up a phone, and they appear here.</p>
         </div>
       )}
       {width > 0 &&

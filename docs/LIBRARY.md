@@ -153,10 +153,13 @@ made-up day.
 - **Reading order for the date:**
   1. the sidecar;
   2. the file's embedded metadata;
-  3. the filename;
-  4. a date in the folder's name, as an approximate month or year;
-  5. the file's own date. Filenames carry dates often enough to be worth reading: `IMG_20261128_…`,
-  `PXL_20261128…`, `Screenshot 2026-11-28 at …`.
+  3. for a phone's upload, the time the phone says it was taken;
+  4. the filename;
+  5. for a browser's upload, the file's modified time on the computer it came from;
+  6. a date in the folder's name, as an approximate month or year;
+  7. the file's own date. Filenames carry dates often enough to be worth reading: `IMG_20261128_…`,
+  `PXL_20261128…`, `Screenshot 2026-11-28 at …`. An upload's date comes before the folder's,
+  because the folder is chosen from that date.
 - **Writing changes into the photos themselves** is an opt-in setting per library, off by default
   (see [below](#writing-changes-into-the-photos-off-by-default)).
 - **Albums are not folders,** because a photo can be in many albums. Each album is a readable file,

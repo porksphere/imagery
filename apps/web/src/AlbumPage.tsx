@@ -169,7 +169,7 @@ export function AlbumPage({ id }: { id: string }) {
         <div className="empty">
           <h2>No photos in this album yet</h2>
           <p>
-            In <a {...linkTo('/')}>Photos</a>, choose Select, pick some, and add them to {name}.
+            Drop photos here to upload them into {name}, or in <a {...linkTo('/')}>Photos</a> choose Select, pick some, and add them.
           </p>
         </div>
       )}

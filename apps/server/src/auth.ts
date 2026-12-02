@@ -1,6 +1,6 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import type { User } from '@imagery/contracts'
+import type { Account, User } from '@imagery/contracts'
 import type { Db } from './db.ts'
 import { randomToken, sha256, uuidv7 } from './ids.ts'
 import { sanitizeName, toAbs } from './library/paths.ts'
@@ -64,6 +64,32 @@ export function createUser(db: Db, root: string, name: string, password: string,
   })()
   mkdirSync(toAbs(root, folder), { recursive: true })
   return { id, name, folder, isAdmin }
+}
+
+export function listAccounts(db: Db): Account[] {
+  const rows = db
+    .prepare(
+      `SELECT user.id, user.name, user.is_admin, user.created_at, library.folder,
+         (SELECT count(*) FROM asset WHERE asset.library_id = library.id AND asset.deleted_at IS NULL) AS assets,
+         (SELECT count(*) FROM session WHERE session.user_id = user.id) AS sessions
+       FROM user JOIN library ON library.owner_id = user.id ORDER BY user.created_at`,
+    )
+    .all() as (Omit<UserRow, 'password_hash'> & { created_at: number; assets: number; sessions: number })[]
+  return rows.map((r) => ({ id: r.id, name: r.name, folder: r.folder, isAdmin: r.is_admin === 1, createdAt: r.created_at, assets: r.assets, sessions: r.sessions }))
+}
+
+/** A new password signs out every device the account had, but the one that set it. */
+export function setPassword(db: Db, userId: string, password: string, keepToken?: string): void {
+  db.transaction(() => {
+    const changed = db.prepare('UPDATE user SET password_hash = ? WHERE id = ?').run(hashPassword(password), userId)
+    if (changed.changes === 0) throw new HttpError(404, 'no such account')
+    db.prepare('DELETE FROM session WHERE user_id = ? AND token_hash != ?').run(userId, keepToken ? sha256(keepToken) : '')
+  })()
+}
+
+export function checkPassword(db: Db, userId: string, password: string): boolean {
+  const row = db.prepare('SELECT password_hash FROM user WHERE id = ?').get(userId) as { password_hash: string } | undefined
+  return row !== undefined && verifyPassword(password, row.password_hash)
 }
 
 export function login(db: Db, name: string, password: string): User | null {

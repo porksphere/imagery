@@ -3,9 +3,11 @@ import { Menu, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { AlbumPage } from './AlbumPage.tsx'
 import { AlbumsPage } from './AlbumsPage.tsx'
+import { useAlbums } from './albums.ts'
 import { ListPage } from './ListPage.tsx'
 import { MapPage } from './MapPage.tsx'
 import { SearchPage } from './SearchPage.tsx'
+import { SettingsPage } from './SettingsPage.tsx'
 import { ApiError, authStatus, logout, me } from './api.ts'
 import { navigate, useRoute } from './router.ts'
 import { Sidebar } from './Sidebar.tsx'
@@ -13,6 +15,7 @@ import { SignIn } from './SignIn.tsx'
 import { StatusPill } from './StatusPill.tsx'
 import { Timeline } from './Timeline.tsx'
 import { Toasts } from './toast.tsx'
+import { DropTarget, UploadButton, UploadTray } from './Uploads.tsx'
 
 type Gate = { kind: 'loading' } | { kind: 'signed-out'; setupNeeded: boolean } | { kind: 'signed-in'; user: User }
 
@@ -20,6 +23,9 @@ export function App() {
   const [gate, setGate] = useState<Gate>({ kind: 'loading' })
   const route = useRoute()
   const [drawer, setDrawer] = useState(false)
+  const albums = useAlbums()
+  const albumId = route.kind === 'album' ? route.id : null
+  const albumName = albums?.find((a) => a.id === albumId)?.name ?? null
 
   useEffect(() => {
     me()
@@ -63,6 +69,7 @@ export function App() {
         </form>
         <StatusPill isAdmin={gate.user.isAdmin} />
         <span className="spacer" />
+        <UploadButton albumId={albumId} />
         <span className="who">{gate.user.name}</span>
         <button
           className="quiet"
@@ -83,8 +90,11 @@ export function App() {
           {(route.kind === 'archive' || route.kind === 'trash') && <ListPage which={route.kind} />}
           {route.kind === 'map' && <MapPage />}
           {route.kind === 'search' && <SearchPage q={route.q} />}
+          {route.kind === 'settings' && <SettingsPage user={gate.user} />}
         </div>
       </div>
+      <UploadTray />
+      <DropTarget albumId={albumId} albumName={albumName} />
       <Toasts />
     </div>
   )

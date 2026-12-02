@@ -127,3 +127,76 @@ export function ConfirmDialog({
     </Modal>
   )
 }
+
+export interface Field {
+  name: string
+  label: string
+  type?: 'text' | 'password'
+  autoComplete?: string
+}
+
+/** Asks for a few things at once: a new account's name and password, or a password twice. */
+export function FormDialog({
+  title,
+  hint,
+  fields,
+  confirm,
+  check,
+  onSubmit,
+  onClose,
+}: {
+  title: string
+  hint?: string
+  fields: Field[]
+  confirm: string
+  /** What is wrong with the values before they are sent, if anything. */
+  check?: (values: Record<string, string>) => string | null
+  onSubmit: (values: Record<string, string>) => Promise<void>
+  onClose: () => void
+}) {
+  const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.name, ''])))
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    const wrong = check?.(values) ?? null
+    if (wrong) return setError(wrong)
+    setBusy(true)
+    setError(null)
+    try {
+      await onSubmit(values)
+      onClose()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title={title} onClose={onClose}>
+      <form onSubmit={submit}>
+        {hint && <p className="hint">{hint}</p>}
+        {fields.map((f, i) => (
+          <input
+            key={f.name}
+            autoFocus={i === 0}
+            type={f.type ?? 'text'}
+            autoComplete={f.autoComplete}
+            value={values[f.name]}
+            placeholder={f.label}
+            aria-label={f.label}
+            onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
+          />
+        ))}
+        {error && <p className="error">{error}</p>}
+        <div className="dialog-actions">
+          <button type="button" className="quiet" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={busy || fields.some((f) => values[f.name] === '')}>
+            {confirm}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}

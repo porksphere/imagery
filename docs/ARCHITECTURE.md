@@ -276,12 +276,17 @@ add and remove sets, which commute. No CRDTs.
 3. **Check.** `POST /uploads/check {checksums}` reports each one as present, trashed,
    tombstoned (you deleted it) or missing.
 4. **Create.** `POST /uploads` names the asset's files (original, paired video, rendition) and
-   metadata, and returns an upload id and a plan of parts.
+   metadata, and returns an upload id and a plan of parts. A phone sends its capture time, used
+   when the file carries no date; a browser sends the file's modified time, used only when neither
+   the file nor its name carries one.
 5. **Transfer.** Each part is its own upload from a file on disk, which is the only kind of upload a
    background session runs. Most photos fit in one part, and create, transfer and complete then
    happen in one request.
 6. **Complete.** The server checks sizes and checksums, creates the asset with all its files at
    once (never half a Live Photo), and queues processing.
+
+An upload begun more than a week ago and never completed (a tab closed, a phone gone) is given up
+and its parts deleted.
 
 **Why parts, and not tus or the IETF resumable-upload draft:** URLSession has spoken the IETF draft
 natively since iOS 17, but the draft is still moving and needs a matching server. tus clients
@@ -567,7 +572,17 @@ resource. The server pairs and extracts them. Previews are SDR at first; HDR pre
   scrubber can jump to any year at once. Each bucket loads as compact columnar JSON (ids, ratios,
   thumbhashes, flags). This is the approach the Google Photos team described in "Building the Google
   Photos Web UI", and Immich's web app works the same way.
-- **Uploads:** drag and drop, hashed in a Web Worker, sent with the same part protocol.
+- **Uploads:** files or whole folders, picked or dropped anywhere on the page, into the album
+  being looked at if there is one. They are grouped by the scanner's own rules
+  (`@imagery/contracts/files`), so a Live Photo's still and video, or a RAW and its JPEG, go up as
+  one asset. They are hashed in a Web Worker with WebAssembly SHA-256, since `crypto.subtle` exists
+  only in a secure context and Imagery is as often opened over plain http at home. Then they are
+  checked and sent with the same part protocol. A photo already there is skipped, one in the trash
+  comes back out of it, a part lost to a dropped connection is sent again, and Retry sends only
+  the parts the server lacks.
+- **Settings:** your account and password for everyone. An admin also sees the library's health
+  (Scan Now, the missing to confirm), the disk, the list places are named by (Check for Update),
+  and the accounts (add one, set a password, which signs out its devices).
 - **Share pages:** the server renders a light HTML page with OpenGraph tags for each public link,
   so links preview in messengers.
 - A viewer with keyboard shortcuts, a map (MapLibre GL), and an installable PWA. The web app is

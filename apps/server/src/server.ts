@@ -64,8 +64,12 @@ export function createServer(config: Config): Server {
       }
       // Each list of places names the library once, the first one included.
       await places.start(() => void renamePlaces(db, places).catch(() => {}))
-      compactFeed(db)
-      compaction = setInterval(() => compactFeed(db), 24 * 60 * 60_000)
+      const daily = () => {
+        compactFeed(db)
+        uploads.sweep()
+      }
+      daily()
+      compaction = setInterval(daily, 24 * 60 * 60_000)
       compaction.unref()
       if (options.workers !== false) jobs.start()
       const scan = library.scanAll()

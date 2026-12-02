@@ -1,12 +1,19 @@
 import {
+  type AccountList,
   type AlbumDetail,
   type AlbumList,
   api,
   type ApplyOpsResponse,
   type AssetList,
   type MapPoints,
+  type PlacesCheckResult,
+  type ServerInfo,
   type SearchResults,
   type AuthStatus,
+  type CompleteUploadResponse,
+  type CreateUploadRequest,
+  type CreateUploadResponse,
+  type UploadCheckResponse,
   type LibraryStatus,
   type Op,
   type Session,
@@ -34,7 +41,8 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     const error = (await res.json().catch(() => null)) as { error?: string } | null
     throw new ApiError(res.status, error?.error ?? res.statusText)
   }
-  return res.status === 204 ? (undefined as T) : ((await res.json()) as T)
+  const text = await res.text()
+  return (text === '' ? undefined : JSON.parse(text)) as T
 }
 
 export const authStatus = () => call<AuthStatus>('GET', api.authStatus)
@@ -46,12 +54,22 @@ export const buckets = () => call<TimelineBuckets>('GET', api.buckets)
 export const bucket = (month: string) => call<TimelineBucket>('GET', api.bucket(month))
 export const libraryStatus = () => call<LibraryStatus>('GET', api.libraryStatus)
 export const confirmMissing = () => call<void>('POST', api.confirmMissing)
+export const scanNow = () => call<void>('POST', api.scan)
+export const checkPlaces = () => call<PlacesCheckResult>('POST', api.placesCheck)
+export const serverInfo = () => call<ServerInfo>('GET', api.serverInfo)
+export const accounts = () => call<AccountList>('GET', api.users)
+export const createAccount = (name: string, password: string) => call<User>('POST', api.users, { name, password })
+export const setAccountPassword = (id: string, password: string) => call<void>('PUT', api.userPassword(id), { password })
+export const changePassword = (current: string, password: string) => call<void>('POST', api.myPassword, { current, password })
 export const applyOps = (ops: Op[]) => call<ApplyOpsResponse>('POST', api.ops, { ops })
 export const albums = () => call<AlbumList>('GET', api.albums)
 export const album = (id: string) => call<AlbumDetail>('GET', api.album(id))
 export const archived = () => call<AssetList>('GET', api.archive)
 export const trashed = () => call<AssetList>('GET', api.trash)
 export const mapPoints = () => call<MapPoints>('GET', api.map)
+export const uploadCheck = (checksums: string[]) => call<UploadCheckResponse>('POST', api.uploadCheck, { checksums })
+export const createUpload = (request: CreateUploadRequest) => call<CreateUploadResponse>('POST', api.uploads, request)
+export const completeUpload = (uploadId: string) => call<CompleteUploadResponse>('POST', `${api.uploads}/${uploadId}/complete`)
 export const search = (q: string) => call<SearchResults>('GET', `${api.search}?q=${encodeURIComponent(q)}`)
 
 /** Applies ops and throws the server's reason if it refused one. */

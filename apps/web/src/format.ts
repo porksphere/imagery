@@ -31,3 +31,16 @@ export function placeholder(thumbhash: string | null): string | undefined {
   }
   return url
 }
+
+const byteUnits = ['bytes', 'KB', 'MB', 'GB', 'TB']
+
+/** "2.4 GB": a size as a person reads it, in powers of 1000 as Finder and Explorer's own count. */
+export function formatBytes(n: number): string {
+  let value = n
+  let unit = 0
+  while (value >= 1000 && unit < byteUnits.length - 1) {
+    value /= 1000
+    unit++
+  }
+  return unit === 0 ? `${n} bytes` : `${value < 10 ? value.toFixed(1) : Math.round(value)} ${byteUnits[unit]}`
+}
