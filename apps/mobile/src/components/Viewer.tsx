@@ -353,10 +353,11 @@ function VideoPage({
   height,
   onReady,
   active,
+  onPages,
   framed,
   onTap,
   onScrubbing,
-}: PageProps & { active: boolean; framed: Rect | null; onTap: () => void; onScrubbing: (on: boolean) => void }) {
+}: PageProps & { active: boolean; onPages: boolean; framed: Rect | null; onTap: () => void; onScrubbing: (on: boolean) => void }) {
   // expo-video plays a ph:// asset itself, asking PhotoKit for it and streaming it from iCloud
   // where it is only there; a video only on the server streams from it.
   const source = useMemo(() => remoteVideoSource(asset.id) ?? asset.id, [asset.id])
@@ -408,7 +409,9 @@ function VideoPage({
         {/* Its still, until the video has a picture: the player is black before then. */}
         {!ready && <Image source={imageSource(asset.id)} style={StyleSheet.absoluteFill} contentFit="contain" onLoad={onReady} />}
       </Animated.View>
-      <VideoControls player={player} frame={barFrame} visible={framed !== null && active} onScrubbing={onScrubbing} />
+      {/* The pages are hidden by their opacity while the photo is off them, and glass laid out
+          under that comes back flat: the bar waits until the photo has landed on them again. */}
+      <VideoControls player={player} frame={barFrame} visible={framed !== null && active && onPages} onScrubbing={onScrubbing} />
     </View>
   )
 }
@@ -435,6 +438,8 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const [open, setOpen] = useState(false)
   const [settled, setSettled] = useState(false)
   const [leaving, setLeaving] = useState(false)
+  // From a drag's start until the photo is back on the pages, which are hidden all that time.
+  const [lifted, setLifted] = useState(false)
   const [zoomed, setZoomed] = useState(false)
   const [playToken, setPlayToken] = useState(0)
   // The info panel: mounted while any of it shows, open once it has come up.
@@ -666,6 +671,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   // The tile is measured as the drag starts, so a release flies home without waiting on it.
   const beginDrag = useCallback(() => {
     setLeaving(true)
+    setLifted(true)
     if (current) home.current = measureTile(current.id)
   }, [current])
 
@@ -673,6 +679,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
     home.current = null
     setLeaving(false)
   }, [])
+  const setLiftedOff = useCallback(() => setLifted(false), [])
 
   // Kept between renders: the handler takes a new config as a new gesture, dropping a drag under way.
   // A drag down takes the photo away; up, it slides the photo up and the info panel up under it,
@@ -721,12 +728,12 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
         if (away) {
           runOnJS(close)()
         } else {
-          flyBack(f)
+          flyBack(f, setLiftedOff)
           runOnJS(endDrag)()
         }
       },
     }),
-    [settled, zoomed, f, beginDrag, close, endDrag, dragMode, infoOn, infoDrag],
+    [settled, zoomed, f, beginDrag, close, endDrag, setLiftedOff, dragMode, infoOn, infoDrag],
   )
   const pan = usePanGesture(panConfig)
 
@@ -952,7 +959,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                 getItemLayout={(_, i) => ({ length: page.width + PAGE_GAP, offset: (page.width + PAGE_GAP) * i, index: i })}
                 keyExtractor={(a) => a.id}
                 scrollEnabled={!scrubbing}
-                extraData={`${index}:${page.width}:${page.height}:${playToken}:${infoOpen}:${bars}:${infoShown}:${chrome ? `${chrome.x},${chrome.y},${chrome.width},${chrome.height}` : ''}`}
+                extraData={`${index}:${page.width}:${page.height}:${playToken}:${infoOpen}:${bars}:${lifted}:${infoShown}:${chrome ? `${chrome.x},${chrome.y},${chrome.width},${chrome.height}` : ''}`}
                 windowSize={3}
                 initialNumToRender={1}
                 maxToRenderPerBatch={2}
@@ -972,6 +979,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                           height={page.height}
                           onReady={onReady}
                           active={i === index && settled}
+                          onPages={!lifted}
                           framed={framedFor(item)}
                           onTap={infoOpen ? hideInfo : () => setControls((c) => !c)}
                           onScrubbing={setScrubbing}
