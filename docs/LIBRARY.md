@@ -49,7 +49,7 @@ D:\Pictures\Imagery\                 the root: you choose it
 │   │   ├── IMG_E1234.HEIC           the iPhone's edited version, beside the original
 │   │   ├── IMG_1234.AAE             the iPhone's adjustments
 │   │   └── IMG_1234.HEIC.xmp        what was changed in Imagery
-│   ├── Contributions\Lisbon 2026\   photos others added to Alice's shared album by its link
+│   ├── Contributions\Lisbon 2026\Sam\   what Sam added to Alice's shared album by its link
 │   └── Old camera\                  anything dropped in stays where it was put
 ├── Bob\…
 └── Shared\…                         everyone on the server sees this
@@ -63,10 +63,13 @@ D:\Pictures\Imagery\                 the root: you choose it
   under. `Shared/` belongs to everyone: every account sees it, and until each person has favorites
   of their own, nobody changes its photos from Imagery. Someone with an existing collection can instead point an
   account at any folder (`D:\Photos` for Alice).
-- **`Contributions/` holds what others added to an account's shared albums** by a link. Those
-  photos are the account's, but show in their albums and not in its Photos, map or search, as Google
-  Photos keeps them. It is the folder that says so, so it holds after a rebuild, and moving a file
-  out of `Contributions/` by hand brings it into Photos.
+- **`Contributions/` holds what others added to an account's shared albums** by a link, a folder
+  per album and in it a folder per guest. Those photos are the account's, but show in their albums
+  and not in its Photos, map or search, as Google Photos keeps them. It is the folder that says so,
+  so it holds after a rebuild, and moving a file out of `Contributions/` by hand brings it into
+  Photos. A guest is known by a token, never by a name, so two who give the same name get one each,
+  numbered as files are (`Sam`, `Sam (2)`), and a rebuilt library says who added each photo from
+  its guest's folder.
 - **Imagery places only files it receives:** phone uploads, web uploads, and photos others add
   to a shared album. They follow a template (see [Where received files go](#where-received-files-go)).
   Imagery never moves a file you put somewhere yourself.

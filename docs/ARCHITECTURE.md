@@ -188,8 +188,8 @@ taken at 11pm in Tokyo belongs to that day in Tokyo.
 
 ### Server tables (SQLite)
 
-`user`, `library`, `asset`, `asset_file`, `album`, `album_asset` (with `added_by`, and
-`added_by_guest`), `guest` (someone with no account, by the name they gave a link), `share_grant`
+`user`, `library`, `asset`, `asset_file`, `album`, `album_asset` (with `added_by`,
+`added_by_guest` and `added_by_name`), `guest` (someone with no account, by the name they gave a link), `share_grant`
 (who may do what to an album: a link's holder now, a person on the server or another server later,
 partner sharing included; see [SHARING.md](SHARING.md)), `identity` (remote, later), `remote_server`, `remote_scope`, `person`, `face` (bounding box, embedding, person),
 `asset_embedding` (model id, vector, in a `sqlite-vec` table), `asset_text` (OCR text, in an FTS5 index), `place` (offline

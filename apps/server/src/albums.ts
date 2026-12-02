@@ -228,10 +228,10 @@ export function importAlbumFiles(db: Db, root: string, libraries: LibraryRow[]):
           rel,
         )
         const find = db.prepare("SELECT asset_id FROM asset_file WHERE path = ? AND role = 'original'")
-        const add = db.prepare('INSERT OR IGNORE INTO album_asset (album_id, asset_id, added_at) VALUES (?, ?, ?)')
+        const add = db.prepare('INSERT OR IGNORE INTO album_asset (album_id, asset_id, added_at, added_by_name) VALUES (?, ?, ?, ?)')
         file.photos.forEach((path, i) => {
           const hit = find.get(path) as { asset_id: string } | undefined
-          if (hit) add.run(file.id, hit.asset_id, now + i)
+          if (hit) add.run(file.id, hit.asset_id, now + i, contributor(library.folder, path))
         })
         const cover = file.cover ? (find.get(file.cover) as { asset_id: string } | undefined) : undefined
         if (cover) db.prepare('UPDATE album SET cover_id = ? WHERE id = ?').run(cover.asset_id, file.id)
@@ -241,6 +241,14 @@ export function importAlbumFiles(db: Db, root: string, libraries: LibraryRow[]):
     }
   }
   return imported
+}
+
+/** Who added a photo through a link, from its place: `<account>/Contributions/<album>/<guest>/…`. */
+function contributor(folder: string, path: string): string | null {
+  const prefix = `${folder}/Contributions/`
+  if (path.slice(0, prefix.length).toLowerCase() !== prefix.toLowerCase()) return null
+  const rest = path.slice(prefix.length).split('/')
+  return rest.length >= 3 ? rest[1]! : null
 }
 
 /** An account's albums for a list: how many photos each shows, and the one on its card. */

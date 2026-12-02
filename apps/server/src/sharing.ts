@@ -245,24 +245,54 @@ export function isUnlocked(db: Db, grant: GrantRow, presented: string | undefine
 
 export const checkLinkPassword = (grant: GrantRow, password: string) => grant.password_hash !== null && verifyPassword(password, grant.password_hash)
 
-/** A guest joins a link that lets them add photos, by a name; their token is how they are known after. */
+export interface Guest extends ShareGuest {
+  /** Their folder under the album's in Contributions. */
+  folder: string
+}
+
+/**
+ * A guest joins a link that lets them add photos, by a name; their token is how they are known
+ * after, never the name. Two people may give the same one, so a name another guest of the album
+ * already has gets a number, as a file's does, and the guest's folder takes it too: Sam, Sam (2).
+ */
 export function joinLink(db: Db, link: OpenLink, name: string): { guest: ShareGuest; token: string } {
   if (link.grant.access !== 'add') throw new HttpError(403, 'this link is for looking only')
+  const taken = db
+    .prepare('SELECT g.name, g.folder FROM guest g JOIN share_grant s ON s.id = g.grant_id WHERE s.album_id = ?')
+    .all(link.album.id) as { name: string; folder: string | null }[]
+  const names = new Set(taken.map((t) => t.name.toLowerCase()))
+  const folders = new Set(taken.map((t) => (t.folder ?? '').toLowerCase()))
+  const base = name.trim()
+  let unique = base
+  for (let n = 2; names.has(unique.toLowerCase()) || folders.has(sanitizeName(unique, 'Guest').toLowerCase()); n++) unique = `${base} (${n})`
   const token = randomBytes(32).toString('base64url')
-  const guest = { id: uuidv7(), name: name.trim() }
-  db.prepare('INSERT INTO guest (id, grant_id, name, token_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(guest.id, link.grant.id, guest.name, sha256(token), Date.now())
+  const guest = { id: uuidv7(), name: unique }
+  db.prepare('INSERT INTO guest (id, grant_id, name, folder, token_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+    guest.id,
+    link.grant.id,
+    guest.name,
+    sanitizeName(unique, 'Guest'),
+    sha256(token),
+    Date.now(),
+  )
   return { guest, token }
 }
 
-export function guestOf(db: Db, link: OpenLink, token: string | undefined): ShareGuest | null {
+export function guestOf(db: Db, link: OpenLink, token: string | undefined): Guest | null {
   if (!token) return null
-  return (db.prepare('SELECT id, name FROM guest WHERE grant_id = ? AND token_hash = ?').get(link.grant.id, sha256(token)) as ShareGuest | undefined) ?? null
+  const row = db.prepare('SELECT id, name, folder FROM guest WHERE grant_id = ? AND token_hash = ?').get(link.grant.id, sha256(token)) as
+    | { id: string; name: string; folder: string | null }
+    | undefined
+  return row ? { id: row.id, name: row.name, folder: row.folder ?? sanitizeName(row.name, 'Guest') } : null
 }
 
-/** Where a guest's photos go: the owner's folder, under Contributions and the album's name (docs/LIBRARY.md). */
-export function contributionsDir(link: OpenLink): string {
+/**
+ * Where a guest's photos go: the owner's folder, under Contributions, the album's name and the
+ * guest's own (docs/LIBRARY.md), so the folder itself says who added what.
+ */
+export function contributionsDir(link: OpenLink, guest: Guest): string {
   const name = link.album.hidden ? `Shared ${new Date(link.grant.created_at).toISOString().slice(0, 10)}` : link.album.name
-  return joinRel(link.album.folder, 'Contributions', sanitizeName(name, 'Album'))
+  return joinRel(link.album.folder, 'Contributions', sanitizeName(name, 'Album'), guest.folder)
 }
 
 /** Refuses an upload that would take a guest or their link past what it may add. */
@@ -298,13 +328,14 @@ interface SharedRow {
   place_region: string | null
   place_country: string | null
   added_by_guest: string | null
+  added_by_name: string | null
   guest_name: string | null
   user_name: string | null
 }
 
 const SHARED_SELECT = `
   SELECT a.id, a.kind, a.checksum, a.taken_local, a.width, a.height, a.duration_ms, a.thumbhash,
-    a.place_city, a.place_area, a.place_region, a.place_country, m.added_by_guest, g.name AS guest_name, u.name AS user_name
+    a.place_city, a.place_area, a.place_region, a.place_country, m.added_by_guest, m.added_by_name, g.name AS guest_name, u.name AS user_name
   FROM album_asset m
   JOIN asset a ON a.id = m.asset_id AND a.deleted_at IS NULL AND a.ready = 1
   LEFT JOIN guest g ON g.id = m.added_by_guest
@@ -326,7 +357,7 @@ function sharedAsset(row: SharedRow, link: OpenLink, guest: ShareGuest | null): 
     durationMs: row.duration_ms,
     thumbhash: row.thumbhash,
     place,
-    addedBy: row.guest_name ?? row.user_name ?? link.owner.name,
+    addedBy: row.guest_name ?? row.added_by_name ?? row.user_name ?? link.owner.name,
     yours: guest !== null && row.added_by_guest === guest.id,
   }
 }
@@ -341,7 +372,7 @@ export function shareView(db: Db, link: OpenLink, guest: ShareGuest | null): Sha
     allowDownload: link.grant.allow_download === 1,
     expiresAt: link.grant.expires_at,
     assets: rows.map((r) => sharedAsset(r, link, guest)),
-    guest,
+    guest: guest && { id: guest.id, name: guest.name },
   }
 }
 

@@ -35,7 +35,7 @@ interface UploadRow {
 export interface Uploader {
   userId: string
   libraryId: string
-  guest?: { id: string; albumId: string; dir: string }
+  guest?: { id: string; name: string; albumId: string; dir: string }
 }
 
 export const accountUploader = (db: Db, user: User): Uploader => ({ userId: user.id, libraryId: ownLibrary(db, user) })
@@ -106,8 +106,8 @@ export class Uploads {
   #join(guest: NonNullable<Uploader['guest']>, assetId: string): void {
     this.#db.transaction(() => {
       const added = this.#db
-        .prepare('INSERT OR IGNORE INTO album_asset (album_id, asset_id, added_by_guest, added_at) VALUES (?, ?, ?, ?)')
-        .run(guest.albumId, assetId, guest.id, Date.now())
+        .prepare('INSERT OR IGNORE INTO album_asset (album_id, asset_id, added_by_guest, added_by_name, added_at) VALUES (?, ?, ?, ?, ?)')
+        .run(guest.albumId, assetId, guest.id, guest.name, Date.now())
       if (added.changes === 0) return
       const album = this.#db.prepare('UPDATE album SET updated_at = ? WHERE id = ? RETURNING library_id').get(Date.now(), guest.albumId) as {
         library_id: string

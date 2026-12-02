@@ -135,7 +135,7 @@ describe('share links', () => {
     const res = (await guestUpload(collect.token, sam, photo, 'tram.jpg')) as Response
     assert.equal(res.status, 200)
     const { assetId } = (await res.json()) as { assetId: string }
-    assert.ok(existsSync(join(h.root, 'Alice', 'Contributions', 'Lisbon', 'tram.jpg')))
+    assert.ok(existsSync(join(h.root, 'Alice', 'Contributions', 'Lisbon', 'Sam', 'tram.jpg')))
     await h.settle()
 
     const asSam = await view(collect.token, { guest: sam })
@@ -184,7 +184,7 @@ describe('share links', () => {
     assert.equal((await h.assets()).get(assetId)?.albumOnly, true)
     assert.ok((await view(collect.token)).assets.some((a) => a.id === assetId))
 
-    renameSync(join(h.root, 'Alice', 'Contributions', 'Lisbon', 'castle.jpg'), join(h.root, 'Alice', 'castle.jpg'))
+    renameSync(join(h.root, 'Alice', 'Contributions', 'Lisbon', 'Ana', 'castle.jpg'), join(h.root, 'Alice', 'castle.jpg'))
     await h.settle()
     assert.equal(await inPhotos(), true)
     assert.equal((await h.assets()).get(assetId)?.albumOnly, false)
@@ -216,6 +216,57 @@ describe('share links', () => {
     await h.json('PUT', api.serverSettings, { publicUrl: 'https://photos.example.com/' })
     const shared = await link({ albumId, access: 'view' })
     assert.equal(shared.url, `https://photos.example.com/s/${shared.token}`)
+  })
+})
+
+describe("guests' folders", () => {
+  let h: Harness
+  const albumId = '0193b0c0-0000-7000-8000-00000000b2c2'
+  before(async () => {
+    h = await harness()
+    await h.json('POST', api.ops, { ops: [{ type: 'CreateAlbum', opId: crypto.randomUUID(), albumId, name: 'Party' }] })
+  })
+  after(() => h.close())
+
+  const anon = (method: string, path: string, opts: { body?: unknown; guest?: string } = {}) =>
+    h.server.app.request(path, {
+      method,
+      headers: {
+        ...(opts.guest && { 'x-imagery-guest': opts.guest }),
+        ...(opts.body !== undefined && !(opts.body instanceof Uint8Array) && { 'content-type': 'application/json' }),
+      },
+      body: opts.body === undefined ? undefined : opts.body instanceof Uint8Array ? opts.body : JSON.stringify(opts.body),
+    })
+  const add = async (token: string, guest: string, abs: string, name: string) => {
+    const bytes = readFileSync(abs)
+    const created = (await (
+      await anon('POST', `${api.share(token)}/uploads`, { guest, body: { files: [{ role: 'original', name, size: bytes.length, checksum: await sha256File(abs) }] } })
+    ).json()) as GuestUploadResponse
+    assert.equal(created.status, 'upload')
+    if (created.status !== 'upload') return
+    await anon('PUT', `${api.share(token)}/uploads/${created.uploadId}/files/0/parts/0`, { guest, body: new Uint8Array(bytes) })
+    assert.equal((await anon('POST', `${api.share(token)}/uploads/${created.uploadId}/complete`, { guest })).status, 200)
+  }
+  const addedBy = async (token: string) => (await ((await anon('GET', api.share(token))).json() as Promise<ShareView>)).assets.map((a) => a.addedBy).sort()
+
+  it('gives two guests of one name a name and a folder each, which a rebuilt library still knows them by', async () => {
+    const collect = await h.json<ShareLink>('POST', api.links, { albumId, access: 'add' })
+    const first = (await (await anon('POST', `${api.share(collect.token)}/guest`, { body: { name: 'Sam' } })).json()) as JoinShareResponse
+    const second = (await (await anon('POST', `${api.share(collect.token)}/guest`, { body: { name: 'sam' } })).json()) as JoinShareResponse
+    assert.equal(first.guest.name, 'Sam')
+    assert.equal(second.guest.name, 'sam (2)')
+
+    await add(collect.token, first.token, await makePhoto(h.server, outside('cake.jpg'), { color: { r: 240, g: 10, b: 120 } }), 'IMG_0001.jpg')
+    await add(collect.token, second.token, await makePhoto(h.server, outside('balloons.jpg'), { color: { r: 10, g: 240, b: 120 } }), 'IMG_0001.jpg')
+    assert.ok(existsSync(join(h.root, 'Alice', 'Contributions', 'Party', 'Sam', 'IMG_0001.jpg')))
+    assert.ok(existsSync(join(h.root, 'Alice', 'Contributions', 'Party', 'sam (2)', 'IMG_0001.jpg')))
+    await h.settle()
+    assert.deepEqual(await addedBy(collect.token), ['Sam', 'sam (2)'])
+
+    // The links are the database's and go with it; the album and who added what are the folder's.
+    await h.rebuild()
+    const again = await h.json<ShareLink>('POST', api.links, { albumId, access: 'view' })
+    assert.deepEqual(await addedBy(again.token), ['Sam', 'sam (2)'])
   })
 })
 

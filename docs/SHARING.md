@@ -83,7 +83,11 @@ naming it makes it one of your albums. Turning off its last link removes it; the
   `X-Imagery-Unlock` header from an app) that a new password makes worthless. A guest gives a name
   to add photos and is known after by a cookie (or `X-Imagery-Guest`).
 - **Guests' photos** go through the same part uploads as the apps, into
-  `<owner>/Contributions/<album>/` (`Shared <date>` for a few photos' link), and join the album.
+  `<owner>/Contributions/<album>/<guest>/` (`Shared <date>` for a few photos' link), and join the
+  album. A guest is their token, not their name: a name another guest of the album has already
+  given gets a number (`Sam (2)`), on the page, in "Added by" and in the folder, and the same person
+  on a second device is a second guest until verified email can say otherwise. Who added a photo is
+  also kept by name (`album_asset.added_by_name`), which a rebuild reads from the guest's folder.
   They are the owner's, in the owner's folder, but stay out of the owner's Photos, map and search,
   as Google Photos keeps them: they show in their album. Moving a file out of Contributions by hand
   brings it into Photos (decided 2026-12-02). A guest is never told whether the owner already has a

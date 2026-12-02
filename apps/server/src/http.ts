@@ -40,6 +40,7 @@ import {
   checkRoom,
   contributionsDir,
   createLink,
+  type Guest,
   guestOf,
   isUnlocked,
   joinLink,
@@ -388,10 +389,10 @@ export function createApp(server: Server): Hono<Env> {
     if (!guest) throw new HttpError(401, 'give your name first')
     return guest
   }
-  const guestUploader = (link: OpenLink, guest: { id: string }): Uploader => ({
+  const guestUploader = (link: OpenLink, guest: Guest): Uploader => ({
     userId: link.owner.id,
     libraryId: link.album.library_id,
-    guest: { id: guest.id, albumId: link.album.id, dir: contributionsDir(link) },
+    guest: { id: guest.id, name: guest.name, albumId: link.album.id, dir: contributionsDir(link, guest) },
   })
   const sharedFile = (c: Context, link: OpenLink) => {
     const id = c.req.param('id')!

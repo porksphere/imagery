@@ -178,9 +178,13 @@ function OpenShare({ token, view: v, reload }: { token: string; view: ShareView;
           confirm="Continue"
           onClose={() => setNaming(false)}
           onSubmit={async (name) => {
-            await share.join(token, name)
+            const { guest } = await share.join(token, name)
             await reload()
-            toast(`Now choose photos, or drop them on the page`)
+            toast(
+              guest.name === name.trim()
+                ? 'Now choose photos, or drop them on the page'
+                : `Someone here already goes by ${name.trim()}, so you're ${guest.name}`,
+            )
           }}
         />
       )}

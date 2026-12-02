@@ -290,6 +290,15 @@ const migrations: string[] = [
     WHERE f.asset_id = asset.id AND f.role = 'original'
       AND lower(substr(f.path, 1, length(l.folder) + 15)) = lower(l.folder || '/Contributions/'));
   `,
+  `
+  -- Each guest has a folder of their own under the album's in Contributions, named for them and
+  -- made unique among the album's guests ("Sam", "Sam (2)"), as their name is. Who added a photo is
+  -- kept by name beside the guest, so a database rebuilt from the folder still says it.
+  ALTER TABLE guest ADD COLUMN folder TEXT;
+  ALTER TABLE album_asset ADD COLUMN added_by_name TEXT;
+  UPDATE album_asset SET added_by_name = (SELECT name FROM guest WHERE guest.id = album_asset.added_by_guest)
+  WHERE added_by_guest IS NOT NULL;
+  `,
 ]
 
 export function openDb(file: string): Db {
