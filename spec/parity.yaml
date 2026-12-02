@@ -27,4 +27,4 @@ server-admin:      { ios: never, android: never, web: done }     # Settings: acc
 account-password:  { ios: planned, android: planned, web: done } # your own password; the other devices are signed out
 place-names:       { ios: building, android: planned, web: done }  # the GeoNames list's version and Check for Update: the phone's own copy, the server's on the web
 share-links:       { ios: building, android: planned, web: done }  # view or add-photos links to an album or a few photos; password, end, downloads, places; the Sharing list
-link-page:         { ios: planned, android: planned, web: done }  # /s/<token> for anyone, no account: grid, viewer, download, Add Photos by name, remove your own; the app joining by link later
+link-page:         { ios: building, android: planned, web: done }  # /s/<token> for anyone, no account: grid, viewer, download, Add Photos by name, remove your own; on iOS, Shared With You, with or without a server

@@ -4,8 +4,9 @@ Everything grouped: Apple Photos' Collections tab (iOS 26/27) is the reference.
 
 ## iOS
 
-- **Bar:** the large title "Collections"; trailing, New Album ("+", once signed in to a server) and
-  the account.
+- **Bar:** the large title "Collections"; trailing, New Album ("+", once signed in to a server),
+  Open Shared Album (`link.badge.plus`), and the account. Open Shared Album offers the link on the
+  clipboard if there is one, and asks for one pasted in otherwise.
 - **Sections**, each a heading with a chevron that opens its whole list, and a button that folds it:
   - **Memories** (later, once there is something to make them from);
   - **Pinned:** Favorites (with a heart at the top-right), Videos, Screenshots, Recently Saved, and
@@ -20,6 +21,8 @@ Everything grouped: Apple Photos' Collections tab (iOS 26/27) is the reference.
     Album asks for a name and opens the new album. An album's bar menu renames it or deletes it
     (its photos stay in the library); in Select, its trash button offers Remove from Album or
     Delete, as Photos' does;
+  - **Shared With You:** albums other people shared by link and opened here, with or without a
+    server of this iPhone's own (spec/screens/sharing.md), each read from its link's server;
   - **On This iPhone:** the iPhone's own albums, from the photo library, to look at only;
   - **Media types** and **Utilities**. Utilities holds, once signed in to a server:
     - **Archive:** photos archived, as Google Photos archives them: out of the Library and every

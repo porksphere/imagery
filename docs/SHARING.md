@@ -100,8 +100,13 @@ naming it makes it one of your albums. Turning off its last link removes it; the
 - **The phone has what the web has:** Share Link on an album, a selection or a photo; an album's
   links listed in its sheet; and each link's actions: share, copy, open its page, change what it
   allows (the same sheet), make a few photos an album, turn it off.
-- **Not yet:** approval before guests' photos appear, a verified email, notifying the owner, and the
-  app joining a link without a server.
+- **The app opens links,** with or without a server of its own (Open in the Imagery app on the
+  link's page, or a link pasted in), and keeps them under Shared With You (`joined_link`, on the
+  phone). It reads the album as any guest does, sends its guest token and a password's unlock in
+  headers, and the unlock in its photos' addresses (`?unlock=`) since an image view sends none.
+  Photos added from the camera roll go up through the same part uploads, one at a time, hashed by
+  the platform (`File.digest`), a Live Photo with its video under its still's name.
+- **Not yet:** approval before guests' photos appear, a verified email, and notifying the owner.
 
 ## Five ways in
 
@@ -277,7 +282,7 @@ federation ships later.
 2. **View links** in the browser. (Built.)
 3. **Collect links:** uploads from a browser, with caps, approval, and removal of your own uploads.
    (Built, but approval.)
-4. **The app joins by link** with no server (guests in device-only mode).
+4. **The app joins by link** with no server (guests in device-only mode). (Built.)
 5. **Between servers:** discovery, signatures, invites and link redemption, pull with pings, the
    media cache, contributions copied in.
 6. **Later:** partner sharing across servers, verified-email guests, publishing public albums to the

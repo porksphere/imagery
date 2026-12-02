@@ -1,5 +1,5 @@
 import type { ShareView } from '@imagery/contracts'
-import { Download, ImagePlus, Trash2 } from 'lucide-react'
+import { Download, ImagePlus, Smartphone, Trash2 } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, share } from './api.ts'
 import { PromptDialog } from './Dialog.tsx'
@@ -14,6 +14,8 @@ import { Viewer, type ViewerItem } from './Viewer.tsx'
 type State = { kind: 'loading' } | { kind: 'gone'; title: string; detail: string } | { kind: 'locked' } | { kind: 'open'; view: ShareView }
 
 const NONE = new Set<string>()
+// An iPad asks for the desktop site and says it is a Mac, which has no touch screen.
+const onIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
 const count = (n: number) => (n === 1 ? '1 item' : `${n.toLocaleString()} items`)
 
 /**
@@ -120,6 +122,12 @@ function OpenShare({ token, view: v, reload }: { token: string; view: ShareView;
             Shared by {v.owner} · {count(v.assets.length)}
             {v.guest && ` · You're adding as ${v.guest.name}`}
           </p>
+          {onIOS && (
+            <a className="open-app" href={`imagery://link?url=${encodeURIComponent(location.href)}`}>
+              <Smartphone size={16} aria-hidden="true" />
+              Open in the Imagery app
+            </a>
+          )}
         </div>
         {v.assets.length === 0 && (
           <div className="empty">

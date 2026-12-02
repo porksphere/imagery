@@ -111,6 +111,7 @@ describe('share links', () => {
     assert.equal((await anon('POST', `${api.share(shared.token)}/unlock`, { body: { password: 'tram 15' } })).status, 403)
     const { unlock } = (await (await anon('POST', `${api.share(shared.token)}/unlock`, { body: { password: 'tram 28' } })).json()) as { unlock: string }
     assert.equal((await view(shared.token, { unlock })).name, 'Lisbon')
+    assert.equal((await anon('GET', `${api.share(shared.token)}/assets/${inAlbum}/thumbnail?unlock=${encodeURIComponent(unlock)}`)).status, 200)
     // A new password, and what the old one opened is closed again.
     await h.json('PATCH', api.link(shared.id), { password: 'tram 12' })
     assert.equal((await anon('GET', api.share(shared.token), { unlock })).status, 401)

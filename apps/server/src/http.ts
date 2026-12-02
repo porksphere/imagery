@@ -373,7 +373,9 @@ export function createApp(server: Server): Hono<Env> {
       throw new HttpError(404, 'this link has been turned off, or never was')
     }
     if (link.expired) throw new HttpError(410, 'this link has expired')
-    if (!opts.locked && !isUnlocked(db, link.grant, c.req.header('x-imagery-unlock') ?? getCookie(c, UNLOCK_COOKIE))) {
+    // An app's image views can't send a header, so its photos' addresses carry the unlock instead.
+    const unlock = c.req.header('x-imagery-unlock') ?? c.req.query('unlock') ?? getCookie(c, UNLOCK_COOKIE)
+    if (!opts.locked && !isUnlocked(db, link.grant, unlock)) {
       throw new LockedError()
     }
     return link

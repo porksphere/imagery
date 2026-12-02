@@ -33,7 +33,8 @@ Share button and share sheet are where it starts.
   by you") and, where the link says, where it was taken; Download where the link allows it, and
   Remove on what you added. Add Photos asks for a name once, then works as the app's Upload does,
   with a drop anywhere on the page. A password comes first where there is one. An expired, turned
-  off or unknown link says so in words, with nothing of the album.
+  off or unknown link says so in words, with nothing of the album. On an iPhone or iPad, Open in the
+  Imagery app sits under the title.
 
 ## iOS
 
@@ -55,8 +56,21 @@ Share button and share sheet are where it starts.
   empty keeps the one it has, and an end the web set that is none of the presets shows as its
   date until another is chosen), Make Album… on a few photos' link, and Turn Off Link (red,
   confirmed).
-- Later: opening a link in the app with no server shows the album beside the device's photos, and
-  adds from the camera roll where the link allows it.
+- **Opening someone's link in the app,** with or without a server of this iPhone's own: a link's
+  page in Safari offers Open in the Imagery app (`imagery://link?url=…`), and Collections' Open
+  Shared Album takes the link on the clipboard or one pasted in. The album then stays under Shared
+  With You in Collections, read from its link's server each time it opens or is pulled down.
+  - Its page: the album's name as the large title, "Shared by Alice · 12 items" (and "You're
+    adding as Sam" once named), and its photos as a square grid, thumbhashes until they load.
+    A password is asked for first (Enter Password); an expired or turned-off link says so.
+  - Its viewer: the photos swiped between, videos playing, the date and who added each (and where,
+    if the link says); Save to Photos where the link allows downloads, a Live Photo with its video;
+    and Remove on what you added, confirmed.
+  - Add Photos (+, where the link lets people add them) asks for a name the first time (a name
+    another guest has comes back numbered, and says so), then opens the system's photo picker,
+    many at once, Live Photos with their videos, originals as they are. They go up one at a time
+    through the same part uploads as backup, with "Adding 3 of 10…" under the title.
+  - Its ⋯ menu: Copy Link, Open in Safari, Remove from Collections.
 
 ## States
 

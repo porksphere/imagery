@@ -238,6 +238,22 @@ const MIGRATIONS: string[] = [
      WHERE r.deleted_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)
        AND NOT EXISTS (SELECT 1 FROM local_asset l WHERE l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims);`,
+  // Links to other people's albums opened on this iPhone, with or without a server of its own: the
+  // album is read from the link's server each time, as a guest, so only what the link needs is kept.
+  `CREATE TABLE joined_link (
+     base TEXT NOT NULL,
+     token TEXT NOT NULL PRIMARY KEY,
+     name TEXT,
+     owner TEXT,
+     count INTEGER,
+     cover TEXT,
+     access TEXT,
+     guest_token TEXT,
+     guest_name TEXT,
+     unlock TEXT,
+     state TEXT NOT NULL DEFAULT 'open',
+     added_at INTEGER NOT NULL
+   );`,
 ]
 
 /** A photo's shape whichever way round, to know it again on the other side. */

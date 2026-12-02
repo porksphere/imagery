@@ -1,7 +1,7 @@
 import { router, Stack } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import { type ReactNode, useEffect } from 'react'
-import { PlatformColor, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Alert, PlatformColor, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { AccessGate } from '@/components/AccessGate'
 import { useAccount } from '@/core/account'
 import { AlbumCard, MapCard, PinnedCard } from '@/components/CollectionCard'
@@ -10,6 +10,8 @@ import { type AlbumInfo, useAlbums } from '@/lib/albums'
 import { type Scope, scopeKey, useAssets } from '@/lib/library'
 import { promptNewAlbum, type ServerAlbum, useServerAlbums } from '@/lib/server-albums'
 import { linkCover, refreshLinks, useLinks } from '@/lib/share-links'
+import { addLink, type JoinedLink, linkMedia, parseLink, refreshLink, useJoinedLinks } from '@/lib/joined-links'
+import * as Clipboard from 'expo-clipboard'
 
 const SIDE = 16
 const SPACING = 12
@@ -70,6 +72,42 @@ function SharedLinksTile({ size }: { size: number }) {
   return <PinnedCard title="Shared Links" cover={newest && linkCover(newest)} badge="link" size={size} onPress={() => router.push('/links')} />
 }
 
+function JoinedTile({ link, size }: { link: JoinedLink; size: number }) {
+  const [id, query] = (link.cover ?? '').split('?v=')
+  const cover = link.cover && link.state === 'open' ? linkMedia(link, id!, 'thumbnail', query) : undefined
+  return (
+    <AlbumCard
+      title={link.name ?? 'Shared Album'}
+      count={link.count ?? 0}
+      cover={cover}
+      size={size}
+      onPress={() => router.push({ pathname: '/shared/[token]', params: { token: link.token } })}
+    />
+  )
+}
+
+/** Keeps a link someone sent and opens its album: the clipboard's if it holds one, else one typed in. */
+async function openSharedLink() {
+  const open = async (text: string) => {
+    try {
+      const token = await addLink(text)
+      router.push({ pathname: '/shared/[token]', params: { token } })
+    } catch (error) {
+      Alert.alert("Couldn't Open the Link", error instanceof Error ? error.message : String(error))
+    }
+  }
+  const copied = (await Clipboard.getStringAsync().catch(() => '')) ?? ''
+  const found = parseLink(copied)
+  if (found) {
+    Alert.alert('Open Shared Album?', `${found.base}/s/${found.token}`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Open', onPress: () => void open(copied) },
+    ])
+  } else {
+    Alert.prompt('Open Shared Album', 'Paste the link someone sent you.', (text) => void open(text), 'plain-text', '', 'url')
+  }
+}
+
 function CollectionsBody() {
   const { width } = useWindowDimensions()
   const albums = useAlbums()
@@ -77,6 +115,11 @@ function CollectionsBody() {
   const account = useAccount()
   const own = useServerAlbums()
   const places = useMapPoints()
+  const joined = useJoinedLinks()
+  useEffect(() => {
+    for (const link of joined) void refreshLink(link.token).catch(() => {})
+    // Each link's album is read once as Collections opens, not on every change to the list.
+  }, [])
   // Three cards across a phone, as in Photos, and more as the window widens.
   const across = Math.max(3, Math.floor((width - SIDE * 2 + SPACING) / 170))
   const size = (width - SIDE * 2 - SPACING * (across - 1)) / across
@@ -94,6 +137,13 @@ function CollectionsBody() {
         <Section title="Albums">
           {own.map((album) => (
             <ServerAlbumTile key={album.id} album={album} size={size} />
+          ))}
+        </Section>
+      )}
+      {joined.length > 0 && (
+        <Section title="Shared With You">
+          {joined.map((link) => (
+            <JoinedTile key={link.token} link={link} size={size} />
           ))}
         </Section>
       )}
@@ -129,6 +179,7 @@ export default function Collections() {
             onPress={() => promptNewAlbum([], (id, name) => open({ kind: 'serverAlbum', id }, name))}
           />
         )}
+        <Stack.Toolbar.Button icon="link.badge.plus" accessibilityLabel="Open Shared Album" onPress={() => void openSharedLink()} />
         <Stack.Toolbar.Button icon="person.crop.circle" accessibilityLabel="Server and Backup" onPress={() => router.push('/account')} />
       </Stack.Toolbar>
       <AccessGate>
