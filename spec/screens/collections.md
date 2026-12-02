@@ -37,8 +37,12 @@ Everything grouped: Apple Photos' Collections tab (iOS 26/27) is the reference.
       card showing the newest link's cover. A row's action sheet shares the link again, copies it,
       or turns it off.
     (Later: Hidden, Duplicates. The phone's own Recently Deleted is Apple's and isn't open to apps.)
-- **Cards:** rounded with continuous corners, about 20pt on the small square cards and 26pt on the
-  large memory cards. A card's title sits at its bottom-left in white over the picture.
+- **Cards:** square, rounded with continuous corners (about 14pt; 26pt on the large memory cards),
+  three across a phone and more as the window widens, each about the size Photos draws them, with
+  the next card peeking in past the edge. A card's title, an album's included, sits at its
+  bottom-left in small white type (13pt, semibold) over a shade that darkens the lower part of the
+  picture, so it reads on a white screenshot as on a dark photo; albums show no count here, as in
+  Photos.
 - **Tap a card:** its photos in the same grid as Library, under the card's title.
 
 ## Differs by platform

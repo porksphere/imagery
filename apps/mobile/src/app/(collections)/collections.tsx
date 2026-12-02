@@ -12,21 +12,22 @@ import { promptNewAlbum, type ServerAlbum, useServerAlbums } from '@/lib/server-
 import { linkCover, refreshLinks, useLinks } from '@/lib/share-links'
 import { forgetOwnLinks, type JoinedLink, linkMedia, refreshLink, useJoinedLinks } from '@/lib/joined-links'
 
-const SIDE = 16
-const SPACING = 12
+const SPACING = 10
+/** How much of the next card shows past the screen's edge, as in Photos, so a row reads as one that scrolls. */
+const PEEK = 12
 
 function open(scope: Scope, title: string) {
   router.push({ pathname: '/album/[id]', params: { id: scopeKey(scope), title } })
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, side, children }: { title: string; side: number; children: ReactNode }) {
   return (
     <View style={styles.section}>
-      <View style={styles.heading}>
+      <View style={[styles.heading, { paddingHorizontal: side }]}>
         <Text style={styles.headingText}>{title}</Text>
         <SymbolView name="chevron.right" tintColor={PlatformColor('tertiaryLabel')} size={17} style={styles.chevron} />
       </View>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.row, { paddingHorizontal: side }]}>
         {children}
       </ScrollView>
     </View>
@@ -51,14 +52,14 @@ function Pinned({
 function ServerAlbumTile({ album, size }: { album: ServerAlbum; size: number }) {
   const scope: Scope = { kind: 'serverAlbum', id: album.id }
   const { assets } = useAssets(scope)
-  return <AlbumCard title={album.name} count={assets.length} cover={assets.at(-1)?.id} size={size} onPress={() => open(scope, album.name)} />
+  return <AlbumCard title={album.name} cover={assets.at(-1)?.id} size={size} onPress={() => open(scope, album.name)} />
 }
 
 function AlbumTile({ album, size }: { album: AlbumInfo; size: number }) {
   const scope: Scope = { kind: 'album', id: album.id }
   const { assets } = useAssets(scope)
   return (
-    <AlbumCard title={album.title} count={assets.length} cover={assets.at(-1)?.id} size={size} onPress={() => open(scope, album.title)} />
+    <AlbumCard title={album.title} cover={assets.at(-1)?.id} size={size} onPress={() => open(scope, album.title)} />
   )
 }
 
@@ -77,7 +78,6 @@ function JoinedTile({ link, size }: { link: JoinedLink; size: number }) {
   return (
     <AlbumCard
       title={link.name ?? 'Shared Album'}
-      count={link.count ?? 0}
       cover={cover}
       size={size}
       onPress={() => router.push({ pathname: '/shared/[token]', params: { token: link.token } })}
@@ -98,12 +98,14 @@ function CollectionsBody() {
     for (const link of joined) void refreshLink(link.token).catch(() => {})
     // Each link's album is read once as Collections opens, not on every change to the list.
   }, [])
-  // Three cards across a phone, as in Photos, and more as the window widens.
-  const across = Math.max(3, Math.floor((width - SIDE * 2 + SPACING) / 170))
-  const size = (width - SIDE * 2 - SPACING * (across - 1)) / across
+  // Three cards across a phone, as in Photos, and more as the window widens, each about the size
+  // Photos' are there; the next card always peeks in past the edge.
+  const side = width >= 600 ? 20 : 16
+  const across = Math.max(3, Math.floor((width - side * 2 + SPACING) / 128))
+  const size = (width - side - SPACING * across - PEEK) / across
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
-      <Section title="Pinned">
+      <Section title="Pinned" side={side}>
         <Pinned scope={{ kind: 'favorites' }} title="Favorites" size={size} badge="heart.fill" />
         <Pinned scope={{ kind: 'videos' }} title="Videos" size={size} />
         <Pinned scope={{ kind: 'screenshots' }} title="Screenshots" size={size} />
@@ -112,14 +114,14 @@ function CollectionsBody() {
         )}
       </Section>
       {account && own.length > 0 && (
-        <Section title="Albums">
+        <Section title="Albums" side={side}>
           {own.map((album) => (
             <ServerAlbumTile key={album.id} album={album} size={size} />
           ))}
         </Section>
       )}
       {joined.length > 0 && (
-        <Section title="Shared With You">
+        <Section title="Shared With You" side={side}>
           {joined.map((link) => (
             <JoinedTile key={link.token} link={link} size={size} />
           ))}
@@ -127,14 +129,14 @@ function CollectionsBody() {
       )}
       {/* The iPhone's own albums are Photos'; here they are only looked at. */}
       {albums.length > 0 && (
-        <Section title="On This iPhone">
+        <Section title="On This iPhone" side={side}>
           {albums.map((album) => (
             <AlbumTile key={album.id} album={album} size={size} />
           ))}
         </Section>
       )}
       {account && (
-        <Section title="Utilities">
+        <Section title="Utilities" side={side}>
           <Pinned scope={{ kind: 'archive' }} title="Archive" size={size} badge="archivebox.fill" />
           <Pinned scope={{ kind: 'trash' }} title="Recently Deleted" size={size} badge="trash.fill" />
           <SharedLinksTile size={size} />
@@ -169,8 +171,8 @@ export default function Collections() {
 const styles = StyleSheet.create({
   content: { paddingBottom: 32 },
   section: { marginTop: 18 },
-  heading: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: SIDE, marginBottom: 10, gap: 4 },
+  heading: { flexDirection: 'row', alignItems: 'center', marginBottom: 10, gap: 4 },
   headingText: { fontSize: 22, fontWeight: '700', color: PlatformColor('label') },
   chevron: { width: 17, height: 17 },
-  row: { paddingHorizontal: SIDE, gap: SPACING },
+  row: { gap: SPACING },
 })

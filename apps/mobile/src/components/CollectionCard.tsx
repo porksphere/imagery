@@ -5,6 +5,21 @@ import { useEffect, useState } from 'react'
 import { PixelRatio, PlatformColor, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
 import { ImageryMedia } from '../../modules/imagery-media'
 
+/**
+ * A card's name over its picture, as Photos draws it: small and white at the bottom-left, over a
+ * shade that darkens the picture's lower part, so it reads on a white screenshot as on a dark photo.
+ */
+function CardTitle({ title, lines = 2 }: { title: string; lines?: number }) {
+  return (
+    <>
+      <View style={styles.shade} pointerEvents="none" />
+      <Text style={styles.overlayTitle} numberOfLines={lines}>
+        {title}
+      </Text>
+    </>
+  )
+}
+
 /** Photos' pinned cards: the newest picture, rounded with continuous corners, its name over it. */
 export function PinnedCard({ title, cover, badge, size, onPress }: {
   title: string
@@ -17,10 +32,8 @@ export function PinnedCard({ title, cover, badge, size, onPress }: {
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title}>
       <View style={[styles.card, { width: size, height: size }]}>
         {cover ? <Image source={imageSource(cover)} style={StyleSheet.absoluteFill} contentFit="cover" /> : null}
-        {badge && <SymbolView name={badge} tintColor="white" size={22} style={styles.badge} />}
-        <Text style={styles.overlayTitle} numberOfLines={2}>
-          {title}
-        </Text>
+        {badge && <SymbolView name={badge} tintColor="white" size={16} style={styles.badge} />}
+        <CardTitle title={title} />
       </View>
     </Pressable>
   )
@@ -46,59 +59,58 @@ export function MapCard({ latitude, longitude, size, onPress }: { latitude: numb
         {snapshot?.key === key && snapshot.uri ? (
           <Image source={{ uri: snapshot.uri }} style={StyleSheet.absoluteFill} contentFit="cover" />
         ) : (
-          <SymbolView name="map" tintColor={PlatformColor('tertiaryLabel')} size={40} style={styles.empty} />
+          <SymbolView name="map" tintColor={PlatformColor('tertiaryLabel')} size={32} style={styles.empty} />
         )}
-        <Text style={styles.overlayTitle} numberOfLines={1}>
-          Map
-        </Text>
+        <CardTitle title="Map" lines={1} />
       </View>
     </Pressable>
   )
 }
 
-/** Album cards: the picture, then the album's name and how many it holds beneath. */
-export function AlbumCard({ title, count, cover, size, onPress }: {
+/** Album cards, as Photos' Albums row has them: the picture with the album's name over it, as the pinned cards do. */
+export function AlbumCard({ title, cover, size, onPress }: {
   title: string
-  count: number
   cover: string | undefined
   size: number
   onPress: () => void
 }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title} style={{ width: size }}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title}>
       <View style={[styles.card, { width: size, height: size }]}>
         {cover ? (
           <Image source={imageSource(cover)} style={StyleSheet.absoluteFill} contentFit="cover" />
         ) : (
-          <SymbolView name="photo.on.rectangle" tintColor={PlatformColor('tertiaryLabel')} size={40} style={styles.empty} />
+          <SymbolView name="photo.on.rectangle" tintColor={PlatformColor('tertiaryLabel')} size={32} style={styles.empty} />
         )}
+        <CardTitle title={title} />
       </View>
-      <Text style={styles.title} numberOfLines={1}>
-        {title}
-      </Text>
-      <Text style={styles.count}>{count.toLocaleString()}</Text>
     </Pressable>
   )
 }
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 20,
+    borderRadius: 14,
     borderCurve: 'continuous',
     overflow: 'hidden',
     backgroundColor: PlatformColor('secondarySystemBackground'),
     justifyContent: 'flex-end',
   },
-  badge: { position: 'absolute', top: 10, right: 10, width: 22, height: 22 },
+  shade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    top: '35%',
+    backgroundImage: 'linear-gradient(to bottom, rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.6))',
+  },
+  badge: { position: 'absolute', top: 8, right: 8, width: 16, height: 16 },
   overlayTitle: {
     color: 'white',
-    fontSize: 17,
+    fontSize: 13,
     fontWeight: '600',
-    padding: 12,
-    textShadowColor: 'rgba(0,0,0,0.45)',
-    textShadowRadius: 6,
+    paddingHorizontal: 10,
+    paddingBottom: 9,
   },
-  empty: { alignSelf: 'center', marginBottom: 'auto', marginTop: 'auto', width: 40, height: 40 },
-  title: { marginTop: 6, fontSize: 15, fontWeight: '500', color: PlatformColor('label') },
-  count: { fontSize: 15, color: PlatformColor('secondaryLabel') },
+  empty: { position: 'absolute', alignSelf: 'center', top: '50%', marginTop: -16, width: 32, height: 32 },
 })
