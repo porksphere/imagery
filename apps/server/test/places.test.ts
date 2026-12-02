@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import type { AssetV1 } from '@imagery/contracts'
+import { api, type AssetV1 } from '@imagery/contracts'
 import { renamePlaces } from '../src/places.ts'
 import { type Harness, harness, makePhoto } from './helpers.ts'
 
@@ -60,5 +60,18 @@ describe('the list of places, downloaded from where Imagery publishes it', () =>
     const renamed = (await h.feed(cursor)).events.find((e) => e.type === 'AssetV1' && e.data.path === 'Alice/lisbon.jpg')
     assert.ok(renamed && renamed.type === 'AssetV1' && renamed.data.place?.city === 'Lisboa')
     assert.equal(await renamePlaces(h.server.db, h.server.places), 0, 'a list names the library once')
+  })
+
+  it('says which list it names by, and checks again when an admin asks', async () => {
+    const status = await h.json<{ places: { version: string; checkedAt: number; error: string | null } }>('GET', api.libraryStatus)
+    assert.equal(status.places.version, 'v2')
+    assert.ok(status.places.checkedAt > 0)
+    assert.equal(status.places.error, null)
+    const checked = await h.json<{ newer: boolean; version: string; renamed: number }>('POST', api.placesCheck)
+    assert.deepEqual(checked, { newer: false, version: 'v2', renamed: 0 })
+    published = null
+    await h.json('POST', api.placesCheck)
+    const failed = await h.json<{ places: { error: string | null } }>('GET', api.libraryStatus)
+    assert.match(failed.places.error ?? '', /404/)
   })
 })

@@ -20,6 +20,7 @@ import {
   type User,
 } from '@imagery/contracts'
 import { albumDetail, listAlbums } from './albums.ts'
+import { renamePlaces } from './places.ts'
 import { search } from './search.ts'
 import { FEED_WAIT_MAX_S, feed, listAssets, loadAsset, mapPoints, timelineBucket, timelineBuckets, waitForFeed } from './assets.ts'
 import { createSession, createUser, endSession, HttpError, login, ownLibrary, sessionUser, userCount, visibleLibraries } from './auth.ts'
@@ -33,7 +34,7 @@ const COOKIE = 'imagery_session'
 type Env = { Variables: { user: User; token: string } }
 
 export function createApp(server: Server): Hono<Env> {
-  const { db, config, library, uploads, jobs } = server
+  const { db, config, library, uploads, jobs, places } = server
   const app = new Hono<Env>()
 
   app.onError((err, c) => {
@@ -249,8 +250,15 @@ export function createApp(server: Server): Hono<Env> {
       pendingJobs: jobs.pending(),
       unassignedFiles: library.unassignedFiles(),
       lastScanAt: library.lastScanAt(),
+      places: places.status(),
     }
     return c.json(status)
+  })
+
+  app.post(api.placesCheck, authed, admin, async (c) => {
+    const newer = await places.check()
+    const renamed = newer ? await renamePlaces(db, places) : 0
+    return c.json({ newer, version: places.version, renamed })
   })
 
   app.post(api.scan, authed, admin, (c) => {

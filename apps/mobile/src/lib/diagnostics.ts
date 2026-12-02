@@ -2,6 +2,7 @@ import Constants from 'expo-constants'
 import { Dimensions, Platform } from 'react-native'
 import { initialWindowMetrics } from 'react-native-safe-area-context'
 import { database } from '@/core/db'
+import { placesVersion } from '@/lib/places'
 import { type PhotoGridHandle, ImageryMedia } from '../../modules/imagery-media'
 
 /** The grids on screen, by what they show, so a report can ask each for its geometry. */
@@ -46,6 +47,7 @@ export async function diagnosticsReport(): Promise<string> {
     }
   }
   report.video = videoEvents
+  report.places = { version: placesVersion() }
   try {
     report.hangs = ImageryMedia?.hangReport?.() ?? null
   } catch (error) {

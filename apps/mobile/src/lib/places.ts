@@ -11,10 +11,52 @@ const CHECKED = 'places.checked'
 
 let index: PlaceIndex | null = null
 let version: string | null = null
+let checking = false
+let error: string | null = null
 const listeners = new Set<() => void>()
 
+export interface PlacesStatus {
+  version: string | null
+  /** When the release was last asked for a newer list. */
+  checkedAt: number | null
+  checking: boolean
+  error: string | null
+}
+
+let status: PlacesStatus = { version: null, checkedAt: null, checking: false, error: null }
+
 function announce() {
+  status = { version, checkedAt: Number(getValue(CHECKED) ?? 0) || null, checking, error }
   for (const listener of listeners) listener()
+}
+
+/** Which list the phone names places by, and how its last look for a newer one went. */
+export function usePlacesStatus(): PlacesStatus {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    () => status,
+  )
+}
+
+/** Looks for a newer list now, as the weekly look does. Resolves whether one was downloaded. */
+export async function checkPlacesNow(): Promise<boolean> {
+  if (checking) return false
+  const before = version
+  checking = true
+  error = null
+  announce()
+  try {
+    await check()
+  } catch (err) {
+    error = err instanceof Error ? err.message : String(err)
+  } finally {
+    checking = false
+    announce()
+  }
+  return version !== before
 }
 
 /** The version of the list photos are named by, or null until one is on hand: re-renders a name when it changes. */
@@ -73,7 +115,7 @@ async function loadKept(): Promise<void> {
  */
 async function check(): Promise<void> {
   const res = await fetch(`${PLACES_URL}/places.json`)
-  if (!res.ok) return
+  if (!res.ok) throw new Error(`The list's release answered ${res.status}.`)
   const manifest = (await res.json()) as PlacesManifest
   setValue(CHECKED, String(Date.now()))
   if (!manifest.version || !manifest.file || manifest.version === version) return
@@ -86,7 +128,7 @@ async function check(): Promise<void> {
   // A file cut short, or not the one the manifest describes, is never put in place.
   if (next.count !== manifest.count) {
     download.delete()
-    return
+    throw new Error('The downloaded list was incomplete.')
   }
   const data = new File(folder, 'places.tsv.gz')
   if (data.exists) data.delete()
@@ -113,7 +155,7 @@ export function installPlaces(): void {
   setTimeout(() => {
     void loadKept().then(() => {
       const last = Number(getValue(CHECKED) ?? 0)
-      if (!index || Date.now() - last > WEEK) void check().catch(() => {})
+      if (!index || Date.now() - last > WEEK) void checkPlacesNow()
     })
   }, 1500)
 }

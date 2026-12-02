@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { ActivityIndicator, Alert, PlatformColor, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { setupNeeded, signIn, signOut, useAccount } from '@/core/account'
 import { diagnosticsReport } from '@/lib/diagnostics'
+import { checkPlacesNow, usePlacesStatus } from '@/lib/places'
 import * as Clipboard from 'expo-clipboard'
 import { type BackupStatus, freeUpSpace, retryFailedBackups, setBackupEnabled, startBackup, useBackup } from '@/core/backup'
 
@@ -205,6 +206,7 @@ export default function AccountScreen() {
             </Section>
           </>
         )}
+        <PlaceNames />
         <Section footer="Copies the grid's geometry and where backup stands, to paste into a bug report. It holds no photos, names or addresses.">
           <Pressable style={styles.action} onPress={() => void copyDiagnostics()} accessibilityRole="button">
             <Text style={styles.tint}>Copy Diagnostics</Text>
@@ -212,6 +214,39 @@ export default function AccountScreen() {
         </Section>
       </ScrollView>
     </>
+  )
+}
+
+/** Which list of places photos are named by, and a look for a newer one, which the phone also makes weekly by itself. */
+function PlaceNames() {
+  const places = usePlacesStatus()
+  const [result, setResult] = useState<string | null>(null)
+  const when = (ms: number) => new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+  const listed = places.version && /^\d{4}-\d{2}-\d{2}$/.test(places.version) ? when(Date.parse(`${places.version}T00:00:00Z`)) : places.version
+  return (
+    <Section
+      title="Place Names"
+      footer={
+        places.error ??
+        result ??
+        'Places are named on this iPhone from a list built monthly from GeoNames, which Imagery downloads by itself. A photo’s location is never sent anywhere to be named.'
+      }
+    >
+      <Row label="GeoNames" value={listed ?? (places.checking ? 'Downloading…' : 'Not downloaded yet')} />
+      <Row label="Last checked" value={places.checkedAt ? when(places.checkedAt) : 'Never'} />
+      <Pressable
+        style={styles.action}
+        disabled={places.checking}
+        onPress={async () => {
+          setResult(null)
+          const newer = await checkPlacesNow()
+          setResult(newer ? 'Downloaded a newer list.' : 'The list is up to date.')
+        }}
+        accessibilityRole="button"
+      >
+        {places.checking ? <ActivityIndicator /> : <Text style={styles.tint}>Check for Update</Text>}
+      </Pressable>
+    </Section>
   )
 }
 

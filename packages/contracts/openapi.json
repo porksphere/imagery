@@ -3638,6 +3638,41 @@
                           "type": "null"
                         }
                       ]
+                    },
+                    "places": {
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "checkedAt": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "error": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "version",
+                        "checkedAt",
+                        "error"
+                      ],
+                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -3666,6 +3701,48 @@
         "responses": {
           "202": {
             "description": "OK"
+          },
+          "default": {
+            "description": "An error, as { \"error\": string }"
+          }
+        }
+      }
+    },
+    "/api/library/places/check": {
+      "post": {
+        "summary": "Look for a newer list of places now, and name photos again by it (admins only)",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "newer": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "renamed": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "newer",
+                    "version",
+                    "renamed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "default": {
             "description": "An error, as { \"error\": string }"

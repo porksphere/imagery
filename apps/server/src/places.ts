@@ -22,6 +22,8 @@ export class Places {
   #version: string | null = null
   #timer: NodeJS.Timeout | null = null
   #checking: Promise<boolean> | null = null
+  #checkedAt: number | null = null
+  #error: string | null = null
 
   constructor(dataDir: string, url: string | null, fallback: string | null) {
     this.#dir = join(dataDir, 'places')
@@ -31,6 +33,11 @@ export class Places {
 
   get version(): string | null {
     return this.#version
+  }
+
+  /** Which list photos are named by, when the release was last asked for a newer one, and why that failed if it did. */
+  status(): { version: string | null; checkedAt: number | null; error: string | null } {
+    return { version: this.#version, checkedAt: this.#checkedAt, error: this.#error }
   }
 
   placeOf(lat: number, lon: number): Place | null {
@@ -75,8 +82,16 @@ export class Places {
   /** Downloads the published list if it is newer than the one on hand. Resolves whether it was. */
   check(): Promise<boolean> {
     this.#checking ??= this.#check()
-      .catch(() => false)
+      .then((newer) => {
+        this.#error = null
+        return newer
+      })
+      .catch((err: unknown) => {
+        this.#error = err instanceof Error ? err.message : String(err)
+        return false
+      })
       .finally(() => {
+        this.#checkedAt = Date.now()
         this.#checking = null
       })
     return this.#checking
@@ -85,15 +100,15 @@ export class Places {
   async #check(): Promise<boolean> {
     if (!this.#url) return false
     const manifestRes = await fetch(`${this.#url}/places.json`)
-    if (!manifestRes.ok) return false
+    if (!manifestRes.ok) throw new Error(`the list's release answered ${manifestRes.status}`)
     const manifest = (await manifestRes.json()) as PlacesManifest
     if (!manifest.version || !manifest.file || manifest.version === this.#version) return false
     const fileRes = await fetch(`${this.#url}/${manifest.file}`)
-    if (!fileRes.ok) return false
+    if (!fileRes.ok) throw new Error(`the list's file answered ${fileRes.status}`)
     const gz = Buffer.from(await fileRes.arrayBuffer())
     const index = await parsePlaces(gunzipSync(gz).toString('utf8'), () => new Promise((resolve) => setImmediate(resolve)))
     // A file cut short, or not the one the manifest describes, is never put in place.
-    if (index.count !== manifest.count) return false
+    if (index.count !== manifest.count) throw new Error(`the list had ${index.count} places, not the ${manifest.count} its manifest says`)
     mkdirSync(this.#dir, { recursive: true })
     writeFileSync(join(this.#dir, 'places.tsv.gz.tmp'), gz)
     renameSync(join(this.#dir, 'places.tsv.gz.tmp'), join(this.#dir, 'places.tsv.gz'))

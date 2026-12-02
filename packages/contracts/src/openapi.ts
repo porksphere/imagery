@@ -58,6 +58,12 @@ const routes: Route[] = [
   { method: 'get', path: '/api/assets/{id}/paired-video', summary: "A Live Photo's video, for saving it back to a device as a Live Photo", produces: 'video/quicktime' },
   { method: 'get', path: c.api.libraryStatus, summary: 'Whether the library folder is there, and how processing is going', response: c.LibraryStatus },
   { method: 'post', path: c.api.scan, summary: 'Rescan the library folder (admins only)', status: 202 },
+  {
+    method: 'post',
+    path: c.api.placesCheck,
+    summary: 'Look for a newer list of places now, and name photos again by it (admins only)',
+    response: c.PlacesCheckResult,
+  },
   { method: 'post', path: c.api.confirmMissing, summary: 'Trash the photos a mass disappearance left missing (admins only)', status: 204 },
 ]
 

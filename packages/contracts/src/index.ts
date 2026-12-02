@@ -275,6 +275,24 @@ export type ApplyOpsResponse = z.infer<typeof ApplyOpsResponse>
 export const LibraryState = z.enum(['online', 'offline', 'needs_confirmation'])
 export type LibraryState = z.infer<typeof LibraryState>
 
+/** The list of places photos are named by (packages/places): its version, when the server last
+ *  looked for a newer one, and why that failed if it did. */
+export const PlacesStatus = z.object({
+  version: z.string().nullable(),
+  checkedAt: z.number().int().nullable(),
+  error: z.string().nullable(),
+})
+export type PlacesStatus = z.infer<typeof PlacesStatus>
+
+export const PlacesCheckResult = z.object({
+  /** A newer list was downloaded. */
+  newer: z.boolean(),
+  version: z.string().nullable(),
+  /** How many photos it named differently. */
+  renamed: z.number().int(),
+})
+export type PlacesCheckResult = z.infer<typeof PlacesCheckResult>
+
 export const LibraryStatus = z.object({
   state: LibraryState,
   assets: z.number().int(),
@@ -283,6 +301,7 @@ export const LibraryStatus = z.object({
   pendingJobs: z.number().int(),
   unassignedFiles: z.number().int(),
   lastScanAt: z.number().int().nullable(),
+  places: PlacesStatus.optional(),
 })
 export type LibraryStatus = z.infer<typeof LibraryStatus>
 
@@ -305,6 +324,7 @@ export const api = {
   libraryStatus: '/api/library/status',
   confirmMissing: '/api/library/confirm-missing',
   scan: '/api/library/scan',
+  placesCheck: '/api/library/places/check',
   archive: '/api/library/archive',
   map: '/api/library/map',
   search: '/api/search',
