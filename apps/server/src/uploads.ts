@@ -25,17 +25,34 @@ interface UploadRow {
   library_id: string
   request: string
   part_size: number
-  guest_id: string | null
 }
 
 /**
- * Whom an upload is for: an account, into its own library; or a guest adding to a shared album,
- * into the album owner's library, under the folder given, and into the album.
+ * Whom an upload is for: an account, into its own library; or someone adding to a shared album, a
+ * guest through a link or someone on another server through their grant, into the album owner's
+ * library, under the folder given, and into the album.
  */
 export interface Uploader {
   userId: string
   libraryId: string
-  guest?: { id: string; name: string; albumId: string; dir: string }
+  contributor?: Contributor
+}
+
+export interface Contributor {
+  albumId: string
+  name: string
+  dir: string
+  guest?: string
+  remote?: string
+}
+
+/** A photo to copy into an account's library, from wherever its files are. */
+export interface CopySource {
+  checksum: string
+  date: TakenDate
+  files: { role: 'original' | 'paired_video'; name: string; copy: (to: string) => Promise<void> }[]
+  /** Files from outside the library are taken only as a photo or a video, as a guest's are. */
+  fromAfar?: boolean
 }
 
 export const accountUploader = (db: Db, user: User): Uploader => ({ userId: user.id, libraryId: ownLibrary(db, user) })
@@ -86,13 +103,14 @@ export class Uploads {
   create(uploader: Uploader, request: CreateUploadRequest): Created {
     const existing = this.status(uploader.libraryId, request.files[0]!.checksum)
     if (existing.status === 'present' && existing.assetId) {
-      if (uploader.guest) this.#join(uploader.guest, existing.assetId)
+      if (uploader.contributor) this.#join(uploader.contributor, existing.assetId)
       return { status: 'present', assetId: existing.assetId }
     }
     const id = uuidv7()
+    const by = uploader.contributor
     this.#db
-      .prepare('INSERT INTO upload (id, user_id, library_id, request, part_size, created_at, guest_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(id, uploader.userId, uploader.libraryId, JSON.stringify(request), PART_SIZE, Date.now(), uploader.guest?.id ?? null)
+      .prepare('INSERT INTO upload (id, user_id, library_id, request, part_size, created_at, guest_id, remote_person_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, uploader.userId, uploader.libraryId, JSON.stringify(request), PART_SIZE, Date.now(), by?.guest ?? null, by?.remote ?? null)
     mkdirSync(this.#dir(id), { recursive: true })
     return {
       status: 'upload',
@@ -102,27 +120,30 @@ export class Uploads {
     }
   }
 
-  /** A guest's photo joins the album they are adding to; the album's file and the feed follow. */
-  #join(guest: NonNullable<Uploader['guest']>, assetId: string): void {
+  /** A contributor's photo joins the album they are adding to; the album's file and the feed follow. */
+  #join(by: Contributor, assetId: string): void {
     this.#db.transaction(() => {
       const added = this.#db
-        .prepare('INSERT OR IGNORE INTO album_asset (album_id, asset_id, added_by_guest, added_by_name, added_at) VALUES (?, ?, ?, ?, ?)')
-        .run(guest.albumId, assetId, guest.id, guest.name, Date.now())
+        .prepare(
+          'INSERT OR IGNORE INTO album_asset (album_id, asset_id, added_by_guest, added_by_remote, added_by_name, added_at) VALUES (?, ?, ?, ?, ?, ?)',
+        )
+        .run(by.albumId, assetId, by.guest ?? null, by.remote ?? null, by.name, Date.now())
       if (added.changes === 0) return
-      const album = this.#db.prepare('UPDATE album SET updated_at = ? WHERE id = ? RETURNING library_id').get(Date.now(), guest.albumId) as {
+      const album = this.#db.prepare('UPDATE album SET updated_at = ? WHERE id = ? RETURNING library_id').get(Date.now(), by.albumId) as {
         library_id: string
       }
-      recordChange(this.#db, album.library_id, guest.albumId, 'upsert', 'album')
+      recordChange(this.#db, album.library_id, by.albumId, 'upsert', 'album')
       // Already in the owner's library, so nothing else tells those the album is shared with of it.
-      recordChangeFor(this.#db, audienceOf(this.#db, 'album', guest.albumId), assetId, 'upsert')
-      this.#enqueue('album', guest.albumId)
+      recordChangeFor(this.#db, audienceOf(this.#db, 'album', by.albumId), assetId, 'upsert')
+      this.#enqueue('album', by.albumId)
     })()
   }
 
   #upload(uploader: Uploader, uploadId: string): { row: UploadRow; request: CreateUploadRequest } {
+    const by = uploader.contributor
     const row = this.#db
-      .prepare('SELECT * FROM upload WHERE id = ? AND user_id = ? AND guest_id IS ?')
-      .get(uploadId, uploader.userId, uploader.guest?.id ?? null) as UploadRow | undefined
+      .prepare('SELECT * FROM upload WHERE id = ? AND user_id = ? AND guest_id IS ? AND remote_person_id IS ?')
+      .get(uploadId, uploader.userId, by?.guest ?? null, by?.remote ?? null) as UploadRow | undefined
     if (!row) throw new HttpError(404, 'no such upload')
     return { row, request: JSON.parse(row.request) as CreateUploadRequest }
   }
@@ -164,9 +185,9 @@ export class Uploads {
       const size = (await stat(path)).size
       if (size !== file.size) throw new HttpError(409, `${file.name} is ${size} bytes, not ${file.size}`)
       if ((await sha256File(path)) !== file.checksum) throw new HttpError(422, `${file.name} doesn't match its checksum`)
-      // From someone with no account, only a photo or a video is taken, judged by what is in the
-      // file and not by its name: never a page or a script that a browser would run.
-      if (uploader.guest && !(await isMediaContent(path))) {
+      // From someone with no account here, only a photo or a video is taken, judged by what is in
+      // the file and not by its name: never a page or a script that a browser would run.
+      if (uploader.contributor && !(await isMediaContent(path))) {
         this.#discard(uploadId)
         throw new HttpError(415, `${file.name} isn't a photo or a video`)
       }
@@ -179,13 +200,13 @@ export class Uploads {
     const duplicate = this.status(row.library_id, original.checksum)
     if (duplicate.status === 'present' && duplicate.assetId) {
       this.#discard(uploadId)
-      if (uploader.guest) this.#join(uploader.guest, duplicate.assetId)
+      if (uploader.contributor) this.#join(uploader.contributor, duplicate.assetId)
       return duplicate.assetId
     }
 
     const date = await this.#date(join(dir, '0'), original.name, request)
     const target =
-      uploader.guest?.dir ??
+      uploader.contributor?.dir ??
       renderTemplate(this.#library.template(), {
         account: library.folder,
         local: date.local,
@@ -203,45 +224,53 @@ export class Uploads {
     }
 
     const assetId = this.#place(library, target, request, staged, date)
-    if (uploader.guest) this.#join(uploader.guest, assetId)
+    if (uploader.contributor) this.#join(uploader.contributor, assetId)
     this.#discard(uploadId)
     return assetId
   }
 
-  /**
-   * Copies someone else's photo, and a Live Photo's video, into the account's own library, filed by
-   * the date it was taken as an upload is: Save to Library on an album shared with them. A photo they
-   * already have is theirs already.
-   */
+  /** Copies a photo someone shares with the account from this library into the account's own: Save to Library. */
   async saveCopy(user: User, assetId: string): Promise<{ assetId: string; already: boolean }> {
-    const libraryId = ownLibrary(this.#db, user)
-    const library = this.#library.libraries().find((l) => l.id === libraryId)!
     const source = this.#db.prepare('SELECT checksum, taken_local, taken_offset, taken_precision FROM asset WHERE id = ?').get(assetId) as {
       checksum: string
       taken_local: string
       taken_offset: number | null
       taken_precision: TakenDate['precision']
     }
-    const have = this.status(libraryId, source.checksum)
-    if (have.status === 'present' && have.assetId) return { assetId: have.assetId, already: true }
     const files = this.#db
       .prepare("SELECT role, path FROM asset_file WHERE asset_id = ? AND role IN ('original', 'paired_video') ORDER BY role != 'original'")
       .all(assetId) as { role: 'original' | 'paired_video'; path: string }[]
-    const original = files[0]
-    if (original?.role !== 'original') throw new HttpError(404, 'the photo has no original')
-    const date: TakenDate = { local: source.taken_local, offset: source.taken_offset, precision: source.taken_precision, source: 'device' }
-    const target = renderTemplate(this.#library.template(), { account: library.folder, local: date.local, filename: basename(original.path) }).dir
+    if (files[0]?.role !== 'original') throw new HttpError(404, 'the photo has no original')
+    return this.save(user, {
+      checksum: source.checksum,
+      date: { local: source.taken_local, offset: source.taken_offset, precision: source.taken_precision, source: 'device' },
+      files: files.map((f) => ({ role: f.role, name: basename(f.path), copy: (to) => copyFile(toAbs(this.#library.root, f.path), to) })),
+    })
+  }
+
+  /**
+   * Copies a photo, and a Live Photo's video, into the account's own library, filed by the date it
+   * was taken as an upload is. A photo they already have is theirs already.
+   */
+  async save(user: User, source: CopySource): Promise<{ assetId: string; already: boolean }> {
+    const libraryId = ownLibrary(this.#db, user)
+    const library = this.#library.libraries().find((l) => l.id === libraryId)!
+    const have = this.status(libraryId, source.checksum)
+    if (have.status === 'present' && have.assetId) return { assetId: have.assetId, already: true }
+    const { date } = source
+    const target = renderTemplate(this.#library.template(), { account: library.folder, local: date.local, filename: source.files[0]!.name }).dir
     mkdirSync(toAbs(this.#library.root, target), { recursive: true })
 
     const id = uuidv7()
     const staged: string[] = []
     const request: CreateUploadRequest = { files: [] }
     try {
-      for (const [index, f] of files.entries()) {
+      for (const [index, f] of source.files.entries()) {
         const partial = toAbs(this.#library.root, joinRel(target, `.${id}.${index}.imagery-partial`))
-        await copyFile(toAbs(this.#library.root, f.path), partial)
         staged.push(partial)
-        request.files.push({ role: f.role, name: basename(f.path), size: (await stat(partial)).size, checksum: await sha256File(partial) })
+        await f.copy(partial)
+        if (source.fromAfar && !(await isMediaContent(partial))) throw new HttpError(415, `${f.name} isn't a photo or a video`)
+        request.files.push({ role: f.role, name: f.name, size: (await stat(partial)).size, checksum: await sha256File(partial) })
       }
     } catch (err) {
       for (const path of staged) rmSync(path, { force: true })

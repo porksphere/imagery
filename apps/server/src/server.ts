@@ -13,7 +13,7 @@ import { Processing } from './media/processing.ts'
 import { Uploads } from './uploads.ts'
 import { Federation } from './federation/federation.ts'
 import { ping } from './federation/home.ts'
-import { acceptedShares, pull } from './federation/member.ts'
+import { acceptedShares, contribute, pull, unsentContributions } from './federation/member.ts'
 import { deliver, outboxDue } from './federation/outbox.ts'
 
 /** How often an accepted album on another server is read without a ping: a ping can be lost. */
@@ -53,6 +53,7 @@ export function createServer(config: Config): Server {
       partners: async (libraryId) => writePartnersFile(db, config.libraryRoot, libraryId),
       ping: (grantId) => ping(federation, db, grantId),
       pull: (shareId) => pull(federation, db, config.dataDir, shareId),
+      contribute: (shareId) => contribute(federation, db, config.libraryRoot, shareId, () => enqueue('pull', shareId)),
       deliver: () => deliver(federation, db, (shareId) => enqueue('pull', shareId)),
     },
     config.workers,
@@ -87,8 +88,12 @@ export function createServer(config: Config): Server {
       daily()
       compaction = setInterval(daily, 24 * 60 * 60_000)
       compaction.unref()
-      // Albums from other servers are read once on start and on a timer; the outbox is tried again as it falls due.
-      const readAll = () => acceptedShares(db).forEach((id) => enqueue('pull', id))
+      // Albums from other servers are read once on start and on a timer, and photos added to them
+      // that failed to go are sent again; the outbox is tried again as it falls due.
+      const readAll = () => {
+        for (const id of acceptedShares(db)) enqueue('pull', id)
+        for (const id of unsentContributions(db)) enqueue('contribute', id)
+      }
       readAll()
       let minutes = 0
       remote = setInterval(() => {

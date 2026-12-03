@@ -4,9 +4,9 @@ Status: links are built (2026-12-02): view links and links that let people add p
 passwords, expiry and links to a few photos, on the server, the web and the app, which also joins
 by link. Sharing an album between accounts on one server is built on the server, the web and the
 app (2026-12-03). Partner sharing on one server is built on the server, the web and the app
-(2026-12-03). Sharing an album with someone on another server is built on the server, for looking
-(2026-12-03); adding photos from afar, Save to Library, the folder's record of it, and the web and
-the app are next. It extends
+(2026-12-03). Sharing an album with someone on another server is built on the server, adding photos
+and Save to Library included (2026-12-03); the folder's record of it, and the web and the app, are
+next. It extends
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What people want to do
@@ -392,13 +392,35 @@ alice@…" label.
   every device: small copies are fetched once and kept (`<data>/remote/<share>/`), originals are
   handed on as they come, in the ranges a player asks for, and only as a photo or a video, never a
   page. A server sends at most 256 MB of feed at once.
+- **Adding photos** (Can Add Photos): the account adds a photo of its own to the album with the
+  same `AddToAlbum` op as any album, and it shows there at once as its own photo, by its own id. A
+  `contribute` job sends it, original and a Live Photo's video, as an upload in parts
+  (`POST /federation/v1/grants/:id/uploads`, each part a signed `PUT` of raw bytes, then
+  `…/complete`), and keeps the id the album's server gave it (`remote_contribution`). There it is
+  an upload like a guest's: taken only as a photo or a video, filed under
+  `<owner>/Contributions/<album>/<address>/`, out of the owner's Photos, and in the album with
+  `added_by_remote` and the person's name. A photo the owner already has joins the album as it is.
+  Once its server has it, the album still lists the account's own photo in its place, so it reads
+  "Added by you" and stays the account's own to take out. A photo the album's server refuses for
+  good (the access changed, not a photo) leaves the album here too; one that couldn't be sent is
+  sent again on the fifteen-minute timer.
+- **Taking out** what the account added is `RemoveFromAlbum` as anywhere, sent as a signed `DELETE`
+  of the photo (`/federation/v1/grants/:id/assets/:id`); anything else (renaming, the cover, others'
+  photos) stays the owner's. On the album's server a copy kept only for the album goes to the trash
+  once it is in no album; a photo the owner already had stays theirs. The same holds for a guest
+  taking out what they added through a link.
+- **Save to Library** on a photo from afar (`POST /api/assets/:id/save`) fetches its original, and a
+  Live Photo's video, from the album's server, takes it only as a photo or a video, and files it in
+  the account's library by the date it was taken, as an upload is; one the account already has is
+  theirs already.
 - **Leaving, revoking, deleting:** leaving tells the album's server, which ends the grant; the owner
   taking someone out tells their server (`POST /federation/v1/revoked`); an album deleted reaches
-  them through its feed. Each takes the album, its photos and what was kept of them off this server.
-- **Not yet:** adding photos from afar (an `add` grant is kept, and adding is refused for now), Save
-  to Library from afar, the folder's record of grants and shares (a rebuilt database forgets them),
-  blocking a whole server, turning federation off, a limit per remote server, redeeming a link
-  from another server, and partner sharing across servers.
+  them through its feed. Each takes the album, its photos and what was kept of them off this server,
+  and on the album's server what that person added leaves the album, as on one server, and goes to
+  the trash where it was kept only for the album.
+- **Not yet:** the folder's record of grants and shares (a rebuilt database forgets them), blocking
+  a whole server, turning federation off, a limit per remote server (storage for contributions
+  included), redeeming a link from another server, and partner sharing across servers.
 
 ## "Some other kind of account"
 
@@ -427,7 +449,7 @@ federation ships later.
 4. **The app joins by link** with no server (guests in device-only mode). (Built.)
 5. **Between servers:** discovery, signatures, invites and link redemption, pull with pings, the
    media cache, contributions copied in. (Built on the server: discovery, signatures, invitations,
-   pull with pings, the media cache, leaving and revoking. Next: contributions, Save to Library, the
+   pull with pings, the media cache, contributions, Save to Library, leaving and revoking. Next: the
    folder's record, the web and the app, then redeeming a link.)
 6. **Later:** partner sharing across servers, verified-email guests, publishing public albums to the
    fediverse.

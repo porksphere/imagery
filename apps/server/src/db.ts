@@ -453,6 +453,22 @@ const migrations: string[] = [
       WHERE kind = 'album' AND asset_id = OLD.album_id;
   END;
   `,
+  `
+  -- Someone on another server adding to an album here through their grant, as a guest adds through
+  -- a link: their uploads, and the photos they added.
+  ALTER TABLE upload ADD COLUMN remote_person_id TEXT REFERENCES remote_person(id);
+  ALTER TABLE album_asset ADD COLUMN added_by_remote TEXT REFERENCES remote_person(id);
+
+  -- A photo of an account here that it added to an album on another server: sent there by the
+  -- 'contribute' job, and known by that server's id for it once it has it.
+  CREATE TABLE remote_contribution (
+    share_id TEXT NOT NULL REFERENCES remote_share(id) ON DELETE CASCADE,
+    asset_id TEXT NOT NULL,
+    origin_id TEXT,
+    added_at INTEGER NOT NULL,
+    PRIMARY KEY (share_id, asset_id)
+  );
+  `,
 ]
 
 export function openDb(file: string): Db {

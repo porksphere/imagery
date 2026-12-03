@@ -7,16 +7,18 @@ import {
   type AlbumList,
   type AlbumV1,
   api,
+  type ApplyOpsResponse,
   type AssetV1,
   federation,
   type FeedEvent,
   type InviteV1,
   type Op,
+  type SavedAsset,
   type Session,
   type TimelineBuckets,
 } from '@imagery/contracts'
 import type { Server } from '../src/server.ts'
-import { type Harness, harness, makePhoto } from './helpers.ts'
+import { type Harness, harness, makePhoto, outside } from './helpers.ts'
 
 let next = 0
 const opId = () => `op-${Date.now()}-${next++}`
@@ -38,6 +40,7 @@ describe('an album shared with someone on another server', () => {
   let p1: string
   let p2: string
   let p3: string
+  let mine: AssetV1
 
   const signIn = async (h: Harness, name: string, password: string) => {
     const res = await h.server.app.request(api.login, {
@@ -56,7 +59,8 @@ describe('an album shared with someone on another server', () => {
       h.token = before
     }
   }
-  const send = (h: Harness, ...ops: Op[]) => h.json('POST', api.ops, { ops })
+  const send = (h: Harness, ...ops: Op[]) => h.json<ApplyOpsResponse>('POST', api.ops, { ops })
+  const statuses = async (h: Harness, token: string, ...ops: Op[]) => (await as(h, token, () => send(h, ...ops))).results.map((r) => r.status)
   /** Runs both servers' jobs, and the jobs those ask of the other, until neither has anything due. */
   const settle = async () => {
     const due = (h: Harness) => h.server.db.prepare("SELECT 1 FROM job WHERE state = 'queued' AND run_after <= ?").get(Date.now())
@@ -206,16 +210,89 @@ describe('an album shared with someone on another server', () => {
     assert.equal(asA.status, 404)
   })
 
+  it('sends a photo the account adds to the album’s server, which keeps it in Contributions', async () => {
+    const photo = outside('b1.jpg')
+    await makePhoto(b.server, photo, { tags: { DateTimeOriginal: '2026:05:04 10:00:00' }, color: { r: 200, g: 200, b: 40 } })
+    mine = await as(b, bob, () => b.upload(photo, 'b1.jpg'))
+    await b.server.jobs.drain()
+    const shareId = [...(await bobs()).albums.keys()][0]!
+    assert.deepEqual(await statuses(b, bob, { type: 'AddToAlbum', opId: opId(), albumId: shareId, assetIds: [mine.id] }), ['applied'])
+    let album = (await bobs()).albums.get(shareId)!
+    assert.equal(album.assetIds.at(-1), mine.id, 'shown in the album at once, as the account’s own photo')
+    assert.equal(album.addedBy?.[mine.id], 'Bob')
+
+    await settle()
+    const there = await aliceAlbum()
+    assert.equal(there.assetIds.length, 4)
+    const copy = (await a.assets()).get(there.assetIds.at(-1)!)!
+    assert.equal(copy.path, 'Alice/Contributions/Lisbon/bob@b.test/b1.jpg')
+    assert.equal(copy.checksum, mine.checksum)
+    assert.equal(copy.albumOnly, true)
+    assert.equal(there.addedBy?.[copy.id], 'Bob')
+    assert.deepEqual((await a.json<TimelineBuckets>('GET', api.buckets)).buckets.reduce((n, b) => n + b.count, 0), 2, 'never in its owner’s Photos')
+
+    const after = await bobs()
+    album = after.albums.get(shareId)!
+    assert.deepEqual(album.assetIds.map((id) => after.assets.get(id)?.path.split('/').pop()), ['p2.jpg', 'p3.jpg', 'b1.jpg'])
+    assert.equal(album.assetIds.at(-1), mine.id, 'still the account’s own photo once its server has it')
+    const detail = await as(b, bob, () => b.json<AlbumDetail>('GET', api.album(shareId)))
+    assert.deepEqual(detail.assets.map((x) => [x.path.split('/').pop(), x.shared ?? false]), [['b1.jpg', false], ['p3.jpg', true], ['p2.jpg', true]])
+  })
+
+  it('refuses what only the album’s owner may do', async () => {
+    const [shareId, album] = [...(await bobs()).albums.entries()][0]!
+    const theirs = album.assetIds[0]!
+    assert.deepEqual(
+      await statuses(
+        b,
+        bob,
+        { type: 'RemoveFromAlbum', opId: opId(), albumId: shareId, assetIds: [theirs] },
+        { type: 'AddToAlbum', opId: opId(), albumId: shareId, assetIds: [theirs] },
+        { type: 'RenameAlbum', opId: opId(), albumId: shareId, name: 'Mine' },
+        { type: 'SetAlbumCover', opId: opId(), albumId: shareId, assetId: theirs },
+      ),
+      ['rejected', 'rejected', 'rejected', 'rejected'],
+    )
+  })
+
+  it('takes a photo the account added back out, and its copy there goes to the trash', async () => {
+    const shareId = [...(await bobs()).albums.keys()][0]!
+    assert.deepEqual(await statuses(b, bob, { type: 'RemoveFromAlbum', opId: opId(), albumId: shareId, assetIds: [mine.id] }), ['applied'])
+    assert.ok(!(await bobs()).albums.get(shareId)!.assetIds.includes(mine.id))
+    await settle()
+    assert.equal((await aliceAlbum()).assetIds.length, 3)
+    const trashed = (await a.json<{ assets: AssetV1[] }>('GET', api.trash)).assets.filter((x) => x.checksum === mine.checksum)
+    assert.equal(trashed.length, 1)
+    assert.equal((await as(b, bob, () => b.assets())).get(mine.id)?.deletedAt, null, 'the account keeps its own')
+    await send(a, { type: 'DeleteForever', opId: opId(), assetId: trashed[0]!.id })
+  })
+
+  it('saves a photo from afar into the account’s own library', async () => {
+    const { albums, assets } = await bobs()
+    const copy = assets.get([...albums.values()][0]!.assetIds[0]!)!
+    const saved = await as(b, bob, () => b.json<SavedAsset>('POST', api.saveAsset(copy.id)))
+    assert.equal(saved.already, false)
+    await b.server.jobs.drain()
+    const own = (await as(b, bob, () => b.assets())).get(saved.assetId)!
+    assert.deepEqual([own.checksum, own.takenLocal, own.shared ?? false, own.path.startsWith('Bob/')], [copy.checksum, copy.takenLocal, false, true])
+    assert.deepEqual(await as(b, bob, () => b.json<SavedAsset>('POST', api.saveAsset(copy.id))), { assetId: saved.assetId, already: true })
+  })
+
   it('takes the album away when the account leaves, and tells its owner', async () => {
     const { albums } = await bobs()
     const id = [...albums.keys()][0]!
+    assert.deepEqual(await statuses(b, bob, { type: 'AddToAlbum', opId: opId(), albumId: id, assetIds: [mine.id] }), ['applied'])
+    await settle()
+    assert.equal((await aliceAlbum()).assetIds.length, 4)
     const me = (await as(b, bob, () => b.json<{ id: string }>('GET', api.me))).id
     assert.equal((await as(b, bob, () => b.request('DELETE', api.albumPerson(id, me)))).status, 204)
     await settle()
     const left = await bobs()
     assert.equal(left.albums.size, 0)
-    assert.equal(left.assets.size, 0)
-    assert.equal((await aliceAlbum()).sharedWith, undefined)
+    assert.equal(left.assets.size, 2, 'the account’s own photos stay')
+    const there = await aliceAlbum()
+    assert.equal(there.sharedWith, undefined)
+    assert.equal(there.assetIds.length, 3, 'what it added leaves with it')
   })
 
   it('accepts later albums from someone accepted before, until the owner takes them away', async () => {
@@ -240,7 +317,7 @@ describe('an album shared with someone on another server', () => {
     await settle()
     const gone = await bobs()
     assert.equal(gone.albums.size, 0)
-    assert.equal(gone.assets.size, 0)
+    assert.deepEqual([...gone.assets.values()].filter((x) => x.shared), [])
   })
 
   it('never shows anything more from someone the account blocked', async () => {

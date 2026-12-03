@@ -1,10 +1,17 @@
-import { mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { open, stat } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import { Readable, Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import {
+  type AlbumOp,
   type AlbumSummary,
   type AlbumV1,
   type AssetV1,
+  type CreateUploadRequest,
   type FederatedInvite,
+  FederatedUpload,
+  FederatedUploaded,
   federation,
   FeedEvent,
   type InviteV1,
@@ -12,11 +19,16 @@ import {
   type PersonAccess,
   type User,
 } from '@imagery/contracts'
+import { extname, isMedia } from '@imagery/contracts/files'
+import { loadAsset } from '../assets.ts'
 import { HttpError } from '../auth.ts'
 import { type Db, recordChangeFor } from '../db.ts'
 import { uuidv7 } from '../ids.ts'
 import type { JobKind } from '../jobs.ts'
-import type { Viewer } from '../people.ts'
+import { sha256File } from '../library/hash.ts'
+import { toAbs } from '../library/paths.ts'
+import { assetFor, type Viewer } from '../people.ts'
+import type { Uploads } from '../uploads.ts'
 import type { Federation, Verified } from './federation.ts'
 import { ownAddress, rememberPerson } from './home.ts'
 import { sendLater } from './outbox.ts'
@@ -343,17 +355,35 @@ function photosOf(db: Db, shareId: string): AssetV1[] {
   return (db.prepare('SELECT id, share_id, data FROM remote_asset WHERE share_id = ?').all(shareId) as RemoteAssetRow[]).map(assetOf)
 }
 
+const originAlbum = (share: ShareRow) => (share.album ? (JSON.parse(share.album) as AlbumV1) : null)
+
+/**
+ * The album as the account's devices are shown it: the photos by this server's ids, and a photo the
+ * account added as its own photo here, by its own id, from the moment it is added, while it has it.
+ */
 function albumOf(db: Db, share: ShareRow): AlbumV1 {
-  const origin = share.album ? (JSON.parse(share.album) as AlbumV1) : null
+  const origin = originAlbum(share)
   const ids = new Map(
     (db.prepare('SELECT id, origin_id FROM remote_asset WHERE share_id = ?').all(share.id) as { id: string; origin_id: string }[]).map((r) => [r.origin_id, r.id]),
   )
-  const addedBy = Object.entries(origin?.addedBy ?? {}).flatMap(([originId, who]) => (ids.has(originId) ? [[ids.get(originId)!, who] as const] : []))
+  const added = db
+    .prepare(
+      `SELECT c.asset_id, c.origin_id FROM remote_contribution c JOIN asset a ON a.id = c.asset_id AND a.deleted_at IS NULL
+       WHERE c.share_id = ? ORDER BY c.added_at, c.rowid`,
+    )
+    .all(share.id) as { asset_id: string; origin_id: string | null }[]
+  for (const c of added) if (c.origin_id) ids.set(c.origin_id, c.asset_id)
+  const sending = added.filter((c) => c.origin_id === null).map((c) => c.asset_id)
+  const me = (db.prepare('SELECT name FROM user WHERE id = ?').get(share.user_id) as { name: string }).name
+  const addedBy = [
+    ...Object.entries(origin?.addedBy ?? {}).flatMap(([originId, who]) => (ids.has(originId) ? [[ids.get(originId)!, who] as const] : [])),
+    ...sending.map((id) => [id, me] as const),
+  ]
   return {
     id: share.id,
     libraryId: share.id,
     name: share.name,
-    assetIds: (origin?.assetIds ?? []).flatMap((id) => (ids.has(id) ? [ids.get(id)!] : [])),
+    assetIds: [...(origin?.assetIds ?? []).flatMap((id) => (ids.has(id) ? [ids.get(id)!] : [])), ...sending],
     coverId: (origin?.coverId && ids.get(origin.coverId)) || null,
     createdAt: share.created_at,
     updatedAt: share.updated_at,
@@ -378,12 +408,24 @@ export function inviteFor(db: Db, viewer: Viewer, id: string): InviteV1 | null {
 
 const newestFirst = (a: AssetV1, b: AssetV1) => (a.takenLocal === b.takenLocal ? b.id.localeCompare(a.id) : b.takenLocal.localeCompare(a.takenLocal))
 
+/** The photos an album from another server shows, newest first: its server's, and the account's own it added. */
+function shownIn(db: Db, viewer: Viewer, album: AlbumV1): AssetV1[] {
+  const remote = new Map(photosOf(db, album.id).map((a) => [a.id, a]))
+  return album.assetIds
+    .flatMap((id) => {
+      const copy = remote.get(id)
+      if (copy) return [copy]
+      const own = loadAsset(db, id)
+      const shown = own && own.deletedAt === null ? assetFor(db, viewer, own) : null
+      return shown ? [shown] : []
+    })
+    .sort(newestFirst)
+}
+
 /** An accepted album from another server and its photos, newest first. */
 export function remoteAlbumDetail(db: Db, viewer: Viewer, id: string): { album: AlbumV1; assets: AssetV1[] } | null {
   const album = remoteAlbumFor(db, viewer, id)
-  if (!album) return null
-  const listed = new Set(album.assetIds)
-  return { album, assets: photosOf(db, id).filter((a) => listed.has(a.id)).sort(newestFirst) }
+  return album ? { album, assets: shownIn(db, viewer, album) } : null
 }
 
 /** The account's albums from other servers, and the invitations waiting for an answer. */
@@ -397,12 +439,12 @@ export function remoteShares(db: Db, viewer: Viewer): { shared: AlbumSummary[]; 
       continue
     }
     const album = albumOf(db, share)
-    const listed = new Set(album.assetIds)
-    const newest = photosOf(db, share.id).filter((a) => listed.has(a.id)).sort(newestFirst)[0]
+    const shown = shownIn(db, viewer, album)
+    const newest = shown[0]
     shared.push({
       id: share.id,
       name: share.name,
-      count: listed.size,
+      count: shown.length,
       coverId: album.coverId ?? newest?.id ?? null,
       updatedAt: share.updated_at,
       owner: share.owner_name,
@@ -454,4 +496,179 @@ export async function remoteMedia(fed: Federation, db: Db, dataDir: string, view
     if (value) headers.set(name, value)
   }
   return new Response(res.body, { status: res.status, headers })
+}
+
+/**
+ * An album op on an album from another server, inside `applyOps`' transaction: where the account
+ * may add, it adds photos of its own, which the 'contribute' job sends, and takes out the ones it
+ * added; anything else is the owner's. Returns why it was refused, or null.
+ */
+export function applyRemoteAlbumOp(db: Db, viewer: Viewer, op: AlbumOp, enqueue: (kind: JobKind, id: string) => void): string | null {
+  const share = ownShare(db, viewer, op.albumId, true)
+  if (share.access !== 'add' || (op.type !== 'AddToAlbum' && op.type !== 'RemoveFromAlbum')) return "only the album's owner can do that"
+  const ids = JSON.stringify([...new Set(op.assetIds)])
+  if (op.type === 'AddToAlbum') {
+    const own = db.prepare('SELECT id FROM asset WHERE id IN (SELECT value FROM json_each(?)) AND library_id = ? AND deleted_at IS NULL').all(ids, viewer.own)
+    if (own.length !== new Set(op.assetIds).size) return 'only a photo of your own can be added to an album on another server'
+    // A photo added again after its owner took it out is sent again.
+    const listed = JSON.stringify(originAlbum(share)?.assetIds ?? [])
+    const add = db.prepare(
+      `INSERT INTO remote_contribution (share_id, asset_id, added_at) VALUES (?, ?, ?)
+       ON CONFLICT (share_id, asset_id) DO UPDATE SET origin_id = NULL, added_at = excluded.added_at
+       WHERE origin_id IS NOT NULL AND origin_id NOT IN (SELECT value FROM json_each(?))`,
+    )
+    for (const { id } of own as { id: string }[]) add.run(share.id, id, Date.now(), listed)
+    enqueue('contribute', share.id)
+  } else {
+    const wanted = db
+      .prepare(
+        `SELECT c.asset_id, c.origin_id FROM remote_contribution c
+         WHERE c.share_id = ? AND (c.asset_id IN (SELECT value FROM json_each(?))
+           OR c.origin_id IN (SELECT r.origin_id FROM remote_asset r WHERE r.share_id = c.share_id AND r.id IN (SELECT value FROM json_each(?))))`,
+      )
+      .all(share.id, ids, ids) as { asset_id: string; origin_id: string | null }[]
+    const covered = new Set(wanted.map((c) => c.asset_id))
+    const copies = db.prepare('SELECT id, origin_id FROM remote_asset WHERE share_id = ? AND id IN (SELECT value FROM json_each(?))').all(share.id, ids) as {
+      id: string
+      origin_id: string
+    }[]
+    for (const c of copies) if (wanted.some((w) => w.origin_id === c.origin_id)) covered.add(c.id)
+    if ((JSON.parse(ids) as string[]).some((id) => !covered.has(id))) return 'only a photo you added can be taken out'
+    for (const c of wanted) {
+      db.prepare('DELETE FROM remote_contribution WHERE share_id = ? AND asset_id = ?').run(share.id, c.asset_id)
+      if (c.origin_id) sendLater(db, share.server, 'DELETE', federation.contribution(share.grant_id, c.origin_id), undefined, share.id)
+    }
+  }
+  db.prepare('UPDATE remote_share SET updated_at = ? WHERE id = ?').run(Date.now(), share.id)
+  recordChangeFor(db, [viewer.own], share.id, 'upsert', 'remote_share')
+  return null
+}
+
+/** Shares with photos added and not yet sent, for the timer to send again after a failure. */
+export const unsentContributions = (db: Db) =>
+  (db.prepare('SELECT DISTINCT share_id FROM remote_contribution WHERE origin_id IS NULL').all() as { share_id: string }[]).map((r) => r.share_id)
+
+/** An answer from the album's server that asking again won't change. */
+const final = (status: number) => status >= 400 && status < 500 && status !== 408 && status !== 429
+
+/**
+ * The 'contribute' job: sends each photo the account added to a share's album, original and a Live
+ * Photo's video, to the album's server in parts as a phone uploads to its own, then has the album
+ * read again. One that server refuses for good leaves the album here too.
+ */
+export async function contribute(fed: Federation, db: Db, root: string, shareId: string, thenPull: () => void): Promise<void> {
+  let sent = false
+  const giveUp = (assetId: string) =>
+    db.transaction(() => {
+      db.prepare('DELETE FROM remote_contribution WHERE share_id = ? AND asset_id = ?').run(shareId, assetId)
+      const share = loadShare(db, shareId)
+      if (share) recordChangeFor(db, [libraryOf(db, share.user_id)], shareId, 'upsert', 'remote_share')
+    })()
+  for (;;) {
+    const share = loadShare(db, shareId)
+    if (!share?.accepted_at) return
+    const next = db
+      .prepare('SELECT asset_id FROM remote_contribution WHERE share_id = ? AND origin_id IS NULL ORDER BY added_at, rowid LIMIT 1')
+      .get(shareId) as { asset_id: string } | undefined
+    if (!next) break
+    const asset = db.prepare('SELECT taken_local, taken_offset FROM asset WHERE id = ? AND deleted_at IS NULL').get(next.asset_id) as
+      | { taken_local: string; taken_offset: number | null }
+      | undefined
+    const files = db
+      .prepare("SELECT role, path, checksum FROM asset_file WHERE asset_id = ? AND role IN ('original', 'paired_video') ORDER BY role != 'original'")
+      .all(next.asset_id) as { role: 'original' | 'paired_video'; path: string; checksum: string | null }[]
+    if (share.access !== 'add' || !asset || files[0]?.role !== 'original') {
+      giveUp(next.asset_id)
+      continue
+    }
+    const paths = files.map((f) => toAbs(root, f.path))
+    const request: CreateUploadRequest = { files: [] }
+    for (const [i, f] of files.entries()) {
+      request.files.push({ role: f.role, name: basename(f.path), size: (await stat(paths[i]!)).size, checksum: f.checksum ?? (await sha256File(paths[i]!)) })
+    }
+    if (asset.taken_offset !== null) {
+      request.takenAt = Date.parse(`${asset.taken_local}Z`) - asset.taken_offset * 60_000
+      request.takenOffset = asset.taken_offset
+    }
+    const ask = async (path: string, method: string, body?: unknown) => {
+      const res = await fed.request(`${share.server}${path}`, method, body)
+      if (res.ok) return res
+      await res.body?.cancel()
+      if (final(res.status)) return null
+      throw new Error(`${share.server} answered ${res.status}`)
+    }
+    const created = await ask(federation.uploads(share.grant_id), 'POST', request)
+    const upload = created && FederatedUpload.parse(await created.json())
+    let originId: string | null = upload?.status === 'present' ? upload.assetId : null
+    if (upload?.status === 'upload') {
+      let refused = false
+      for (const f of upload.files) {
+        const handle = await open(paths[f.index]!, 'r')
+        try {
+          for (let part = 0; part < f.parts && !refused; part++) {
+            const bytes = new Uint8Array(Math.min(upload.partSize, request.files[f.index]!.size - part * upload.partSize))
+            await handle.read(bytes, 0, bytes.length, part * upload.partSize)
+            const put = await ask(federation.uploadPart(share.grant_id, upload.uploadId, f.index, part), 'PUT', bytes)
+            if (put) await put.body?.cancel()
+            else refused = true
+          }
+        } finally {
+          await handle.close()
+        }
+      }
+      const done = refused ? null : await ask(federation.uploadComplete(share.grant_id, upload.uploadId), 'POST')
+      originId = done && FederatedUploaded.parse(await done.json()).assetId
+    }
+    if (!originId) {
+      giveUp(next.asset_id)
+      continue
+    }
+    const uploaded = originId
+    db.transaction(() => {
+      const kept = db.prepare('UPDATE remote_contribution SET origin_id = ? WHERE share_id = ? AND asset_id = ?').run(uploaded, shareId, next.asset_id)
+      // Taken out again while it was on its way.
+      if (kept.changes === 0) sendLater(db, share.server, 'DELETE', federation.contribution(share.grant_id, uploaded), undefined, shareId)
+    })()
+    sent = true
+  }
+  if (sent) thenPull()
+}
+
+/** Far more than any one photo or video: a server sending more is not to be read to the end. */
+const ORIGINAL_MAX_BYTES = 64 * 1024 ** 3
+
+/**
+ * Save to Library on a photo from an album on another server: its files fetched from that server,
+ * as this server, and filed in the account's library as an upload is. Null when the id is not one
+ * of the account's photos from another server.
+ */
+export async function saveRemote(fed: Federation, db: Db, uploads: Uploads, user: User, viewer: Viewer, id: string): Promise<{ assetId: string; already: boolean } | null> {
+  const row = remoteAssetRow(db, viewer, id)
+  if (!row) return null
+  const asset = JSON.parse(row.data) as AssetV1
+  const name = asset.path
+  if (!isMedia(name)) throw new HttpError(415, `${name} isn't a photo or a video`)
+  const fetchTo = (kind: 'original' | 'paired-video') => async (to: string) => {
+    const res = await fed.request(`${row.server}${federation.asset(row.grant_id, row.origin_id, kind)}`, 'GET').catch(() => null)
+    if (!res?.ok || !res.body) {
+      await res?.body?.cancel()
+      throw new HttpError(res?.status === 404 ? 404 : 502, `couldn’t get the photo from ${new URL(row.server).host}`)
+    }
+    let size = 0
+    const limit = new Transform({
+      transform(chunk: Buffer, _, done) {
+        size += chunk.length
+        done(size > ORIGINAL_MAX_BYTES ? new HttpError(502, 'the album’s server sent more than any photo holds') : null, chunk)
+      },
+    })
+    await pipeline(Readable.fromWeb(res.body as never), limit, createWriteStream(to))
+  }
+  const files: Parameters<Uploads['save']>[1]['files'] = [{ role: 'original', name, copy: fetchTo('original') }]
+  if (asset.kind === 'live') files.push({ role: 'paired_video', name: `${name.slice(0, -extname(name).length || undefined)}.mov`, copy: fetchTo('paired-video') })
+  return uploads.save(user, {
+    checksum: asset.checksum,
+    date: { local: asset.takenLocal, offset: asset.takenOffset, precision: asset.takenPrecision, source: 'device' },
+    files,
+    fromAfar: true,
+  })
 }

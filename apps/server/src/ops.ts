@@ -1,5 +1,6 @@
 import { type ApplyOpsResponse, type AssetOp, isAlbumOp, type Op, type User } from '@imagery/contracts'
 import { applyAlbumOp } from './albums.ts'
+import { applyRemoteAlbumOp, isRemoteShare } from './federation/member.ts'
 import { type Db, recordChange } from './db.ts'
 import type { JobKind } from './jobs.ts'
 import type { Library } from './library/library.ts'
@@ -28,7 +29,8 @@ export function applyOps(
         results.push({ opId: op.opId, status: 'duplicate' })
         continue
       }
-      const error = isAlbumOp(op) ? applyAlbumOp(db, viewer, op) : apply(db, folder, library, op)
+      const remote = isAlbumOp(op) && isRemoteShare(db, viewer, op.albumId)
+      const error = remote ? applyRemoteAlbumOp(db, viewer, op, enqueue) : isAlbumOp(op) ? applyAlbumOp(db, viewer, op) : apply(db, folder, library, op)
       db.prepare('INSERT INTO op_log (op_id, user_id, status, error, applied_at) VALUES (?, ?, ?, ?, ?)').run(
         op.opId,
         user.id,
@@ -37,6 +39,7 @@ export function applyOps(
         Date.now(),
       )
       if (error) results.push({ opId: op.opId, status: 'rejected', error })
+      else if (remote) results.push({ opId: op.opId, status: 'applied' })
       else if (isAlbumOp(op)) {
         recordChange(db, library, op.albumId, op.type === 'DeleteAlbum' ? 'delete' : 'upsert', 'album')
         enqueue('album', op.albumId)

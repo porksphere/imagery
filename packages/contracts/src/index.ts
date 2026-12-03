@@ -651,6 +651,19 @@ export type FederatedPing = z.infer<typeof FederatedPing>
 export const FederatedRevoked = z.object({ grant: z.string().max(100) })
 export type FederatedRevoked = z.infer<typeof FederatedRevoked>
 
+/**
+ * A photo the grant's person adds, as their server begins sending it: the parts to send, or the
+ * photo the album's server already has, by its id there, which is in the album now.
+ */
+export const FederatedUpload = z.discriminatedUnion('status', [
+  CreateUploadResponse.options[0],
+  z.object({ status: z.literal('present'), assetId: z.string() }),
+])
+export type FederatedUpload = z.infer<typeof FederatedUpload>
+
+export const FederatedUploaded = z.object({ assetId: z.string() })
+export type FederatedUploaded = z.infer<typeof FederatedUploaded>
+
 /** Paths between servers, under the server address `.well-known` answers with. */
 export const federation = {
   wellKnown: '/.well-known/imagery',
@@ -662,6 +675,12 @@ export const federation = {
   feed: (id: string) => `/federation/v1/grants/${id}/feed`,
   asset: (id: string, assetId: string, kind: 'thumbnail' | 'preview' | 'original' | 'paired-video') =>
     `/federation/v1/grants/${id}/assets/${assetId}/${kind}`,
+  /** A photo the grant's person added, which they take out again with a DELETE. */
+  contribution: (id: string, assetId: string) => `/federation/v1/grants/${id}/assets/${assetId}`,
+  uploads: (id: string) => `/federation/v1/grants/${id}/uploads`,
+  uploadPart: (id: string, uploadId: string, file: number, part: number) =>
+    `/federation/v1/grants/${id}/uploads/${uploadId}/files/${file}/parts/${part}`,
+  uploadComplete: (id: string, uploadId: string) => `/federation/v1/grants/${id}/uploads/${uploadId}/complete`,
 } as const
 
 export const api = {

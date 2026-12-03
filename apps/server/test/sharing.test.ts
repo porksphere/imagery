@@ -166,6 +166,12 @@ describe('share links', () => {
     assert.equal((await anon('DELETE', `${api.share(collect.token)}/assets/${assetId}`, { guest: sam })).status, 204)
     assert.ok(!(await view(collect.token)).assets.some((a) => a.id === assetId))
     assert.ok((await h.json<AssetList>('GET', api.trash)).assets.some((a) => a.id === assetId))
+
+    // The owner's own photo, which a guest's copy joined, stays the owner's when the guest takes it out.
+    const own = join(h.root, (await h.assets()).get(elsewhere)!.path)
+    assert.deepEqual(await guestUpload(collect.token, sam, own, 'home.jpg'), { status: 'present', assetId: elsewhere })
+    assert.equal((await anon('DELETE', `${api.share(collect.token)}/assets/${elsewhere}`, { guest: sam })).status, 204)
+    assert.equal((await h.assets()).get(elsewhere)?.deletedAt, null)
   })
 
   it("keeps guests' photos out of the owner's Photos, map and search, until the owner moves the file out of Contributions", async () => {

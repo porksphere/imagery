@@ -2,10 +2,14 @@ import { type Address, type AlbumV1, type AssetV1, type FederatedInvite, federat
 import { loadAlbum } from '../albums.ts'
 import { loadAsset } from '../assets.ts'
 import { HttpError } from '../auth.ts'
-import { type Db, grantFeed, recordChange, recordChangeFor } from '../db.ts'
+import { audienceOf, type Db, grantFeed, recordChange, recordChangeFor } from '../db.ts'
 import { uuidv7 } from '../ids.ts'
 import type { JobKind } from '../jobs.ts'
+import type { Library } from '../library/library.ts'
+import { joinRel, sanitizeName } from '../library/paths.ts'
 import { addedBy, addressDomain, albumFor, albumRole, asShared, handleOf, personOf, sharePerson, viewerOf } from '../people.ts'
+import { trashIfOnlyAdded } from '../sharing.ts'
+import type { Uploader } from '../uploads.ts'
 import type { Federation, Verified } from './federation.ts'
 import { sendLater } from './outbox.ts'
 
@@ -124,24 +128,46 @@ export function setRemoteAccess(db: Db, owner: User, albumId: string, personId: 
   })()
 }
 
+/**
+ * Photos the grant's person added leave the album, and those the library kept only for it go to the
+ * trash; everyone else the album is shared with hears of it.
+ */
+function takeOut(db: Db, folder: Library, grant: GrantRow, assetIds: string[] | null): string[] {
+  const removed = db
+    .prepare(
+      `DELETE FROM album_asset WHERE album_id = ? AND added_by_remote = ? AND (? IS NULL OR asset_id IN (SELECT value FROM json_each(?)))
+       RETURNING asset_id`,
+    )
+    .all(grant.album_id, grant.person_id, assetIds && JSON.stringify(assetIds), assetIds && JSON.stringify(assetIds)) as { asset_id: string }[]
+  if (!removed.length) return []
+  const ids = removed.map((r) => r.asset_id)
+  const audience = audienceOf(db, 'album', grant.album_id)
+  for (const id of ids) recordChangeFor(db, audience, id, 'upsert')
+  db.prepare('UPDATE album SET cover_id = NULL WHERE id = ? AND cover_id IN (SELECT value FROM json_each(?))').run(grant.album_id, JSON.stringify(ids))
+  // An offline folder keeps them out of the album and in Contributions, to be trashed by hand.
+  for (const id of ids) trashIfOnlyAdded(db, folder, id)
+  return ids
+}
+
 /** Ends a grant, from either side: what its server read for it goes, and the album says so to everyone else. */
-function endGrant(db: Db, grant: GrantRow, enqueue: (kind: JobKind, id: string) => void): void {
+function endGrant(db: Db, folder: Library, grant: GrantRow, enqueue: (kind: JobKind, id: string) => void): void {
   db.prepare('DELETE FROM remote_grant WHERE id = ?').run(grant.id)
   db.prepare('DELETE FROM change_log WHERE library_id = ?').run(grantFeed(grant.id))
   db.prepare("DELETE FROM job WHERE kind = 'ping' AND asset_id = ?").run(grant.id)
+  takeOut(db, folder, grant, null)
   const album = db.prepare('SELECT library_id FROM album WHERE id = ?').get(grant.album_id) as { library_id: string }
   db.prepare('UPDATE album SET updated_at = ? WHERE id = ?').run(Date.now(), grant.album_id)
   recordChange(db, album.library_id, grant.album_id, 'upsert', 'album')
   enqueue('album', grant.album_id)
 }
 
-/** The owner takes someone on another server out of the album; their server is told, and drops it. */
-export function revokeRemote(db: Db, owner: User, albumId: string, personId: string, enqueue: (kind: JobKind, id: string) => void): void {
+/** The owner takes someone on another server out of the album, and what they added with them; their server is told, and drops it. */
+export function revokeRemote(db: Db, folder: Library, owner: User, albumId: string, personId: string, enqueue: (kind: JobKind, id: string) => void): void {
   const viewer = viewerOf(db, owner)
   db.transaction(() => {
     const grant = remoteGrantOf(db, albumId, personId)
     if (!grant || albumRole(db, viewer, albumId) !== 'owner') throw new HttpError(404, 'the album is not shared with them')
-    endGrant(db, grant, enqueue)
+    endGrant(db, folder, grant, enqueue)
     sendLater(db, grant.server, 'POST', federation.revoked, { grant: grant.id })
   })()
 }
@@ -172,9 +198,46 @@ export function acceptGrant(db: Db, signer: Verified, id: string, address: strin
   })()
 }
 
-/** Their server says the person declined the album, or left it. */
-export function leaveGrant(db: Db, signer: Verified, id: string, enqueue: (kind: JobKind, id: string) => void): void {
-  db.transaction(() => endGrant(db, grantFor(db, signer, id, false), enqueue))()
+/** Their server says the person declined the album, or left it, taking out what they added. */
+export function leaveGrant(db: Db, folder: Library, signer: Verified, id: string, enqueue: (kind: JobKind, id: string) => void): void {
+  db.transaction(() => endGrant(db, folder, grantFor(db, signer, id, false), enqueue))()
+}
+
+/**
+ * The grant of someone who may add to its album, as the uploads their server sends go: into the
+ * owner's library, under `Contributions/<album>/<their address>`, and into the album.
+ */
+export function remoteUploader(db: Db, signer: Verified, id: string): Uploader {
+  const grant = grantFor(db, signer, id)
+  if (grant.access !== 'add') throw new HttpError(403, 'they may only look at this album')
+  const album = db
+    .prepare(
+      `SELECT al.name, al.library_id, l.folder, l.owner_id, p.name AS person FROM album al JOIN library l ON l.id = al.library_id
+       JOIN remote_person p ON p.id = ? WHERE al.id = ? AND al.deleted_at IS NULL`,
+    )
+    .get(grant.person_id, grant.album_id) as { name: string; library_id: string; folder: string; owner_id: string; person: string } | undefined
+  if (!album) throw new HttpError(404, 'no such grant')
+  return {
+    userId: album.owner_id,
+    libraryId: album.library_id,
+    contributor: {
+      albumId: grant.album_id,
+      name: album.person,
+      dir: joinRel(album.folder, 'Contributions', sanitizeName(album.name, 'Album'), sanitizeName(grant.address, 'Someone')),
+      remote: grant.person_id,
+    },
+  }
+}
+
+/** The grant's person takes a photo they added back out of the album. */
+export function takeBack(db: Db, folder: Library, signer: Verified, id: string, assetId: string, enqueue: (kind: JobKind, id: string) => void): void {
+  db.transaction(() => {
+    const grant = grantFor(db, signer, id)
+    if (!takeOut(db, folder, grant, [assetId]).length) throw new HttpError(404, 'no photo of theirs in the album')
+    const album = db.prepare('UPDATE album SET updated_at = ? WHERE id = ? RETURNING library_id').get(Date.now(), grant.album_id) as { library_id: string }
+    recordChange(db, album.library_id, grant.album_id, 'upsert', 'album')
+    enqueue('album', grant.album_id)
+  })()
 }
 
 /** The album as its grant's server is shown it: with its owner, what the grant allows, and who added what. */

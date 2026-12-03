@@ -23,6 +23,8 @@ const KEYS_TTL_MS = 60 * 60_000
 const KEYS_REFETCH_MS = 60_000
 const DISCOVERY_TTL_MS = 10 * 60_000
 const TIMEOUT_MS = 20_000
+/** A part of an upload is 16 MB, which a home connection may take minutes to send. */
+const SENDING_TIMEOUT_MS = 10 * 60_000
 
 /**
  * This server as other servers know it (docs/SHARING.md → Between servers): its public address, its
@@ -135,20 +137,30 @@ export class Federation {
     return known && key ? { instance: known.instance, key } : null
   }
 
-  /** Sends a signed request to another server. */
+  /**
+   * Sends a signed request to another server: a body as JSON, or bytes as they are. The time allowed
+   * is for the answer to begin, so a video can take as long as it takes to stream.
+   */
   async request(url: string, method: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
     const server = this.#ownServer()
-    const bytes = body === undefined ? null : new TextEncoder().encode(JSON.stringify(body))
-    return this.#fetch(url, {
-      method,
-      headers: {
-        ...headers,
-        ...(bytes ? { 'content-type': 'application/json' } : {}),
-        ...signRequest(this.key, server, method, url, bytes),
-      },
-      body: bytes ?? undefined,
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    })
+    const raw = body instanceof Uint8Array
+    const bytes = body === undefined ? null : raw ? body : new TextEncoder().encode(JSON.stringify(body))
+    const abort = new AbortController()
+    const timer = setTimeout(() => abort.abort(new Error(`${new URL(url).host} took too long to answer`)), raw ? SENDING_TIMEOUT_MS : TIMEOUT_MS)
+    try {
+      return await this.#fetch(url, {
+        method,
+        headers: {
+          ...headers,
+          ...(bytes ? { 'content-type': raw ? 'application/octet-stream' : 'application/json' } : {}),
+          ...signRequest(this.key, server, method, url, bytes),
+        },
+        body: bytes ?? undefined,
+        signal: abort.signal,
+      })
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   /** Checks a request another server signed, addressed to this server's public address. */

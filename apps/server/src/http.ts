@@ -73,7 +73,19 @@ import {
   updateLink,
 } from './sharing.ts'
 import { accountUploader, type Uploader } from './uploads.ts'
-import { acceptGrant, assetForGrant, grantEvent, grantFor, isRemoteMember, leaveGrant, revokeRemote, setRemoteAccess, shareWithAddress } from './federation/home.ts'
+import {
+  acceptGrant,
+  assetForGrant,
+  grantEvent,
+  grantFor,
+  isRemoteMember,
+  leaveGrant,
+  remoteUploader,
+  revokeRemote,
+  setRemoteAccess,
+  shareWithAddress,
+  takeBack,
+} from './federation/home.ts'
 import {
   acceptInvite,
   declineInvite,
@@ -84,6 +96,7 @@ import {
   receiveRevoked,
   remoteAlbumDetail,
   remoteMedia,
+  saveRemote,
   type RemoteMediaKind,
   remoteShares,
 } from './federation/member.ts'
@@ -355,7 +368,7 @@ export function createApp(server: Server): Hono<Env> {
     const [albumId, personId] = [c.req.param('id'), c.req.param('userId')]
     const viewer = viewerOf(db, user)
     if (personId === user.id && isRemoteShare(db, viewer, albumId)) leaveShare(db, config.dataDir, viewer, albumId)
-    else if (isRemoteMember(db, albumId, personId)) revokeRemote(db, user, albumId, personId, enqueue)
+    else if (isRemoteMember(db, albumId, personId)) revokeRemote(db, library, user, albumId, personId, enqueue)
     else unsharePerson(db, user, albumId, personId, enqueue)
     return c.body(null, 204)
   })
@@ -403,6 +416,8 @@ export function createApp(server: Server): Hono<Env> {
 
   app.post('/api/assets/:id/save', authed, async (c) => {
     const user = c.get('user')
+    const fromAfar = await saveRemote(fed, db, uploads, user, viewerOf(db, user), c.req.param('id'))
+    if (fromAfar) return c.json(fromAfar)
     const asset = visibleAsset(user, c.req.param('id'))
     if (seesAsset(db, viewerOf(db, user), asset) === 'own') return c.json({ assetId: asset.id, already: true })
     return c.json(await uploads.saveCopy(user, asset.id))
@@ -503,7 +518,7 @@ export function createApp(server: Server): Hono<Env> {
     const body = new Uint8Array(await c.req.arrayBuffer())
     try {
       const signer = await fed.verify(c.req.raw, body)
-      return { signer, json: () => JSON.parse(new TextDecoder().decode(body)) as unknown }
+      return { signer, body, json: () => JSON.parse(new TextDecoder().decode(body)) as unknown }
     } catch (err) {
       if (err instanceof HttpError && err.status === 401) badSignatures.fail(address)
       throw err
@@ -536,7 +551,7 @@ export function createApp(server: Server): Hono<Env> {
 
   app.delete(federation.grant(':id'), async (c) => {
     const { signer } = await signed(c)
-    leaveGrant(db, signer, c.req.param('id')!, enqueue)
+    leaveGrant(db, library, signer, c.req.param('id')!, enqueue)
     return c.body(null, 204)
   })
 
@@ -556,6 +571,30 @@ export function createApp(server: Server): Hono<Env> {
     if (kind === 'thumbnail' || kind === 'preview') return sendDerivative(c, asset.id, kind)
     if (kind === 'paired-video') return sendFile(c, pairedVideoPath(asset.id), 'video/quicktime', 'inline')
     return sendFile(c, asset.path, asset.mime, 'inline')
+  })
+
+  // Someone who may add to the album sends a photo of theirs, as an account uploads to its own server.
+  app.post(federation.uploads(':id'), async (c) => {
+    const { signer, json } = await signed(c)
+    return c.json(uploads.create(remoteUploader(db, signer, c.req.param('id')!), CreateUploadRequest.parse(json())))
+  })
+
+  app.put(`${federation.uploads(':id')}/:uploadId/files/:file/parts/:part`, async (c) => {
+    const { signer, body } = await signed(c)
+    const uploader = remoteUploader(db, signer, c.req.param('id')!)
+    await uploads.putPart(uploader, c.req.param('uploadId')!, Number(c.req.param('file')), Number(c.req.param('part')), body)
+    return c.body(null, 204)
+  })
+
+  app.post(federation.uploadComplete(':id', ':uploadId'), async (c) => {
+    const { signer } = await signed(c)
+    return c.json({ assetId: await uploads.complete(remoteUploader(db, signer, c.req.param('id')!), c.req.param('uploadId')!) })
+  })
+
+  app.delete(federation.contribution(':id', ':assetId'), async (c) => {
+    const { signer } = await signed(c)
+    takeBack(db, library, signer, c.req.param('id')!, c.req.param('assetId')!, enqueue)
+    return c.body(null, 204)
   })
 
   app.all('/federation/*', (c) => c.json({ error: 'not found' }, 404))
@@ -597,7 +636,7 @@ export function createApp(server: Server): Hono<Env> {
   const guestUploader = (link: OpenLink, guest: Guest): Uploader => ({
     userId: link.owner.id,
     libraryId: link.album.library_id,
-    guest: { id: guest.id, name: guest.name, albumId: link.album.id, dir: contributionsDir(link, guest) },
+    contributor: { albumId: link.album.id, name: guest.name, dir: contributionsDir(link, guest), guest: guest.id },
   })
   const sharedFile = (c: Context, link: OpenLink) => {
     const id = c.req.param('id')!

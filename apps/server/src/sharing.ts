@@ -431,10 +431,22 @@ export function removeOwn(db: Db, folder: Library, link: OpenLink, guest: ShareG
     db.prepare('UPDATE album SET cover_id = CASE WHEN cover_id = ? THEN NULL ELSE cover_id END, updated_at = ? WHERE id = ?').run(assetId, Date.now(), link.album.id)
     recordChange(db, link.album.library_id, link.album.id, 'upsert', 'album')
     enqueue('album', link.album.id)
-    if (!db.prepare('SELECT 1 FROM album_asset WHERE asset_id = ?').get(assetId)) {
-      const error = folder.trash(assetId)
-      if (error) throw new HttpError(409, error)
-      recordChange(db, link.album.library_id, assetId, 'upsert')
-    }
+    const error = trashIfOnlyAdded(db, folder, assetId)
+    if (error) throw new HttpError(409, error)
   })()
+}
+
+/**
+ * A photo someone added from outside the library, a guest or someone on another server, goes to the
+ * trash once it is in no album: it was kept only for the album. One the owner already had, which
+ * their copy joined, is the owner's and stays. Returns why it couldn't be trashed.
+ */
+export function trashIfOnlyAdded(db: Db, folder: Library, assetId: string): string | null {
+  const asset = db.prepare('SELECT library_id, album_only FROM asset WHERE id = ? AND deleted_at IS NULL').get(assetId) as
+    | { library_id: string; album_only: number }
+    | undefined
+  if (asset?.album_only !== 1 || db.prepare('SELECT 1 FROM album_asset WHERE asset_id = ?').get(assetId)) return null
+  const error = folder.trash(assetId)
+  if (!error) recordChange(db, asset.library_id, assetId, 'upsert')
+  return error
 }
