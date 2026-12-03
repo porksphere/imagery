@@ -1,4 +1,4 @@
-import type { Account, FederationSettings, LibraryStatus, Person, ServerInfo, User } from '@imagery/contracts'
+import type { Account, FederatedServer, FederationSettings, LibraryStatus, Person, ServerInfo, User } from '@imagery/contracts'
 import { KeyRound, RefreshCw, UserPlus } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import {
@@ -13,8 +13,11 @@ import {
   saveServerSettings,
   scanNow,
   replaceFederationKey,
+  blockServer,
   serverInfo,
   setAccountPassword,
+  setFederationEnabled,
+  unblockServer,
 } from './api.ts'
 import { ConfirmDialog, FormDialog } from './Dialog.tsx'
 import { dayTitle, formatBytes } from './format.ts'
@@ -443,20 +446,108 @@ function PartnerSharing() {
   )
 }
 
-/** What other servers know this one by: the key it signs with, replaced every 90 days, or at once. */
+const albumCount = (n: number) => (n === 1 ? '1 album' : `${n} albums`)
+
+/** What a block would end, for the dialog that asks first. */
+function blockMessage(server: FederatedServer | undefined, host: string): string {
+  const ends = [
+    server?.sharedTo &&
+      `${albumCount(server.sharedTo)} shared with people there ${server.sharedTo === 1 ? 'ends' : 'end'}, and what they added leaves ${server.sharedTo === 1 ? 'it' : 'them'}`,
+    server?.sharedFrom && `${albumCount(server.sharedFrom)} from there ${server.sharedFrom === 1 ? 'leaves' : 'leave'} everyone here`,
+  ].filter(Boolean)
+  return `${ends.length ? `${ends.join('; ')}. ` : ''}Nothing more from ${host} or anything under it reaches anyone here, and nobody here can share with it. It isn’t told.`
+}
+
+/**
+ * Sharing with other servers, for an admin: whether it is on at all, the key other servers check
+ * this one by, and the servers it shares with, each of which can be blocked.
+ */
 function OtherServers({ settings, onChanged }: { settings: FederationSettings; onChanged: (settings: FederationSettings) => void }) {
   const [replacing, setReplacing] = useState(false)
+  const [blocking, setBlocking] = useState<string | null>(null)
+  const [typed, setTyped] = useState('')
+  const [busy, setBusy] = useState(false)
+  const turn = async (enabled: boolean) => {
+    setBusy(true)
+    try {
+      onChanged(await setFederationEnabled(enabled))
+      toast(enabled ? 'Sharing with other servers is on' : 'Sharing with other servers is off. Nothing is lost; it picks up where it was when it’s on again')
+    } catch (err) {
+      failed('change it')(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const shared = (server: FederatedServer) =>
+    [server.sharedTo && `${albumCount(server.sharedTo)} shared there`, server.sharedFrom && `${albumCount(server.sharedFrom)} from there`]
+      .filter(Boolean)
+      .join(' · ')
+  const target = blocking?.trim().toLowerCase().replace(/^.*@/, '').replace(/^https?:\/\//, '').replace(/[/:].*$/, '') ?? ''
   return (
-    <Section
-      title="Other servers"
-      footer="Other Imagery servers check what this one sends them against its key. A new key is made every 90 days; replace it now if it may have been copied."
-    >
-      <Row label="Server key">
-        <span>{settings.keyCreatedAt === null ? 'None yet' : `Made ${dateFormat.format(settings.keyCreatedAt)}`}</span>
-        <button className="quiet small" onClick={() => setReplacing(true)}>
-          Replace…
-        </button>
-      </Row>
+    <>
+      <Section
+        title="Other servers"
+        footer="People here can share albums with people on other Imagery servers, which check what this one sends against its key; a new key is made every 90 days, and can be made now if it may have been copied. Blocking a server ends what is shared with it either way, and it isn’t told."
+      >
+        <Row label="Share with other servers">
+          <span className="spacer" />
+          <label className="toggle">
+            <input type="checkbox" checked={settings.enabled} disabled={busy} onChange={(e) => void turn(e.target.checked)} />
+            <span>{settings.enabled ? 'On' : 'Off'}</span>
+          </label>
+        </Row>
+        <Row label="Server key">
+          <span>{settings.keyCreatedAt === null ? 'None yet' : `Made ${dateFormat.format(settings.keyCreatedAt)}`}</span>
+          <span className="spacer" />
+          <button className="quiet small" onClick={() => setReplacing(true)}>
+            Replace…
+          </button>
+        </Row>
+        {settings.servers.map((server) => (
+          <Row key={server.host} label={server.host}>
+            {server.blockedAt === null ? (
+              <>
+                <span>{shared(server)}</span>
+                <span className="spacer" />
+                <button className="quiet small" onClick={() => setBlocking(server.host)}>
+                  Block…
+                </button>
+              </>
+            ) : (
+              <>
+                <span>Blocked {dateFormat.format(server.blockedAt)}</span>
+                <span className="spacer" />
+                <button
+                  className="quiet small"
+                  onClick={() =>
+                    unblockServer(server.host)
+                      .then((next) => {
+                        onChanged(next)
+                        toast(`${server.host} can be shared with again`)
+                      })
+                      .catch(failed('unblock it'))
+                  }
+                >
+                  Unblock
+                </button>
+              </>
+            )}
+          </Row>
+        ))}
+        <form
+          className="settings-form partner-add"
+          onSubmit={(e) => {
+            e.preventDefault()
+            setBlocking(typed)
+          }}
+        >
+          <input placeholder="photos.example.com" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="A server to block" />
+          <button type="submit" className="quiet" disabled={!typed.trim()}>
+            Block…
+          </button>
+        </form>
+      </Section>
+      {/* Outside the section, whose heading style would reach the dialog's. */}
       {replacing && (
         <ConfirmDialog
           title="Replace this server’s key?"
@@ -469,7 +560,20 @@ function OtherServers({ settings, onChanged }: { settings: FederationSettings; o
           onClose={() => setReplacing(false)}
         />
       )}
-    </Section>
+      {blocking !== null && (
+        <ConfirmDialog
+          title={`Block ${target}?`}
+          message={blockMessage(settings.servers.find((s) => s.host === target), target)}
+          confirm="Block Server"
+          onConfirm={async () => {
+            onChanged(await blockServer(blocking))
+            setTyped('')
+            toast(`Blocked ${target}`)
+          }}
+          onClose={() => setBlocking(null)}
+        />
+      )}
+    </>
   )
 }
 

@@ -149,12 +149,13 @@ export function savePartner(partner: PartnerV1): void {
 /** An album someone on another server wants to share, until it is answered. */
 export function saveInvite(invite: InviteV1): void {
   database().runSync(
-    'INSERT OR REPLACE INTO invite (id, name, owner, access, created_at) VALUES (?, ?, ?, ?, ?)',
+    'INSERT OR REPLACE INTO invite (id, name, owner, access, created_at, server) VALUES (?, ?, ?, ?, ?, ?)',
     invite.id,
     invite.name,
     JSON.stringify(invite.owner),
     invite.access,
     invite.createdAt,
+    invite.server ?? null,
   )
 }
 

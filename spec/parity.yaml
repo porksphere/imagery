@@ -23,11 +23,11 @@ trash:             { ios: building, android: planned, web: done }     # server: 
 map:               { ios: building, android: planned, web: done }     # iOS: MapKit with PhotoKit's places and the feed's; web: Leaflet over OpenStreetMap
 archive:           { ios: building, android: planned, web: done }     # out of the Library, kept in albums; a phone-only photo is backed up first
 web-upload:        { ios: never, android: never, web: done }     # the phones back up instead; files and whole folders, picked or dropped, grouped as the scanner groups a folder, into the album open
-server-admin:      { ios: never, android: never, web: done }     # Settings: accounts and their passwords, library health, the disk; a desktop task
+server-admin:      { ios: never, android: never, web: done }     # Settings: accounts and their passwords, library health, the disk, other servers (the switch, the key, blocks); a desktop task
 account-password:  { ios: planned, android: planned, web: done } # your own password; the other devices are signed out
 place-names:       { ios: building, android: planned, web: done }  # the GeoNames list's version and Check for Update: the phone's own copy, the server's on the web
 share-links:       { ios: building, android: planned, web: done }  # view or add-photos links to an album or a few photos; password, end, downloads, places; the Sharing list
 link-page:         { ios: building, android: planned, web: done }  # /s/<token> for anyone, no account: grid, viewer, download, Add Photos by name, remove your own; on iOS, Shared With You, with or without a server
 share-people:      { ios: building, android: planned, web: done }  # an album shared with accounts on the server: Can view or Can add photos, Shared With You, Save to Library, Leave
-share-remote:      { ios: building, android: planned, web: done }  # an album shared with someone on another server by address: invitations (Accept, Decline, Block), your address; then as share-people
+share-remote:      { ios: building, android: planned, web: done }  # an album shared with someone on another server by address: invitations (Accept, Decline, Block; Block Server for an admin), your address; then as share-people
 partner-sharing:   { ios: building, android: planned, web: done }  # a whole library shared with someone on the server, from a day on; their page, Show in Photos, Stop seeing, Save to Library

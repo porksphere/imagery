@@ -87,7 +87,7 @@ export const people = () => call<PersonList>('GET', api.people)
 export const sharePerson = (albumId: string, userId: string, access: PersonAccess) => call<AlbumV1>('PUT', api.albumPerson(albumId, userId), { access })
 export const shareAddress = (albumId: string, address: string, access: PersonAccess) => call<AlbumV1>('POST', api.albumPeople(albumId), { address, access })
 export const acceptInvite = (id: string) => call<AlbumV1>('POST', `${api.invite(id)}/accept`)
-export const declineInvite = (id: string, block: boolean) => call<void>('POST', `${api.invite(id)}/decline`, { block })
+export const declineInvite = (id: string, block: boolean, blockServer = false) => call<void>('POST', `${api.invite(id)}/decline`, { block, blockServer })
 export const unsharePerson = (albumId: string, userId: string) => call<void>('DELETE', api.albumPerson(albumId, userId))
 export const saveAsset = (id: string) => call<SavedAsset>('POST', api.saveAsset(id))
 export const partners = () => call<PartnerList>('GET', api.partners)
@@ -111,6 +111,9 @@ export const serverSettings = () => call<ServerSettings>('GET', api.serverSettin
 export const saveServerSettings = (settings: ServerSettings) => call<ServerSettings>('PUT', api.serverSettings, settings)
 export const federationSettings = () => call<FederationSettings>('GET', api.federationSettings)
 export const replaceFederationKey = () => call<FederationSettings>('POST', api.federationKey)
+export const setFederationEnabled = (enabled: boolean) => call<FederationSettings>('PUT', api.federationSettings, { enabled })
+export const blockServer = (server: string) => call<FederationSettings>('POST', api.blockedServers, { server })
+export const unblockServer = (host: string) => call<FederationSettings>('DELETE', `${api.blockedServers}/${encodeURIComponent(host)}`)
 
 /** A link's address: at the server's public address where one is set, else at the address this page was opened at. */
 export const linkUrl = (link: ShareLink) => link.url ?? `${location.origin}/s/${link.token}`

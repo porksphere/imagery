@@ -65,5 +65,8 @@ profile picture.
 - **Web:** the web app is the server's own; it signs in there and uploads instead (the bar's
   Upload, or a drop anywhere on the page). Its Settings page has the account and its password,
   the server's list of places with Check for Update, and for an admin the library's health, the
-  disk, the accounts, the public address, and once there is one, Other servers: the server's key,
-  when it was made, and Replace… (confirmed) for a key that may have been copied.
+  disk, the accounts, the public address, and once there is one, Other servers: Share with Other
+  Servers, a switch (off, nothing goes to other servers or is taken from them, and nothing is lost);
+  the server's key, when it was made, and Replace… (confirmed) for a key that may have been copied;
+  each server it shares with, with how many albums go each way and Block… (confirmed, saying what
+  the block ends), or when it was blocked and Unblock; and a field to block a server by name.

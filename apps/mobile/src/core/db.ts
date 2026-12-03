@@ -307,6 +307,8 @@ const MIGRATIONS: string[] = [
    DELETE FROM kv WHERE key = 'feed.cursor';`,
   // Albums people on other servers want to share, waiting for an answer.
   `CREATE TABLE invite (id TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL, access TEXT NOT NULL, created_at INTEGER NOT NULL);`,
+  // The server an invitation came from, which an admin can block from it.
+  `ALTER TABLE invite ADD COLUMN server TEXT;`,
 ]
 
 /** A photo's shape whichever way round, to know it again on the other side. */

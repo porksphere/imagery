@@ -89,18 +89,22 @@ export function ConfirmDialog({
   confirm,
   onConfirm,
   onClose,
+  children,
 }: {
   title: string
   message: string
   confirm: string
   onConfirm: () => Promise<void>
   onClose: () => void
+  /** A choice that changes what is confirmed, under the message. */
+  children?: ReactNode
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   return (
     <Modal title={title} onClose={onClose}>
       <p className="hint">{message}</p>
+      {children}
       {error && <p className="error">{error}</p>}
       <div className="dialog-actions">
         <button type="button" className="quiet" onClick={onClose}>

@@ -72,12 +72,13 @@ function Invitation({ invite, onBlock }: { invite: InviteV1; onBlock: () => void
  * card, the most recently changed first, and a card that makes a new one; then the albums others
  * share with this one.
  */
-export function AlbumsPage() {
+export function AlbumsPage({ isAdmin }: { isAdmin: boolean }) {
   const albums = useAlbums()
   const shared = useSharedAlbums()
   const invites = useInvites()
   const [naming, setNaming] = useState(false)
   const [blocking, setBlocking] = useState<InviteV1 | null>(null)
+  const [wholeServer, setWholeServer] = useState(false)
   return (
     <main className="albums-page">
       <div className="page-head">
@@ -86,7 +87,14 @@ export function AlbumsPage() {
       {invites && invites.length > 0 && (
         <ul className="invites" aria-label="Invitations">
           {invites.map((invite) => (
-            <Invitation key={invite.id} invite={invite} onBlock={() => setBlocking(invite)} />
+            <Invitation
+              key={invite.id}
+              invite={invite}
+              onBlock={() => {
+                setWholeServer(false)
+                setBlocking(invite)
+              }}
+            />
           ))}
         </ul>
       )}
@@ -114,15 +122,26 @@ export function AlbumsPage() {
       )}
       {blocking && (
         <ConfirmDialog
-          title={`Block ${blocking.owner.address ?? blocking.owner.name}?`}
-          message={`“${blocking.name}” is declined, and nothing ${blocking.owner.name} shares with you from now on reaches you.`}
-          confirm="Decline and Block"
+          title={wholeServer ? `Block ${blocking.server}?` : `Block ${blocking.owner.address ?? blocking.owner.name}?`}
+          message={
+            wholeServer
+              ? `“${blocking.name}” is declined, and nothing anyone on ${blocking.server} shares reaches anyone here. Albums shared with people there end, and what they added leaves them. ${blocking.server} isn’t told.`
+              : `“${blocking.name}” is declined, and nothing ${blocking.owner.name} shares with you from now on reaches you.`
+          }
+          confirm={wholeServer ? 'Decline and Block Server' : 'Decline and Block'}
           onClose={() => setBlocking(null)}
           onConfirm={async () => {
-            await declineInvite(blocking.id, true)
-            toast(`Blocked ${blocking.owner.name}`)
+            await declineInvite(blocking.id, true, wholeServer)
+            toast(wholeServer ? `Blocked ${blocking.server}` : `Blocked ${blocking.owner.name}`)
           }}
-        />
+        >
+          {isAdmin && blocking.server && (
+            <label className="toggle dialog-option">
+              <input type="checkbox" checked={wholeServer} onChange={(e) => setWholeServer(e.target.checked)} />
+              <span>Block everyone on {blocking.server}</span>
+            </label>
+          )}
+        </ConfirmDialog>
       )}
       {naming && (
         <PromptDialog

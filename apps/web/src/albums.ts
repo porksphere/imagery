@@ -93,9 +93,9 @@ export async function acceptInvite(id: string): Promise<string> {
   return album.id
 }
 
-/** Declines an album from someone on another server, and with `block` anything more from them. */
-export async function declineInvite(id: string, block: boolean): Promise<void> {
-  await decline(id, block)
+/** Declines an album from someone on another server, with `block` anything more from them, and with `blockServer` from their server. */
+export async function declineInvite(id: string, block: boolean, blockServer = false): Promise<void> {
+  await decline(id, block, blockServer)
   set({ invites: state.invites?.filter((i) => i.id !== id) ?? null })
   await refreshAlbums()
 }

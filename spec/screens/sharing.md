@@ -75,7 +75,9 @@ Between servers).
 
 - **Albums** lists invitations first, above your albums: the album's name, "Bob (bob@b.example.net)
   wants to share an album with you, and lets you add photos", then Block, Decline and Accept. Accept
-  opens the album; Block asks first, naming the address. The sidebar counts them beside Albums.
+  opens the album; Block asks first, naming the address, and for an admin offers "Block everyone on
+  b.example.net" in the same dialog, which makes it Decline and Block Server. The sidebar counts
+  them beside Albums.
 - **The Share dialog** takes an address in the same field as a name; someone invited shows
   "Invited" beside their name until they accept.
 - **Settings → Your Account** shows your address with Copy, where the server has a public address.
@@ -87,7 +89,8 @@ Between servers).
 - **Collections → Shared With You** shows an invitation first, as a card with an envelope where the
   cover goes, the album's name and "From Bob". Its action sheet says "Bob (bob@b.example.net) wants
   to share “Lisbon weekend” with you" and what you could do there, with Accept (opens the album),
-  Decline, and Decline and Block (red, confirmed, naming the address).
+  Decline, and Decline and Block (red, confirmed, naming the address); for an admin also Decline and
+  Block Server (red, confirmed, naming the server and what the block ends).
 - **People → Add Person… → Someone on Another Server…** (the only way in where the server has no
   one else) asks for the address in an alert, then What Can They Do?. Someone invited reads
   "bob@b.example.net · Invited" until they accept, and an alert says the album shows for them once

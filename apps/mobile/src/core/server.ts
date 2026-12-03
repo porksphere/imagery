@@ -150,9 +150,9 @@ export class ServerClient {
     return AlbumV1.parse(await (await this.#request(`${api.invite(id)}/accept`, { method: 'POST' })).json())
   }
 
-  /** Declines an album from someone on another server, and with `block` anything more from them. */
-  async declineInvite(id: string, block: boolean): Promise<void> {
-    await this.#request(`${api.invite(id)}/decline`, { json: { block } })
+  /** Declines an album from someone on another server, with `block` anything more from them, and with `blockServer` from their server. */
+  async declineInvite(id: string, block: boolean, blockServer = false): Promise<void> {
+    await this.#request(`${api.invite(id)}/decline`, { json: { block, blockServer } })
   }
 
   /** Shares an album with someone on the server, or changes what they may do in it. */
