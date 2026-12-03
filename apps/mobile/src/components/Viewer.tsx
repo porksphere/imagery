@@ -319,23 +319,15 @@ function VideoControls({ player, frame, visible, onScrubbing }: { player: VideoP
 }
 
 /**
- * Liquid Glass that comes and goes. Each showing is a new glass view, given its effect only once it
- * has laid out: a view whose glass was taken away and given back, or set before its first layout,
- * came back flat or not at all. Hiding takes the effect away in place, animated.
+ * Liquid Glass that comes and goes. The module puts a glass on during the view's first layout, and
+ * one switched on afterwards, by a change of style, never rendered: so each showing is a new view,
+ * glass from its creation, as the title capsule is. Hiding takes the effect away in place, animated.
  */
 function GlassSurface({ shown, style, children }: { shown: boolean; style: StyleProp<ViewStyle>; children: ReactNode }) {
   const [showing, setShowing] = useState({ on: shown, view: 0 })
   if (showing.on !== shown) setShowing({ on: shown, view: shown ? showing.view + 1 : showing.view })
-  const [laidOut, setLaidOut] = useState(-1)
-  const view = showing.view
   return (
-    <GlassView
-      key={view}
-      onLayout={() => setLaidOut(view)}
-      glassEffectStyle={{ style: shown && laidOut === view ? 'regular' : 'none', animate: true, animationDuration: 0.2 }}
-      isInteractive
-      style={style}
-    >
+    <GlassView key={showing.view} glassEffectStyle={shown ? 'regular' : { style: 'none', animate: true, animationDuration: 0.2 }} style={style}>
       {children}
     </GlassView>
   )
