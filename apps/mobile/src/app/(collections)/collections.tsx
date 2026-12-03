@@ -8,7 +8,7 @@ import { AlbumCard, MapCard, PinnedCard } from '@/components/CollectionCard'
 import { useMapPoints } from '@/lib/map'
 import { type AlbumInfo, useAlbums } from '@/lib/albums'
 import { type Scope, scopeKey, useAssets } from '@/lib/library'
-import { promptNewAlbum, type ServerAlbum, useServerAlbums } from '@/lib/server-albums'
+import { promptNewAlbum, type ServerAlbum, useServerAlbums, useSharedAlbums } from '@/lib/server-albums'
 import { linkCover, refreshLinks, useLinks } from '@/lib/share-links'
 import { forgetOwnLinks, type JoinedLink, linkMedia, refreshLink, useJoinedLinks } from '@/lib/joined-links'
 
@@ -52,7 +52,16 @@ function Pinned({
 function ServerAlbumTile({ album, size }: { album: ServerAlbum; size: number }) {
   const scope: Scope = { kind: 'serverAlbum', id: album.id }
   const { assets } = useAssets(scope)
-  return <AlbumCard title={album.name} cover={assets.at(-1)?.id} size={size} onPress={() => open(scope, album.name)} />
+  return (
+    <AlbumCard
+      title={album.name}
+      subtitle={album.owner?.name}
+      cover={assets.at(-1)?.id}
+      badge={album.owner || album.people.length > 0 ? 'person.2.fill' : undefined}
+      size={size}
+      onPress={() => open(scope, album.name)}
+    />
+  )
 }
 
 function AlbumTile({ album, size }: { album: AlbumInfo; size: number }) {
@@ -91,6 +100,7 @@ function CollectionsBody() {
   // Imagery's own albums and the server's trash, once there is a server.
   const account = useAccount()
   const own = useServerAlbums()
+  const shared = useSharedAlbums()
   const places = useMapPoints()
   const joined = useJoinedLinks()
   useEffect(() => {
@@ -120,8 +130,12 @@ function CollectionsBody() {
           ))}
         </Section>
       )}
-      {joined.length > 0 && (
+      {((account && shared.length > 0) || joined.length > 0) && (
         <Section title="Shared With You" side={side}>
+          {account &&
+            shared.map((album) => (
+              <ServerAlbumTile key={album.id} album={album} size={size} />
+            ))}
           {joined.map((link) => (
             <JoinedTile key={link.token} link={link} size={size} />
           ))}

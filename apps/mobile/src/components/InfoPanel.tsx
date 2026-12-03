@@ -7,6 +7,7 @@ import { useAccount } from '@/core/account'
 import { placeLine } from '@imagery/places'
 import { type Storage, useAssetDetails, usePhotoPlace, useServerCamera, useServerPlace, useStorage } from '@/lib/asset-details'
 import { backUp, downloadToIPhone, removeFromIPhone } from '@/lib/back-up'
+import { saveToLibrary } from '@/lib/server-albums'
 import { findAsset, isRemote } from '@/lib/library'
 import { type AssetDetails, ImageryMedia } from '../../modules/imagery-media'
 
@@ -59,7 +60,18 @@ function aperture(value: number): string {
 }
 
 /** Where the photo is kept and where its backup stands, with what can be done about it. */
-function storageLine(storage: Storage): { symbol: SFSymbol; text: string; action?: { label: string; run: 'backup' | 'remove' | 'download' } } {
+function storageLine(storage: Storage): {
+  symbol: SFSymbol
+  text: string
+  action?: { label: string; run: 'backup' | 'remove' | 'download' | 'save' }
+  note?: string
+} {
+  if (storage.theirs) {
+    const text = storage.theirs.addedBy ? `Added by ${storage.theirs.addedBy}` : 'Shared with you'
+    return storage.theirs.saved
+      ? { symbol: 'person.2', text, note: 'In your library' }
+      : { symbol: 'person.2', text, action: { label: 'Save to Library', run: 'save' } }
+  }
   if (!storage.local) return { symbol: 'icloud', text: 'On your server only', action: { label: 'Download', run: 'download' } }
   if (storage.backed) return { symbol: 'checkmark.icloud', text: 'Backed up', action: { label: 'Remove from iPhone', run: 'remove' } }
   switch (storage.backup) {
@@ -81,6 +93,7 @@ function StorageRow({ id }: { id: string }) {
     if (line.action?.run === 'backup') backUp([id])
     else if (line.action?.run === 'remove') void removeFromIPhone([id])
     else if (line.action?.run === 'download') void downloadToIPhone([id])
+    else if (line.action?.run === 'save') void saveToLibrary([id])
   }
   return (
     <View style={[styles.section, styles.divided, styles.header]}>
@@ -93,6 +106,7 @@ function StorageRow({ id }: { id: string }) {
           <Text style={styles.action}>{line.action.label}</Text>
         </Pressable>
       )}
+      {line.note && <Text style={styles.storageText}>{line.note}</Text>}
     </View>
   )
 }

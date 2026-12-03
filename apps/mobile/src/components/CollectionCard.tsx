@@ -9,13 +9,18 @@ import { ImageryMedia } from '../../modules/imagery-media'
  * A card's name over its picture, as Photos draws it: small and white at the bottom-left, over a
  * shade that darkens the picture's lower part, so it reads on a white screenshot as on a dark photo.
  */
-function CardTitle({ title, lines = 2 }: { title: string; lines?: number }) {
+function CardTitle({ title, subtitle, lines = 2 }: { title: string; subtitle?: string; lines?: number }) {
   return (
     <>
       <View style={styles.shade} pointerEvents="none" />
-      <Text style={styles.overlayTitle} numberOfLines={lines}>
+      <Text style={[styles.overlayTitle, subtitle !== undefined && styles.overSubtitle]} numberOfLines={subtitle !== undefined ? 1 : lines}>
         {title}
       </Text>
+      {subtitle !== undefined && (
+        <Text style={styles.overlaySubtitle} numberOfLines={1}>
+          {subtitle}
+        </Text>
+      )}
     </>
   )
 }
@@ -68,21 +73,25 @@ export function MapCard({ latitude, longitude, size, onPress }: { latitude: numb
 }
 
 /** Album cards, as Photos' Albums row has them: the picture with the album's name over it, as the pinned cards do. */
-export function AlbumCard({ title, cover, size, onPress }: {
+export function AlbumCard({ title, subtitle, cover, badge, size, onPress }: {
   title: string
+  /** Under the name: whose it is, on an album someone shared. */
+  subtitle?: string
   cover: string | undefined
+  badge?: SFSymbol
   size: number
   onPress: () => void
 }) {
   return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={title}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={subtitle ? `${title}, ${subtitle}` : title}>
       <View style={[styles.card, { width: size, height: size }]}>
         {cover ? (
           <Image source={imageSource(cover)} style={StyleSheet.absoluteFill} contentFit="cover" />
         ) : (
           <SymbolView name="photo.on.rectangle" tintColor={PlatformColor('tertiaryLabel')} size={32} style={styles.empty} />
         )}
-        <CardTitle title={title} />
+        {badge && <SymbolView name={badge} tintColor="white" size={16} style={styles.badge} />}
+        <CardTitle title={title} subtitle={subtitle} />
       </View>
     </Pressable>
   )
@@ -109,6 +118,13 @@ const styles = StyleSheet.create({
     color: 'white',
     fontSize: 13,
     fontWeight: '600',
+    paddingHorizontal: 10,
+    paddingBottom: 9,
+  },
+  overSubtitle: { paddingBottom: 0 },
+  overlaySubtitle: {
+    color: 'rgba(255, 255, 255, 0.8)',
+    fontSize: 12,
     paddingHorizontal: 10,
     paddingBottom: 9,
   },

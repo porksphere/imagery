@@ -19,7 +19,9 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   it), Remove from Album when the viewer was opened from one of Imagery's albums, and Archive
   (Unarchive in the Archive) once signed in, with Share Link beside Back Up or Download, for a link
   to the photo that works with no account (spec/screens/sharing.md). Opened from Recently Deleted, the bottom bar is Delete,
-  for good after asking, and Recover.
+  for good after asking, and Recover. Someone else's photo in a shared album has Save to Library in
+  place of the favorite and in More, and Remove from Album in place of delete where the account may
+  take it out (spec/screens/sharing.md).
 - **Tab bar:** covered by the viewer, whose background fades in over it as the viewer's own buttons
   come up in its place, never hidden: hiding it would re-lay the grid out underneath where the tabs
   are a side column.

@@ -131,19 +131,28 @@ export function onFeedApplied(listener: () => void): () => void {
 }
 
 /** An album as the server has it: its name, and its photos in the order they were added. */
-function saveAlbum(album: AlbumV1): void {
+export function saveAlbum(album: AlbumV1): void {
   const db = database()
   db.runSync(
-    'INSERT OR REPLACE INTO album (id, name, cover_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)',
+    'INSERT OR REPLACE INTO album (id, name, cover_id, created_at, updated_at, owner, access, people) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
     album.id,
     album.name,
     album.coverId,
     album.createdAt,
     album.updatedAt,
+    album.owner ? JSON.stringify(album.owner) : null,
+    album.access ?? null,
+    album.sharedWith?.length ? JSON.stringify(album.sharedWith) : null,
   )
   db.runSync('DELETE FROM album_asset WHERE album_id = ?', album.id)
   album.assetIds.forEach((assetId, position) => {
-    db.runSync('INSERT OR IGNORE INTO album_asset (album_id, asset_id, position) VALUES (?, ?, ?)', album.id, assetId, position)
+    db.runSync(
+      'INSERT OR IGNORE INTO album_asset (album_id, asset_id, position, added_by) VALUES (?, ?, ?, ?)',
+      album.id,
+      assetId,
+      position,
+      album.addedBy?.[assetId] ?? null,
+    )
   })
 }
 
@@ -155,8 +164,8 @@ export function saveRemote(asset: AssetV1): void {
     `INSERT OR REPLACE INTO remote_asset
        (id, checksum, kind, taken_local, taken_offset, taken_ms, shot_sec, dims, width, height, duration_ms, thumbhash,
         favorite, archived, deleted_at, updated_at, lat, lon, place_city, place_area, place_region, place_country, camera, search_text,
-        album_only)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        album_only, shared)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     asset.id,
     asset.checksum,
     asset.kind,
@@ -186,8 +195,11 @@ export function saveRemote(asset: AssetV1): void {
         .join(' '),
     ),
     asset.albumOnly ? 1 : 0,
+    asset.shared ? 1 : 0,
   )
   db.runSync('DELETE FROM remote_checksum WHERE asset_id = ?', asset.id)
+  // Someone else's photo is no backup of this iPhone's, whatever its original.
+  if (asset.shared) return
   for (const checksum of new Set([asset.checksum, ...asset.checksums])) {
     db.runSync('INSERT OR REPLACE INTO remote_checksum (checksum, asset_id) VALUES (?, ?)', checksum, asset.id)
   }

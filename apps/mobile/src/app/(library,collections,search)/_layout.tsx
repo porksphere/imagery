@@ -48,6 +48,16 @@ export default function TabStack({ segment }: { segment: string }) {
         }}
       />
       <Stack.Screen
+        name="album-people"
+        options={{
+          presentation: 'modal',
+          title: 'People',
+          headerLargeTitle: false,
+          headerTransparent: false,
+          contentStyle: { backgroundColor: PlatformColor('systemGroupedBackground') },
+        }}
+      />
+      <Stack.Screen
         name="account"
         options={{
           presentation: 'modal',

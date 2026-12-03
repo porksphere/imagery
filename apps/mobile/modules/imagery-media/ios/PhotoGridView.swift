@@ -294,6 +294,10 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   var trash = false
   /// The grid shows the archive: a photo's long press offers Unarchive in place of Archive.
   var archived = false
+  /// Someone else's photos, seen through a shared album: they can only be saved to the account's
+  /// own library, and taken out of the album where `removesTheirs` says the account may.
+  var theirIDs: Set<String> = []
+  var removesTheirs = false
   /// Where the grid reads its photos itself: the app's database, and TypeScript's query against
   /// the timeline view. With a query, `ids` and their badges aren't sent; `generation` says when to
   /// read again.
@@ -1075,6 +1079,11 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
         UIMenu(options: .displayInline, children: [action("Recover", "arrow.uturn.backward", "recover")]),
         UIMenu(options: .displayInline, children: [action("Delete Permanently", "trash", "deleteForever", destructive: true)]),
       ])
+    }
+    if theirIDs.contains(id) {
+      return UIMenu(children: [
+        UIMenu(options: .displayInline, children: [action("Save to Library", "square.and.arrow.down", "save")]),
+      ] + (removesTheirs ? [UIMenu(options: .displayInline, children: [action("Remove from Album", "minus.circle", "removeFromAlbum")])] : []))
     }
     let favoriting = favorite ? action("Unfavorite", "heart.slash", "unfavorite") : action("Favorite", "heart", "favorite")
     let deleting = UIMenu(options: .displayInline, children: [

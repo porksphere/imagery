@@ -34,8 +34,24 @@ shared albums are the reference for one shared with people.
 
 ### iOS
 
-- Next: Shared With You in Collections, the album's page, People in the album's Share sheet, Save
-  to Library in the viewer.
+- **Collections → Shared With You** lists the albums people on the server share with you first,
+  each card with the owner's name under the album's and a people badge, the badge also on your own
+  albums you share. Add to Album lists those you may add to, as "Trip (Alice)".
+- **People** in an album's ⋯ menu ("Share with People…" on your own album shared with no one yet)
+  opens a sheet: the album's name; People on This Server, each with their address under their name
+  and what they may do, whose row's action sheet offers Can View, Can Add Photos and Stop Sharing
+  (confirmed, saying what leaves with them); and Add Person…, an action sheet of the server's
+  other accounts and then What Can Alice Do?. With no one else on the server it says so. On an
+  album shared with you, the sheet says who shared it and what you may do, with Leave Album at the
+  bottom; the ⋯ menu has Leave Album too, in place of Share Link, Rename and Delete. Leaving is
+  confirmed, says what leaves with you, and goes back to Collections.
+- **A shared album's page:** "12 Items · Shared by Alice" under the title. Select offers Save to
+  Library in More for others' photos, Add to Album and Archive for your own, and the trash's
+  Remove from Album for what you may take out and Delete for your own. Someone else's photo's long
+  press offers only Save to Library, and Remove from Album in your own album.
+- **The viewer,** on someone else's photo: Save to Library where the heart is (dimmed once a copy is
+  in your library) and in More, with Remove from Album where you may take it out, in place of the
+  trash; Info says "Added by Bob" with Save to Library, or "In your library".
 
 ## Links
 

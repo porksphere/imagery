@@ -1,11 +1,11 @@
-import type { Op } from '@imagery/contracts'
+import type { AlbumMember, Op, Person, PersonAccess } from '@imagery/contracts'
 import * as Haptics from 'expo-haptics'
 import { useMemo } from 'react'
 import { Alert } from 'react-native'
-import { serverClient } from '@/core/account'
+import { currentAccount, serverClient } from '@/core/account'
 import { requestBackup } from '@/core/backup'
 import { database } from '@/core/db'
-import { onFeedApplied } from '@/core/sync'
+import { onFeedApplied, saveAlbum } from '@/core/sync'
 import { ImageryMedia } from '../../modules/imagery-media'
 import { isRemote, remoteAssetId, timelineChanged, useTimelineGeneration } from './library'
 
@@ -13,15 +13,216 @@ export interface ServerAlbum {
   id: string
   name: string
   updatedAt: number
+  /** Whose it is, on an album someone shared with this account; null on its own. */
+  owner: Person | null
+  /** What this account may do in an album shared with it; null on its own. */
+  access: PersonAccess | null
+  /** Who its own album is shared with. */
+  people: AlbumMember[]
 }
 
-/** The account's albums, the most recently changed first, from the phone's copy of the server's. */
+/** What this account may do in an album: everything in its own, else what its owner allowed. */
+export type AlbumRole = 'owner' | PersonAccess
+
+export const roleOf = (album: ServerAlbum): AlbumRole => album.access ?? 'owner'
+
+/** An album's name where it is listed beside the account's own: someone else's says whose it is. */
+export const albumLabel = (album: ServerAlbum): string => (album.owner ? `${album.name} (${album.owner.name})` : album.name)
+
+interface AlbumRow {
+  id: string
+  name: string
+  updatedAt: number
+  owner: string | null
+  access: PersonAccess | null
+  people: string | null
+}
+
+const ALBUM_COLUMNS = 'id, name, updated_at AS updatedAt, owner, access, people'
+
+function albumOf(row: AlbumRow): ServerAlbum {
+  return {
+    ...row,
+    owner: row.owner ? (JSON.parse(row.owner) as Person) : null,
+    people: row.people ? (JSON.parse(row.people) as AlbumMember[]) : [],
+  }
+}
+
+function readAlbums(where: string): ServerAlbum[] {
+  return database().getAllSync<AlbumRow>(`SELECT ${ALBUM_COLUMNS} FROM album WHERE ${where} ORDER BY updated_at DESC`).map(albumOf)
+}
+
+/** The account's own albums, the most recently changed first, from the phone's copy of the server's. */
 export function useServerAlbums(): ServerAlbum[] {
   const generation = useTimelineGeneration()
   return useMemo(() => {
     void generation
-    return database().getAllSync<ServerAlbum>('SELECT id, name, updated_at AS updatedAt FROM album ORDER BY updated_at DESC')
+    return readAlbums('access IS NULL')
   }, [generation])
+}
+
+/** The albums other accounts on the server share with this one. */
+export function useSharedAlbums(): ServerAlbum[] {
+  const generation = useTimelineGeneration()
+  return useMemo(() => {
+    void generation
+    return readAlbums('access IS NOT NULL')
+  }, [generation])
+}
+
+/** The albums photos can be added to: the account's own, and those shared with it to add to. */
+export function useAlbumsToAddTo(): ServerAlbum[] {
+  const generation = useTimelineGeneration()
+  return useMemo(() => {
+    void generation
+    return readAlbums("access IS NULL OR access = 'add'")
+  }, [generation])
+}
+
+export function serverAlbum(id: string): ServerAlbum | null {
+  const row = database().getFirstSync<AlbumRow>(`SELECT ${ALBUM_COLUMNS} FROM album WHERE id = ?`, id)
+  return row ? albumOf(row) : null
+}
+
+export function useServerAlbum(id: string | null): ServerAlbum | null {
+  const generation = useTimelineGeneration()
+  return useMemo(() => {
+    void generation
+    return id ? serverAlbum(id) : null
+  }, [id, generation])
+}
+
+/** Which of these grid ids are someone else's photos, seen through a shared album. */
+export function othersPhotos(ids: string[]): Set<string> {
+  const remote = ids.filter(isRemote)
+  const theirs = new Set<string>()
+  const db = database()
+  for (let i = 0; i < remote.length; i += 500) {
+    const chunk = remote.slice(i, i + 500)
+    const rows = db.getAllSync<{ id: string }>(
+      `SELECT id FROM remote_asset WHERE shared = 1 AND id IN (${chunk.map(() => '?').join(', ')})`,
+      ...chunk.map(remoteAssetId),
+    )
+    const shared = new Set(rows.map((r) => r.id))
+    for (const id of chunk) if (shared.has(remoteAssetId(id))) theirs.add(id)
+  }
+  return theirs
+}
+
+/** Someone else's photo as the account sees it: who added it, and whether a copy is in its library. */
+export function othersPhoto(id: string): { addedBy: string | null; saved: boolean } | null {
+  if (!isRemote(id)) return null
+  const row = database().getFirstSync<{ added_by: string | null; saved: number }>(
+    `SELECT (SELECT coalesce(m.added_by, json_extract(a.owner, '$.name')) FROM album_asset m JOIN album a ON a.id = m.album_id
+             WHERE m.asset_id = r.id LIMIT 1) AS added_by,
+            EXISTS (SELECT 1 FROM remote_asset o WHERE o.checksum = r.checksum AND o.shared = 0 AND o.deleted_at IS NULL) AS saved
+     FROM remote_asset r WHERE r.id = ? AND r.shared = 1`,
+    remoteAssetId(id),
+  )
+  return row ? { addedBy: row.added_by, saved: row.saved === 1 } : null
+}
+
+/**
+ * Copies photos seen through a shared album into the account's own library, filed by their dates;
+ * the copies come back through the feed as the account's own photos.
+ */
+export async function saveToLibrary(ids: string[]): Promise<boolean> {
+  const server = serverClient()
+  if (!server) return false
+  const theirs = [...othersPhotos(ids)].map(remoteAssetId)
+  let failed: unknown = null
+  for (const assetId of theirs) {
+    try {
+      await server.saveAsset(assetId)
+    } catch (error) {
+      failed ??= error
+    }
+  }
+  if (failed) {
+    Alert.alert(
+      theirs.length === 1 ? "Couldn't Save the Photo" : "Couldn't Save Them All",
+      failed instanceof Error ? failed.message : String(failed),
+    )
+    return false
+  }
+  void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+  return true
+}
+
+/** Shares an album with someone on the server, or changes what they may do in it. */
+export async function sharePerson(albumId: string, person: Person, access: PersonAccess): Promise<boolean> {
+  const server = serverClient()
+  if (!server) return false
+  try {
+    saveAlbum(await server.sharePerson(albumId, person.id, access))
+    timelineChanged()
+    return true
+  } catch (error) {
+    Alert.alert(`Couldn't Share with ${person.name}`, error instanceof Error ? error.message : String(error))
+    return false
+  }
+}
+
+/** Stops sharing an album with someone, after asking: the photos they added leave it with them. */
+export function confirmUnsharePerson(album: ServerAlbum, person: AlbumMember): void {
+  Alert.alert(
+    `Stop Sharing with ${person.name}?`,
+    person.access === 'add' ? `The photos ${person.name} added leave the album. They stay in ${person.name}'s library.` : undefined,
+    [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Stop Sharing',
+        style: 'destructive',
+        onPress: async () => {
+          const server = serverClient()
+          if (!server) return
+          try {
+            await server.unsharePerson(album.id, person.id)
+          } catch (error) {
+            Alert.alert("Couldn't Stop Sharing", error instanceof Error ? error.message : String(error))
+            return
+          }
+          const people = album.people.filter((p) => p.id !== person.id)
+          database().runSync('UPDATE album SET people = ? WHERE id = ?', people.length ? JSON.stringify(people) : null, album.id)
+          timelineChanged()
+        },
+      },
+    ],
+  )
+}
+
+/** Leaves an album shared with this account, after asking: what it added leaves the album with it. */
+export function confirmLeaveAlbum(album: ServerAlbum, left?: () => void): void {
+  Alert.alert(
+    `Leave "${album.name}"?`,
+    album.access === 'add' ? 'The photos you added leave it too. They stay in your library.' : `You can see it again if ${album.owner?.name ?? 'its owner'} shares it with you again.`,
+    [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Leave Album',
+        style: 'destructive',
+        onPress: async () => {
+          const server = serverClient()
+          const me = currentAccount()?.user.id
+          if (!server || !me) return
+          try {
+            await server.unsharePerson(album.id, me)
+          } catch (error) {
+            Alert.alert("Couldn't Leave the Album", error instanceof Error ? error.message : String(error))
+            return
+          }
+          const db = database()
+          db.withTransactionSync(() => {
+            db.runSync('DELETE FROM album WHERE id = ?', album.id)
+            db.runSync('DELETE FROM album_asset WHERE album_id = ?', album.id)
+            db.runSync('DELETE FROM album_pending WHERE album_id = ?', album.id)
+          })
+          timelineChanged()
+          left?.()
+        },
+      },
+    ],
+  )
 }
 
 function opId(): string {
@@ -100,7 +301,13 @@ function addLocally(album: string, server: string[], local: string[]) {
  * Google Photos does with a photo it hasn't backed up yet.
  */
 export async function addToServerAlbum(album: string, ids: string[]): Promise<boolean> {
-  const { server, local } = resolve(ids)
+  // Only the account's own photos go into an album; someone else's are saved to its library first.
+  const theirs = othersPhotos(ids)
+  if (theirs.size === ids.length && ids.length > 0) {
+    Alert.alert('Save to Your Library First', 'Only your own photos can be added to an album. Save these to your library, then add the copies.')
+    return false
+  }
+  const { server, local } = resolve(ids.filter((id) => !theirs.has(id)))
   addLocally(album, server, local)
   timelineChanged()
   void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)

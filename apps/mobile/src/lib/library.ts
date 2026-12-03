@@ -137,13 +137,13 @@ export function timelineQuery(scope: Scope, filter: Filter = 'all'): string | nu
     // Run by the grid as written, with nothing bound: an album id is the server's, and only these.
     const album = `'${scope.id.replace(/[^0-9A-Za-z-]/g, '')}'`
     // Its photos as the timeline shows them: the copy on this iPhone where there is one (by
-    // checksum, or the shot and shape the timeline itself pairs them by), the server's elsewhere,
-    // and those added here that are still going up.
+    // checksum, or the shot and shape the timeline itself pairs them by), the server's elsewhere and
+    // for someone else's, and those added here that are still going up.
     const members = `
       SELECT 'imagery://' || r.id || '?v=' || r.updated_at FROM album_asset m JOIN remote_asset r ON r.id = m.asset_id WHERE m.album_id = ${album}
       UNION ALL SELECT 'ph://' || l.id FROM album_asset m JOIN remote_checksum c ON c.asset_id = m.asset_id
         JOIN local_asset l ON l.checksum = c.checksum WHERE m.album_id = ${album}
-      UNION ALL SELECT 'ph://' || l.id FROM album_asset m JOIN remote_asset r ON r.id = m.asset_id
+      UNION ALL SELECT 'ph://' || l.id FROM album_asset m JOIN remote_asset r ON r.id = m.asset_id AND r.shared = 0
         JOIN local_asset l ON l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims WHERE m.album_id = ${album}
       UNION ALL SELECT 'ph://' || local_id FROM album_pending WHERE album_id = ${album}`
     // An album keeps its archived photos.

@@ -159,6 +159,12 @@ public class ImageryMediaModule: Module {
       Prop("archived") { (view: PhotoGridView, value: Bool) in
         view.archived = value
       }
+      Prop("theirIds") { (view: PhotoGridView, value: [String]?) in
+        view.theirIDs = Set(value ?? [])
+      }
+      Prop("removesTheirs") { (view: PhotoGridView, value: Bool?) in
+        view.removesTheirs = value ?? false
+      }
       Prop("databasePath") { (view: PhotoGridView, value: String?) in
         view.databasePath = value
       }

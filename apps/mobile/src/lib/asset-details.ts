@@ -4,6 +4,7 @@ import { type AssetDetails, ImageryMedia } from '../../modules/imagery-media'
 import { isBackedUp } from '@/core/backup'
 import { database } from '@/core/db'
 import { isRemote, remoteAssetId, useTimelineGeneration } from './library'
+import { othersPhoto } from './server-albums'
 import { placeFor, usePlacesVersion } from './places'
 
 // Read once per asset for the session: the title asks for the coordinates, the info panel for the rest.
@@ -95,6 +96,8 @@ export interface Storage {
   backed: boolean
   /** On its way to the server. */
   backup: 'queued' | 'uploading' | 'failed' | null
+  /** Someone else's photo, seen through a shared album: who added it, and whether a copy is the account's. */
+  theirs: { addedBy: string | null; saved: boolean } | null
 }
 
 /** Where a photo is kept, kept current as backups move and the server's library changes. */
@@ -113,5 +116,6 @@ export function useStorage(id: string): Storage {
     local,
     backed: !local || isBackedUp(id),
     backup: local ? (ImageryMedia?.backupState?.(id.replace(/^ph:\/\//, '')) ?? null) : null,
+    theirs: othersPhoto(id),
   }
 }

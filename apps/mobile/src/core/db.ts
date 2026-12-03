@@ -238,6 +238,42 @@ const MIGRATIONS: string[] = [
      WHERE r.deleted_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)
        AND NOT EXISTS (SELECT 1 FROM local_asset l WHERE l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims);`,
+  // Albums shared between accounts on the server (docs/SHARING.md → On one server): whose an album
+  // is and what this account may do in it, who it is shared with, and who added each photo. Someone
+  // else's photo is never this iPhone's backup, so it pairs with no photo here: one taken at the same
+  // moment or with the same original stays theirs, and the phone never counts it as backed up.
+  `ALTER TABLE remote_asset ADD COLUMN shared INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE album ADD COLUMN owner TEXT;
+   ALTER TABLE album ADD COLUMN access TEXT;
+   ALTER TABLE album ADD COLUMN people TEXT;
+   ALTER TABLE album_asset ADD COLUMN added_by TEXT;
+   DELETE FROM kv WHERE key = 'feed.cursor';
+   DROP VIEW timeline_v1;
+   CREATE VIEW timeline_v1 AS
+     SELECT 'ph://' || l.id AS id, l.created AS sort, 0 AS remote, l.favorite AS favorite, l.video AS video,
+       l.live AS live, l.screenshot AS screenshot, l.duration_ms AS duration_ms, l.width AS width,
+       l.height AS height, NULL AS thumbhash,
+       EXISTS (SELECT 1 FROM remote_checksum c JOIN remote_asset r ON r.id = c.asset_id
+               WHERE c.checksum = l.checksum AND r.deleted_at IS NULL) AS backed,
+       (EXISTS (SELECT 1 FROM remote_checksum c JOIN remote_asset r ON r.id = c.asset_id
+                WHERE c.checksum = l.checksum AND r.deleted_at IS NULL AND r.archived = 1)
+        OR EXISTS (SELECT 1 FROM archive_pending p WHERE p.local_id = l.id)) AS archived,
+       l.lat AS lat, l.lon AS lon,
+       coalesce((SELECT r.search_text FROM remote_checksum c JOIN remote_asset r ON r.id = c.asset_id
+                 WHERE c.checksum = l.checksum AND r.deleted_at IS NULL LIMIT 1), l.search_text) AS search_text,
+       l.place_city AS place_city, l.place_area AS place_area, l.place_region AS place_region, l.place_country AS place_country,
+       strftime('%Y-%m-%dT%H:%M:%S', l.created / 1000, 'unixepoch', 'localtime') AS taken_local,
+       0 AS album_only
+     FROM local_asset l
+     UNION ALL
+     SELECT 'imagery://' || r.id || '?v=' || r.updated_at, r.taken_ms, 1, r.favorite, r.kind = 'video',
+       r.kind = 'live', 0, r.duration_ms, r.width, r.height, r.thumbhash, 1, r.archived, r.lat, r.lon, r.search_text,
+       r.place_city, r.place_area, r.place_region, r.place_country, r.taken_local, r.album_only
+     FROM remote_asset r
+     WHERE r.deleted_at IS NULL
+       AND (r.shared = 1 OR (
+         NOT EXISTS (SELECT 1 FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = r.id)
+         AND NOT EXISTS (SELECT 1 FROM local_asset l WHERE l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims)));`,
   // Links to other people's albums opened on this iPhone, with or without a server of its own: the
   // album is read from the link's server each time, as a guest, so only what the link needs is kept.
   `CREATE TABLE joined_link (

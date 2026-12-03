@@ -2,8 +2,8 @@
 
 Status: links are built (2026-12-02): view links and links that let people add photos, with
 passwords, expiry and links to a few photos, on the server, the web and the app, which also joins
-by link. Sharing an album between accounts on one server is built on the server and the web
-(2026-12-03); the app comes next. Federation is not built yet. It extends
+by link. Sharing an album between accounts on one server is built on the server, the web and the
+app (2026-12-03). Federation is not built yet. It extends
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What people want to do
@@ -130,7 +130,8 @@ naming it makes it one of your albums. Turning off its last link removes it; the
   reader is shown it (`people.ts`). An album shared with you has `owner` and `access`; your own
   has `sharedWith`; both have `addedBy` for photos someone other than the owner added. Someone
   else's photo comes `shared` and `albumOnly`, so it stays out of Photos, the map and search
-  (decided 10), and a phone never counts it as backed up; it carries none of its owner's own marks
+  (decided 10), and a phone never counts it as backed up or shows a photo of its own in its place,
+  even one with the same original; it carries none of its owner's own marks
   (favorite, archive, rating) and only its file name, not its folder. Its date, place and
   description come with it: the person is on your own server, trusted from the start (decided 11).
   A photo in its owner's trash is gone from everyone else's view until it comes back.

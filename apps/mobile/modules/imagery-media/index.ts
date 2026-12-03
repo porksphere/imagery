@@ -156,6 +156,8 @@ export type GridMenuAction =
   | 'archive'
   | 'unarchive'
   | 'deleteForever'
+  | 'save'
+  | 'removeFromAlbum'
 
 export interface PhotoGridHandle {
   /** The tile's rect in the window, scrolled into view first if it is out of sight. */
@@ -202,6 +204,10 @@ export interface PhotoGridProps extends ViewProps {
   trash: boolean
   /** The archive: a tile's long press offers Unarchive in place of Archive. */
   archived?: boolean
+  /** Someone else's photos, seen through a shared album: a long press offers Save to Library, and
+   *  Remove from Album where `removesTheirs` says the account may take them out. */
+  theirIds?: string[]
+  removesTheirs?: boolean
   onOpen?: (event: NativeSyntheticEvent<{ id: string } & Partial<TileRect>>) => void
   onToggle?: (event: NativeSyntheticEvent<{ id: string }>) => void
   onMenu?: (event: NativeSyntheticEvent<{ id: string; action: GridMenuAction; album?: string }>) => void

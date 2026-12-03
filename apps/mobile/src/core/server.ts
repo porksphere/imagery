@@ -1,4 +1,5 @@
 import {
+  AlbumV1,
   api,
   ApplyOpsResponse,
   type AssetV1,
@@ -10,6 +11,10 @@ import {
   type Credentials,
   FeedEvent,
   type Op,
+  type Person,
+  type PersonAccess,
+  PersonList,
+  SavedAsset,
   Session,
   ShareLink,
   ShareLinkList,
@@ -120,6 +125,26 @@ export class ServerClient {
 
   async revokeLink(id: string): Promise<void> {
     await this.#request(api.link(id), { method: 'DELETE' })
+  }
+
+  /** The other accounts on the server, the people an album can be shared with. */
+  async people(): Promise<Person[]> {
+    return PersonList.parse(await (await this.#request(api.people)).json()).people
+  }
+
+  /** Shares an album with someone on the server, or changes what they may do in it. */
+  async sharePerson(albumId: string, userId: string, access: PersonAccess): Promise<AlbumV1> {
+    return AlbumV1.parse(await (await this.#request(api.albumPerson(albumId, userId), { method: 'PUT', json: { access } })).json())
+  }
+
+  /** Takes someone out of an album; with the account's own id, leaves an album shared with it. */
+  async unsharePerson(albumId: string, userId: string): Promise<void> {
+    await this.#request(api.albumPerson(albumId, userId), { method: 'DELETE' })
+  }
+
+  /** Copies a photo seen through a shared album into the account's own library. */
+  async saveAsset(assetId: string): Promise<SavedAsset> {
+    return SavedAsset.parse(await (await this.#request(api.saveAsset(assetId), { method: 'POST' })).json())
   }
 
   /** Changes to assets, each applied once however often it is sent (its `opId` says which). */

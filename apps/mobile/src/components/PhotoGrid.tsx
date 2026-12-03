@@ -19,11 +19,18 @@ import { database } from '@/core/db'
 import { useAlbums } from '@/lib/albums'
 import {
   addToServerAlbum,
+  albumLabel,
+  type AlbumRole,
   confirmDeleteAlbum,
+  confirmLeaveAlbum,
   promptNewAlbum,
   promptRenameAlbum,
   removeFromServerAlbum,
-  useServerAlbums,
+  roleOf,
+  saveToLibrary,
+  serverAlbum,
+  useAlbumsToAddTo,
+  useServerAlbum,
 } from '@/lib/server-albums'
 import { startShareLink } from '@/lib/share-links'
 import { backedUpIds } from '@/core/backup'
@@ -47,8 +54,12 @@ function addTo(ids: string[], album: string | undefined) {
   for (const id of ids) void addToAlbum(id, album)
 }
 
-function runMenu(id: string, action: GridMenuAction, album?: string) {
+function runMenu(id: string, action: GridMenuAction, album?: string, inAlbum?: string | null) {
   switch (action) {
+    case 'save':
+      return saveToLibrary([id])
+    case 'removeFromAlbum':
+      return inAlbum ? removeFromServerAlbum(inAlbum, [id]) : undefined
     case 'copy':
       return copyAsset(id)
     case 'duplicate':
@@ -91,7 +102,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   const [filter, setFilter] = useState<Filter>('all')
   const { assets, done } = useAssets(scope, filter)
   const deviceAlbums = useAlbums()
-  const ownAlbums = useServerAlbums()
+  const ownAlbums = useAlbumsToAddTo()
   const [aspectRatio, setAspectRatio] = useAspectRatioGrid()
   const insets = useSafeAreaInsets()
   const [width, setWidth] = useState(0)
@@ -144,15 +155,39 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   const addable = useMemo(
     () =>
       signedIn
-        ? [{ id: 'new', title: 'New Album…' }, ...ownAlbums.filter((a) => a.id !== albumOf(scope)).map((a) => ({ id: `server:${a.id}`, title: a.name }))]
+        ? [{ id: 'new', title: 'New Album…' }, ...ownAlbums.filter((a) => a.id !== albumOf(scope)).map((a) => ({ id: `server:${a.id}`, title: albumLabel(a) }))]
         : deviceAlbums.map((a) => ({ id: a.id, title: a.title })),
     [signedIn, ownAlbums, deviceAlbums, scope],
   )
   const albumIds = useMemo(() => addable.map((a) => a.id), [addable])
+  // In a shared album, someone else's photos can only be saved, and taken out by the owner.
+  const inAlbum = albumOf(scope)
+  const album = useServerAlbum(inAlbum)
+  const role = album ? roleOf(album) : null
+  const theirKey = useMemo(
+    () =>
+      inAlbum
+        ? database()
+            .getAllSync<{ id: string }>(
+              `SELECT 'imagery://' || r.id || '?v=' || r.updated_at AS id FROM album_asset m JOIN remote_asset r ON r.id = m.asset_id
+               WHERE m.album_id = ? AND r.shared = 1`,
+              inAlbum,
+            )
+            .map((r) => r.id)
+            .join('\n')
+        : '',
+    [inAlbum, generation],
+  )
+  const theirIds = useMemo(() => (theirKey ? theirKey.split('\n') : []), [theirKey])
   const albumTitles = useMemo(() => addable.map((a) => a.title), [addable])
   const selectedIds = useMemo(() => [...selected], [selected])
   // The selection's actions are the photo library's, so they act on the photos on this iPhone.
   const onPhone = useMemo(() => selectedIds.filter((id) => !isRemote(id)), [selectedIds])
+  const picked = useMemo(() => {
+    const theirs = new Set(theirIds)
+    const mine = selectedIds.filter((id) => !theirs.has(id))
+    return { theirs: selectedIds.length - mine.length, mine, removable: role === 'owner' ? selectedIds : role === 'add' ? mine : [] }
+  }, [selectedIds, theirIds, role])
 
   const toggle = useCallback((id: string) => {
     setSelected((current) => {
@@ -198,7 +233,10 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
         signedIn={account !== null}
         onDone={endSelecting}
         addable={addable}
-        album={scope.kind === 'serverAlbum' ? scope.id : null}
+        album={inAlbum}
+        role={role}
+        shared={album !== null && (album.owner !== null || album.people.length > 0)}
+        picked={picked}
         inArchive={inArchive}
       />
       {/* Its own module's, not the header's: a new count sets the subtitle and nothing else. */}
@@ -208,7 +246,9 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
             visible && !visible.newest && assets.length > 0
               ? dateRange(visible.first, visible.last)
               : done || assets.length > 0
-                ? itemCount(assets.length)
+                ? album?.owner
+                  ? `${itemCount(assets.length)} · Shared by ${album.owner.name}`
+                  : itemCount(assets.length)
                 : undefined
           }
           dark={overPhotos}
@@ -248,9 +288,11 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
               serverToken={account?.token ?? null}
               trash={inTrash}
               archived={inArchive}
+              theirIds={theirIds}
+              removesTheirs={role === 'owner'}
               onOpen={(e) => open(e.nativeEvent)}
               onToggle={(e) => toggle(e.nativeEvent.id)}
-              onMenu={(e) => void runMenu(e.nativeEvent.id, e.nativeEvent.action, e.nativeEvent.album)}
+              onMenu={(e) => void runMenu(e.nativeEvent.id, e.nativeEvent.action, e.nativeEvent.album, inAlbum)}
               onLevel={(e) => setLevel(e.nativeEvent.level)}
               onVisibleDates={(e) => setVisible(e.nativeEvent)}
             />
@@ -311,6 +353,13 @@ interface GridHeaderProps {
   addable: { id: string; title: string }[]
   /** The Imagery album this grid shows, if it shows one: its bar can rename and delete it. */
   album: string | null
+  /** What the account may do in that album. */
+  role: AlbumRole | null
+  /** It is shared: with people, or with the account by someone else. */
+  shared: boolean
+  /** The selection in an album: how many are someone else's, which are the account's own, and
+   *  which it may take out of the album. */
+  picked: { theirs: number; mine: string[]; removable: string[] }
   /** The grid shows the archive: Select unarchives rather than archives. */
   inArchive: boolean
 }
@@ -336,6 +385,9 @@ const GridHeader = memo(function GridHeader({
   onDone,
   addable,
   album,
+  role,
+  shared,
+  picked,
   inArchive,
 }: GridHeaderProps) {
   const screenOptions = useMemo(
@@ -376,8 +428,28 @@ const GridHeader = memo(function GridHeader({
               </Stack.Toolbar.MenuAction>
             </Stack.Toolbar.Menu>
           )}
-          {album && (
+          {album && role !== 'owner' && (
             <Stack.Toolbar.Menu inline>
+              <Stack.Toolbar.MenuAction icon="person.2" onPress={() => router.push({ pathname: '/album-people', params: { id: album } })}>
+                People
+              </Stack.Toolbar.MenuAction>
+              <Stack.Toolbar.MenuAction
+                icon="rectangle.portrait.and.arrow.right"
+                destructive
+                onPress={() => {
+                  const shown = serverAlbum(album)
+                  if (shown) confirmLeaveAlbum(shown, () => router.back())
+                }}
+              >
+                Leave Album
+              </Stack.Toolbar.MenuAction>
+            </Stack.Toolbar.Menu>
+          )}
+          {album && role === 'owner' && (
+            <Stack.Toolbar.Menu inline>
+              <Stack.Toolbar.MenuAction icon="person.2" onPress={() => router.push({ pathname: '/album-people', params: { id: album } })}>
+                {shared ? 'People' : 'Share with People…'}
+              </Stack.Toolbar.MenuAction>
               <Stack.Toolbar.MenuAction icon="link" onPress={() => startShareLink({ kind: 'album', albumId: album, title })}>
                 Share Link
               </Stack.Toolbar.MenuAction>
@@ -427,6 +499,7 @@ const GridHeader = memo(function GridHeader({
               </Stack.Toolbar.MenuAction>
               <Stack.Toolbar.MenuAction
                 icon="link"
+                disabled={picked.theirs > 0}
                 onPress={() => {
                   startShareLink({ kind: 'photos', ids: selectedIds })
                   onDone()
@@ -447,13 +520,23 @@ const GridHeader = memo(function GridHeader({
           {/* Photos' More: Add to Album, and here Archive, which is where Photos keeps Hide. */}
           {signedIn && (
             <Stack.Toolbar.Menu icon="ellipsis.circle" accessibilityLabel="More" disabled={selectedIds.length === 0}>
-              <Stack.Toolbar.Menu title="Add to Album" icon="rectangle.stack.badge.plus">
+              {picked.theirs > 0 && (
+                <Stack.Toolbar.MenuAction
+                  icon="square.and.arrow.down"
+                  onPress={async () => {
+                    if (await saveToLibrary(selectedIds)) onDone()
+                  }}
+                >
+                  Save to Library
+                </Stack.Toolbar.MenuAction>
+              )}
+              <Stack.Toolbar.Menu title="Add to Album" icon="rectangle.stack.badge.plus" disabled={album !== null && picked.mine.length === 0}>
                 {addable.map((a) => (
                   <Stack.Toolbar.MenuAction
                     key={a.id}
                     icon={a.id === 'new' ? 'plus' : undefined}
                     onPress={() => {
-                      void addTo(selectedIds, a.id)
+                      void addTo(album ? picked.mine : selectedIds, a.id)
                       onDone()
                     }}
                   >
@@ -463,8 +546,9 @@ const GridHeader = memo(function GridHeader({
               </Stack.Toolbar.Menu>
               <Stack.Toolbar.MenuAction
                 icon="archivebox"
+                disabled={album !== null && picked.mine.length === 0}
                 onPress={() => {
-                  void setArchived(selectedIds, !inArchive)
+                  void setArchived(album ? picked.mine : selectedIds, !inArchive)
                   onDone()
                 }}
               >
@@ -519,11 +603,17 @@ const GridHeader = memo(function GridHeader({
           <Stack.Toolbar.Spacer />
           {album ? (
             // In an album, the trash asks whether the photos leave the album or the library, as in Photos.
-            <Stack.Toolbar.Menu icon="trash" accessibilityLabel="Remove or Delete" disabled={selectedIds.length === 0}>
+            // Someone else's photos can't be deleted, and leave the album only where the account may take them out.
+            <Stack.Toolbar.Menu
+              icon="trash"
+              accessibilityLabel="Remove or Delete"
+              disabled={picked.removable.length === 0 && picked.mine.length === 0}
+            >
               <Stack.Toolbar.MenuAction
                 icon="minus.circle"
+                disabled={picked.removable.length === 0}
                 onPress={async () => {
-                  if (await removeFromServerAlbum(album, selectedIds)) onDone()
+                  if (await removeFromServerAlbum(album, picked.removable)) onDone()
                 }}
               >
                 Remove from Album
@@ -531,8 +621,9 @@ const GridHeader = memo(function GridHeader({
               <Stack.Toolbar.MenuAction
                 icon="trash"
                 destructive
+                disabled={picked.mine.length === 0}
                 onPress={async () => {
-                  if (await deleteAssets(selectedIds)) onDone()
+                  if (await deleteAssets(picked.mine)) onDone()
                 }}
               >
                 Delete

@@ -25,7 +25,17 @@ import { addToAlbum, copyAsset, deleteAssets, deleteForever, duplicateAsset, rec
 import { setArchived } from '@/lib/archive'
 import { useAccount } from '@/core/account'
 import { useAlbums } from '@/lib/albums'
-import { addToServerAlbum, promptNewAlbum, removeFromServerAlbum, useServerAlbums } from '@/lib/server-albums'
+import {
+  addToServerAlbum,
+  albumLabel,
+  othersPhoto,
+  promptNewAlbum,
+  removeFromServerAlbum,
+  roleOf,
+  saveToLibrary,
+  useAlbumsToAddTo,
+  useServerAlbum,
+} from '@/lib/server-albums'
 import { startShareLink } from '@/lib/share-links'
 import { isBackedUp } from '@/core/backup'
 import { backUp, downloadToIPhone, removeFromIPhone } from '@/lib/back-up'
@@ -424,7 +434,9 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const list = listFromKey(scopeKey)
   const { assets } = useAssets(list.scope, list.filter)
   const albums = useAlbums()
-  const ownAlbums = useServerAlbums()
+  const ownAlbums = useAlbumsToAddTo()
+  const shownAlbum = useServerAlbum(list.scope.kind === 'serverAlbum' ? list.scope.id : null)
+  const albumRole = shownAlbum ? roleOf(shownAlbum) : null
   const account = useAccount()
   // The grid opened this page, so the list is already loaded; where it starts is fixed at open.
   const [start] = useState(() => Math.max(0, assets.findIndex((a) => a.id === id)))
@@ -796,8 +808,11 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
 
 
   const inTrash = list.scope.kind === 'trash'
-  // Shown from one of Imagery's albums: a photo can be taken out of it here.
+  // Shown from one of Imagery's albums: a photo can be taken out of it here, where the account may.
   const inAlbum = list.scope.kind === 'serverAlbum' ? list.scope.id : null
+  // Someone else's photo, seen through a shared album, can only be saved to the account's library.
+  const theirs = othersPhoto(current.id)
+  const removable = albumRole === 'owner' || (albumRole === 'add' && !theirs)
   const inArchive = list.scope.kind === 'archive'
   // The photo has left the list the viewer was opened from: on to the next, or back if none.
   const leaveList = () => {
@@ -856,6 +871,18 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
             onPress={() => shareAsset(current.id)}
           />
           <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More" disabled={!onPhone && !account}>
+            {theirs && (
+              <Stack.Toolbar.Menu inline>
+                <Stack.Toolbar.MenuAction icon="square.and.arrow.down" disabled={theirs.saved} onPress={() => void saveToLibrary([current.id])}>
+                  {theirs.saved ? 'In Your Library' : 'Save to Library'}
+                </Stack.Toolbar.MenuAction>
+                {inAlbum && removable && (
+                  <Stack.Toolbar.MenuAction icon="minus.circle" onPress={() => void removeFromServerAlbum(inAlbum, [current.id]).then((ok) => ok && leaveList())}>
+                    Remove from Album
+                  </Stack.Toolbar.MenuAction>
+                )}
+              </Stack.Toolbar.Menu>
+            )}
             {onPhone && (
               <Stack.Toolbar.Menu inline>
                 <Stack.Toolbar.MenuAction icon="doc.on.doc" onPress={() => copyAsset(current.id)}>
@@ -867,7 +894,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
               </Stack.Toolbar.Menu>
             )}
             {/* This iPhone's copy and the server's: back it up, let it go, or bring it back. */}
-            {account && (
+            {account && !theirs && (
               <Stack.Toolbar.Menu inline>
                 {!onPhone ? (
                   <Stack.Toolbar.MenuAction icon="square.and.arrow.down" onPress={() => downloadToIPhone([current.id])}>
@@ -888,7 +915,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
               </Stack.Toolbar.Menu>
             )}
             {/* Signed in, Imagery's albums, any photo; signed out, the iPhone's own, its photos. */}
-            {(account || onPhone) && (
+            {(account || onPhone) && !theirs && (
               <Stack.Toolbar.Menu inline>
                 <Stack.Toolbar.Menu title="Add to Album" icon="rectangle.stack.badge.plus">
                   {account ? (
@@ -901,7 +928,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                         .filter((album) => album.id !== inAlbum)
                         .map((album) => (
                           <Stack.Toolbar.MenuAction key={album.id} onPress={() => void addToServerAlbum(album.id, [current.id])}>
-                            {album.name}
+                            {albumLabel(album)}
                           </Stack.Toolbar.MenuAction>
                         )),
                     ]
@@ -913,7 +940,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                     ))
                   )}
                 </Stack.Toolbar.Menu>
-                {inAlbum && (
+                {inAlbum && removable && (
                   <Stack.Toolbar.MenuAction icon="minus.circle" onPress={() => void removeFromServerAlbum(inAlbum, [current.id])}>
                     Remove from Album
                   </Stack.Toolbar.MenuAction>
@@ -938,11 +965,20 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
       {bars && !inTrash && (
         <Stack.Toolbar>
           <Stack.Toolbar.Spacer />
-          <Stack.Toolbar.Button
-            icon={current.favorite ? 'heart.fill' : 'heart'}
-            accessibilityLabel={current.favorite ? 'Unfavorite' : 'Favorite'}
-            onPress={() => setFavorite(current.id, !current.favorite)}
-          />
+          {theirs ? (
+            <Stack.Toolbar.Button
+              icon="square.and.arrow.down"
+              accessibilityLabel={theirs.saved ? 'In Your Library' : 'Save to Library'}
+              disabled={theirs.saved}
+              onPress={() => void saveToLibrary([current.id])}
+            />
+          ) : (
+            <Stack.Toolbar.Button
+              icon={current.favorite ? 'heart.fill' : 'heart'}
+              accessibilityLabel={current.favorite ? 'Unfavorite' : 'Favorite'}
+              onPress={() => setFavorite(current.id, !current.favorite)}
+            />
+          )}
           <Stack.Toolbar.Button
             icon={infoOpen ? 'info.circle.fill' : 'info.circle'}
             accessibilityLabel="Info"
@@ -950,7 +986,19 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
           />
           <Stack.Toolbar.Button icon="slider.horizontal.3" accessibilityLabel="Edit" disabled />
           <Stack.Toolbar.Spacer />
-          <Stack.Toolbar.Button icon="trash" accessibilityLabel="Delete" onPress={remove} />
+          {theirs ? (
+            inAlbum && removable ? (
+              <Stack.Toolbar.Button
+                icon="minus.circle"
+                accessibilityLabel="Remove from Album"
+                onPress={() => void removeFromServerAlbum(inAlbum, [current.id]).then((ok) => ok && leaveList())}
+              />
+            ) : (
+              <Stack.Toolbar.Button icon="trash" accessibilityLabel="Delete" disabled />
+            )
+          ) : (
+            <Stack.Toolbar.Button icon="trash" accessibilityLabel="Delete" onPress={remove} />
+          )}
         </Stack.Toolbar>
       )}
       <Backdrop f={f} chrome={controls} />
