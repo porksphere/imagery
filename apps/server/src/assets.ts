@@ -1,5 +1,6 @@
 import type { AssetKind, AssetV1, DatePrecision, FeedEvent, MapPoints, TimelineBucket, TimelineBuckets } from '@imagery/contracts'
 import { type Db, getState, onChange, setState } from './db.ts'
+import { partnerFor, type PhotoScope } from './partners.ts'
 import { albumFor, assetFor, type Viewer } from './people.ts'
 
 interface AssetJoinRow {
@@ -143,6 +144,12 @@ export async function* feed(db: Db, viewer: Viewer, after: number): AsyncGenerat
         else yield { type: 'AlbumDeleteV1', data: { id: r.entity_id } }
         continue
       }
+      if (r.entity === 'partner') {
+        const partner = r.op === 'delete' ? null : partnerFor(db, viewer, r.entity_id)
+        if (partner) yield { type: 'PartnerV1', data: partner }
+        else yield { type: 'PartnerDeleteV1', data: { id: r.entity_id } }
+        continue
+      }
       const asset = r.op === 'delete' ? null : loadAsset(db, r.entity_id)
       const shown = asset && assetFor(db, viewer, asset)
       if (shown) yield { type: 'AssetV1', data: shown }
@@ -188,9 +195,12 @@ export function compactFeed(db: Db, deleteRetentionMs = DELETE_RETENTION_MS): { 
   })()
 }
 
-const LISTED = 'deleted_at IS NULL AND ready = 1 AND archived = 0 AND album_only = 0'
+const LISTED = 'a.deleted_at IS NULL AND a.ready = 1 AND a.archived = 0 AND a.album_only = 0'
 
-export function mapPoints(db: Db, libraries: string[]): MapPoints {
+/** A favorite is the account's own mark: a partner's hearts are theirs, so the viewer sees them as plain photos. */
+const favoriteIn = (scope: PhotoScope, row: { library_id: string; favorite: number }) => row.favorite === 1 && scope.own.has(row.library_id)
+
+export function mapPoints(db: Db, scope: PhotoScope): MapPoints {
   const points: MapPoints = {
     ids: [],
     latitudes: [],
@@ -203,16 +213,15 @@ export function mapPoints(db: Db, libraries: string[]): MapPoints {
     takenLocal: [],
     favorites: [],
   }
-  if (libraries.length === 0) return points
-  const marks = libraries.map(() => '?').join(', ')
   const rows = db
     .prepare(
-      `SELECT id, lat, lon, checksum, width, height, thumbhash, kind, duration_ms, taken_local, favorite FROM asset
-       WHERE library_id IN (${marks}) AND ${LISTED} AND lat IS NOT NULL AND lon IS NOT NULL
-       ORDER BY taken_local DESC, id DESC`,
+      `SELECT a.id, a.library_id, a.lat, a.lon, a.checksum, a.width, a.height, a.thumbhash, a.kind, a.duration_ms, a.taken_local, a.favorite FROM asset a
+       WHERE ${scope.where} AND ${LISTED} AND a.lat IS NOT NULL AND a.lon IS NOT NULL
+       ORDER BY a.taken_local DESC, a.id DESC`,
     )
-    .all(...libraries) as {
+    .all(...scope.params) as {
     id: string
+    library_id: string
     lat: number
     lon: number
     checksum: string
@@ -234,7 +243,7 @@ export function mapPoints(db: Db, libraries: string[]): MapPoints {
     points.kinds.push(r.kind)
     points.durations.push(r.duration_ms)
     points.takenLocal.push(r.taken_local)
-    points.favorites.push(r.favorite === 1)
+    points.favorites.push(favoriteIn(scope, r))
   }
   return points
 }
@@ -259,19 +268,17 @@ export function listAssets(db: Db, libraries: string[], which: 'archive' | 'tras
   return assets
 }
 
-export function timelineBuckets(db: Db, libraries: string[]): TimelineBuckets {
-  if (libraries.length === 0) return { buckets: [] }
-  const marks = libraries.map(() => '?').join(', ')
+export function timelineBuckets(db: Db, scope: PhotoScope): TimelineBuckets {
   const rows = db
     .prepare(
-      `SELECT substr(taken_local, 1, 7) AS month, count(*) AS count FROM asset
-       WHERE library_id IN (${marks}) AND ${LISTED} GROUP BY month ORDER BY month DESC`,
+      `SELECT substr(a.taken_local, 1, 7) AS month, count(*) AS count FROM asset a
+       WHERE ${scope.where} AND ${LISTED} GROUP BY month ORDER BY month DESC`,
     )
-    .all(...libraries) as { month: string; count: number }[]
+    .all(...scope.params) as { month: string; count: number }[]
   return { buckets: rows }
 }
 
-export function timelineBucket(db: Db, libraries: string[], month: string): TimelineBucket {
+export function timelineBucket(db: Db, scope: PhotoScope, month: string): TimelineBucket {
   const bucket: TimelineBucket = {
     month,
     ids: [],
@@ -283,16 +290,15 @@ export function timelineBucket(db: Db, libraries: string[], month: string): Time
     versions: [],
     favorites: [],
   }
-  if (libraries.length === 0) return bucket
-  const marks = libraries.map(() => '?').join(', ')
   const rows = db
     .prepare(
-      `SELECT id, kind, width, height, thumbhash, duration_ms, taken_local, checksum, favorite FROM asset
-       WHERE library_id IN (${marks}) AND ${LISTED} AND taken_local >= ? AND taken_local < ?
-       ORDER BY taken_local DESC, id DESC`,
+      `SELECT a.id, a.library_id, a.kind, a.width, a.height, a.thumbhash, a.duration_ms, a.taken_local, a.checksum, a.favorite FROM asset a
+       WHERE ${scope.where} AND ${LISTED} AND a.taken_local >= ? AND a.taken_local < ?
+       ORDER BY a.taken_local DESC, a.id DESC`,
     )
-    .all(...libraries, `${month}-00`, `${month}-99`) as {
+    .all(...scope.params, `${month}-00`, `${month}-99`) as {
     id: string
+    library_id: string
     kind: AssetKind
     width: number | null
     height: number | null
@@ -310,7 +316,7 @@ export function timelineBucket(db: Db, libraries: string[], month: string): Time
     bucket.durations.push(r.duration_ms)
     bucket.takenLocal.push(r.taken_local)
     bucket.versions.push(r.checksum.slice(0, 12))
-    bucket.favorites.push(r.favorite === 1)
+    bucket.favorites.push(favoriteIn(scope, r))
   }
   return bucket
 }

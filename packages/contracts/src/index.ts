@@ -60,6 +60,11 @@ export const AssetV1 = z.object({
    * shown with none of its owner's own marks (favorite, rating, archive, folder).
    */
   shared: z.boolean().optional(),
+  /**
+   * A partner's photo, from the whole of their library shared with you: in their library's view, and
+   * in your Photos only where you chose (then `albumOnly` is false).
+   */
+  partner: z.boolean().optional(),
 })
 export type AssetV1 = z.infer<typeof AssetV1>
 
@@ -101,11 +106,35 @@ export const AlbumV1 = z.object({
 })
 export type AlbumV1 = z.infer<typeof AlbumV1>
 
+/** A day, as a photo's own date is written: `2026-12-03`. */
+export const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
+
+/**
+ * A whole library shared with someone on this server (docs/SHARING.md → Partners): yours with them,
+ * or theirs with you. Their archive, their trash and what guests added to their albums stay theirs.
+ */
+export const PartnerV1 = z.object({
+  /** The grant's id: the shared library's and the partner's, together. */
+  id: z.string(),
+  /** Who is on the other side: the one you share with, or the one sharing with you. */
+  person: Person,
+  /** Whose library it shares. */
+  library: z.enum(['yours', 'theirs']),
+  libraryId: z.string(),
+  /** Only photos taken on or after this day, or all of them. */
+  since: Day.nullable(),
+  /** Theirs: whether their photos are in your Photos too, which is yours to choose. */
+  inPhotos: z.boolean(),
+})
+export type PartnerV1 = z.infer<typeof PartnerV1>
+
 export const FeedEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('AssetV1'), data: AssetV1 }),
   z.object({ type: z.literal('AssetDeleteV1'), data: z.object({ id: z.string() }) }),
   z.object({ type: z.literal('AlbumV1'), data: AlbumV1 }),
   z.object({ type: z.literal('AlbumDeleteV1'), data: z.object({ id: z.string() }) }),
+  z.object({ type: z.literal('PartnerV1'), data: PartnerV1 }),
+  z.object({ type: z.literal('PartnerDeleteV1'), data: z.object({ id: z.string() }) }),
   z.object({ type: z.literal('CursorV1'), cursor: z.string(), done: z.boolean() }),
   /** The cursor is older than what the server still keeps: drop the server's copy and sync from 0. */
   z.object({ type: z.literal('ResetRequiredV1') }),
@@ -350,6 +379,22 @@ export type PersonList = z.infer<typeof PersonList>
 export const SharePersonRequest = z.object({ access: PersonAccess })
 export type SharePersonRequest = z.infer<typeof SharePersonRequest>
 
+/** A partner's library as you see it, with what it holds for a card: how many photos, and the newest. */
+export const PartnerLibrary = PartnerV1.extend({ count: z.number().int(), coverId: z.string().nullable() })
+export type PartnerLibrary = z.infer<typeof PartnerLibrary>
+
+/** Who you share your library with, and who shares theirs with you. */
+export const PartnerList = z.object({ yours: z.array(PartnerV1), theirs: z.array(PartnerLibrary) })
+export type PartnerList = z.infer<typeof PartnerList>
+
+/** Shares your library with someone, or changes from when. */
+export const SharePartnerRequest = z.object({ since: Day.nullable() })
+export type SharePartnerRequest = z.infer<typeof SharePartnerRequest>
+
+/** Puts a partner's photos in your Photos, or keeps them in their library's view. */
+export const PartnerViewRequest = z.object({ inPhotos: z.boolean() })
+export type PartnerViewRequest = z.infer<typeof PartnerViewRequest>
+
 /** A photo saved from a shared album into your library: the copy that is yours. */
 export const SavedAsset = z.object({ assetId: z.string(), already: z.boolean() })
 export type SavedAsset = z.infer<typeof SavedAsset>
@@ -553,4 +598,11 @@ export const api = {
   albumPerson: (id: string, userId: string) => `/api/albums/${id}/people/${userId}`,
   people: '/api/people',
   saveAsset: (id: string) => `/api/assets/${id}/save`,
+  partners: '/api/partners',
+  /** Your library shared with someone: PUT to share it, DELETE to stop. */
+  partner: (userId: string) => `/api/partners/${userId}`,
+  /** Someone's library shared with you: PUT whether it is in your Photos, DELETE to stop seeing it. */
+  partnerView: (userId: string) => `/api/partners/${userId}/view`,
+  partnerBuckets: (userId: string) => `/api/partners/${userId}/buckets`,
+  partnerBucket: (userId: string, month: string) => `/api/partners/${userId}/buckets/${month}`,
 } as const

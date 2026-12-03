@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Config } from './config.ts'
 import { writeAlbumFile } from './albums.ts'
+import { writePartnersFile } from './partners.ts'
 import { compactFeed } from './assets.ts'
 import { type Db, openDb } from './db.ts'
 import { createApp } from './http.ts'
@@ -40,6 +41,7 @@ export function createServer(config: Config): Server {
       derivatives: processing.derivatives,
       sidecar: processing.sidecar,
       album: async (albumId) => writeAlbumFile(db, config.libraryRoot, albumId),
+      partners: async (libraryId) => writePartnersFile(db, config.libraryRoot, libraryId),
     },
     config.workers,
   )

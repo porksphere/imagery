@@ -3,7 +3,8 @@
 Status: links are built (2026-12-02): view links and links that let people add photos, with
 passwords, expiry and links to a few photos, on the server, the web and the app, which also joins
 by link. Sharing an album between accounts on one server is built on the server, the web and the
-app (2026-12-03). Federation is not built yet. It extends
+app (2026-12-03). Partner sharing on one server is built on the server (2026-12-03); the web and
+the app are next. Federation is not built yet. It extends
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What people want to do
@@ -144,6 +145,38 @@ naming it makes it one of your albums. Turning off its last link removes it; the
 - **In the folder:** the album file names its people by folder (`"people"`, docs/LIBRARY.md), so a
   rebuilt database shares the album again. Someone whose account isn't made yet when the album is
   read back is kept, with the photos they had added, until it is (`album_person_pending`).
+
+### Partners, as built
+
+Google Photos' partner sharing and Immich's, put together: a whole library shared view-only with
+someone on the same server, as a family shares one between two phones.
+
+- **A grant per partner:** a `partner` row, the library shared and the account it is shared with,
+  with an optional `since` day (photos taken on it or after, by `taken_local`). One account can
+  share with several people, and several can share with one. They are trusted from the start, as
+  album sharing is (decided 11), so there is nothing to accept.
+- **What a partner sees:** the library's own photos from that day on. Never its archive, its trash,
+  or what guests added to its albums through a link (`album_only`): those stay the owner's. A photo
+  comes `shared` and `partner`, without its owner's marks and with only its file name, as a photo
+  in a shared album does; the map, the timeline and search mask a favorite that isn't the
+  viewer's own.
+- **In their library's view, or in Photos, as the partner chooses** (decided 10). Off by default:
+  the photos come `albumOnly` and are listed by `GET /api/partners/:userId/buckets` and
+  `…/buckets/:month`, the timeline's shape for one partner's library. With `inPhotos` on they join
+  the partner's own timeline, map and search (`photosOf` in `partners.ts` is the one place that
+  scope is written). A phone never counts one as backed up.
+- **The sharer:** `PUT /api/partners/:userId` shares the library or changes the day, `DELETE` stops.
+  **The partner:** `PUT /api/partners/:userId/view` with `inPhotos`, `DELETE` to stop seeing it.
+  `GET /api/partners` lists both sides, a library shared with you with its count and newest photo
+  for a card.
+- **The feed:** a change to a photo is recorded for every partner of its library as well
+  (`partnersOf` in `db.ts`), and each partner is sent a `PartnerV1` for the grant (`library`
+  `yours` or `theirs`). A grant made, ended, or changed in its day or its view tells the partner's
+  feed about every photo it might bring in or take out, so a device follows without asking.
+- **Save to Library** works on a partner's photo as on one in a shared album.
+- **In the folder:** `.imagery/partners/<account>.json` names who the account shares with and from
+  when, and whose libraries it has in its Photos (docs/LIBRARY.md), so a rebuilt database shares
+  again. A file naming an account not made yet keeps it until it is.
 
 ## Five ways in
 
@@ -336,8 +369,8 @@ federation ships later.
 ## Phasing
 
 1. **Grants and identities in the first schema.** Same-server sharing and partner sharing are built
-   on them. (Grants built; sharing an album between accounts built on the server, the web and the
-   app next; partner sharing after.)
+   on them. (Built: sharing an album between accounts on the server, the web and the app; partner
+   sharing on the server, with the web and the app next.)
 2. **View links** in the browser. (Built.)
 3. **Collect links:** uploads from a browser, with caps, approval, and removal of your own uploads.
    (Built, but approval.)

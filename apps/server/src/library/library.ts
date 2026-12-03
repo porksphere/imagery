@@ -4,6 +4,7 @@ import { dirname, extname } from 'node:path'
 import watcher from '@parcel/watcher'
 import type { LibraryState } from '@imagery/contracts'
 import { importAlbumFiles } from '../albums.ts'
+import { importPartnersFiles } from '../partners.ts'
 import type { Config } from '../config.ts'
 import { type Db, getState, recordChange, setState } from '../db.ts'
 import { uuidv7 } from '../ids.ts'
@@ -198,6 +199,7 @@ export class Library {
       const known = this.#db.prepare('SELECT DISTINCT dir FROM asset_file').all() as { dir: string }[]
       for (const { dir } of known) if (!visited.has(dir)) await this.#reconcile(dir)
       importAlbumFiles(this.#db, this.root, this.libraries())
+      importPartnersFiles(this.#db, this.root, this.libraries())
       setState(this.#db, LAST_SCAN, String(Date.now()))
     })
     this.sweepMissing()

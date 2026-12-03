@@ -336,6 +336,21 @@ const migrations: string[] = [
       WHERE kind = 'album' AND asset_id = OLD.album_id;
   END;
   `,
+  `
+  -- Partner sharing (docs/SHARING.md → Partners): an account's whole library shown to someone on this
+  -- server. It shows the library's own photos, never its archive, its trash or what guests added.
+  CREATE TABLE partner (
+    library_id TEXT NOT NULL REFERENCES library(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    -- Only photos taken on or after this day (a photo's own wall-clock date), or all of them.
+    since TEXT,
+    -- The partner's choice, not the sharer's: these photos in their Photos, or in a view of their own.
+    in_photos INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (library_id, user_id)
+  );
+  CREATE INDEX partner_user ON partner (user_id);
+  `,
 ]
 
 export function openDb(file: string): Db {
@@ -403,8 +418,16 @@ export function audienceOf(db: Db, entity: string, id: string): string[] {
   return (cached(db, sql).all(id, id) as { lib: string }[]).map((r) => r.lib)
 }
 
+const PARTNERS = 'SELECT l.id AS lib FROM partner p JOIN library l ON l.owner_id = p.user_id WHERE p.library_id = ?'
+
+/** The libraries of everyone a library is shared with whole: found by the library, so a photo gone for good still reaches them. */
+export function partnersOf(db: Db, libraryId: string): string[] {
+  return (cached(db, PARTNERS).all(libraryId) as { lib: string }[]).map((r) => r.lib)
+}
+
 export function recordChange(db: Db, libraryId: string, entityId: string, op: 'upsert' | 'delete', entity = 'asset'): void {
-  recordChangeFor(db, [libraryId, ...audienceOf(db, entity, entityId)], entityId, op, entity)
+  const partners = entity === 'asset' ? partnersOf(db, libraryId) : []
+  recordChangeFor(db, [libraryId, ...audienceOf(db, entity, entityId), ...partners], entityId, op, entity)
 }
 
 /** Records a change for exactly these libraries: for a change that has already taken a reader out of the audience. */

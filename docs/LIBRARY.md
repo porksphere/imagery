@@ -191,6 +191,18 @@ made-up day.
   an album the database already has is the database's, and a file nobody's album claims is never
   written over. Two albums with one name get `Lisbon 2026 (2).json`. Folders appear in the app as
   their own section, and any folder can become an album.
+- **Partner sharing** (a whole library shared with someone on the server, docs/SHARING.md →
+  Partners) is a file per account, `.imagery/partners/Alice.json`, naming accounts by folder:
+
+  ```json
+  { "imagery": "partners", "version": 1,
+    "sharedWith": [{ "account": "Bob", "since": "2024-01-01" }], "inPhotos": ["Bob"] }
+  ```
+
+  `sharedWith` is who sees Alice's library, from a day on or (`null`) all of it; `inPhotos` is whose
+  libraries Alice has in her own Photos. Imagery rewrites it when either changes and removes it when
+  both are empty. A rebuilt database takes the sharing back from it, keeping an account not made yet
+  in the file until it is.
 
 ## Writing changes into the photos (off by default)
 

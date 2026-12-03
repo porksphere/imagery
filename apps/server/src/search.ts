@@ -3,7 +3,8 @@ import { listAlbums } from './albums.ts'
 import { loadAsset } from './assets.ts'
 import type { Db } from './db.ts'
 import { baseOf } from './library/paths.ts'
-import type { Viewer } from './people.ts'
+import { photosOf } from './partners.ts'
+import { assetFor, type Viewer } from './people.ts'
 
 /** The newest this many come back whole; the count says how many more there were. */
 const LIMIT = 1000
@@ -20,6 +21,7 @@ export function fold(text: string): string {
 
 interface Row {
   id: string
+  library_id: string
   path: string | null
   description: string | null
   camera: string | null
@@ -30,6 +32,8 @@ interface Row {
   taken_local: string
   kind: AssetKind
   favorite: number
+  /** Whether the photo is in one of the viewer's own libraries, whose favorites are theirs. */
+  own?: boolean
 }
 
 type Test = (row: Row, words: string) => boolean
@@ -49,31 +53,31 @@ function testFor(word: string): Test {
   if (/^videos?$/.test(word)) return (row) => row.kind === 'video'
   if (/^live$/.test(word)) return (row, words) => row.kind === 'live' || words.includes(word)
   if (/^(photos?|pictures?)$/.test(word)) return (row) => row.kind !== 'video'
-  if (/^favou?rites?$/.test(word)) return (row) => row.favorite === 1
+  if (/^favou?rites?$/.test(word)) return (row) => row.favorite === 1 && row.own === true
   return (_row, words) => words.includes(word)
 }
 
 /**
  * Photos and albums matching every word of `query`, as Google Photos' search box reads one: "lisbon
  * 2024", "june videos", "iphone 15", "IMG_1234". The photos are the timeline's (not archived, not in
- * the trash), newest first.
+ * the trash, a partner's where the viewer has them in Photos), newest first.
  */
 export function search(db: Db, viewer: Viewer, query: string): SearchResults {
-  const libraries = viewer.libraries
   const words = fold(query).split(/[\s,]+/).filter(Boolean)
-  if (words.length === 0 || libraries.length === 0) return { assets: [], total: 0, albums: [] }
+  if (words.length === 0) return { assets: [], total: 0, albums: [] }
   const tests = words.map(testFor)
-  const marks = libraries.map(() => '?').join(', ')
+  const scope = photosOf(db, viewer)
   const rows = db
     .prepare(
-      `SELECT a.id, f.path, a.description, a.camera, a.place_city, a.place_area, a.place_region, a.place_country, a.taken_local, a.kind, a.favorite
+      `SELECT a.id, a.library_id, f.path, a.description, a.camera, a.place_city, a.place_area, a.place_region, a.place_country, a.taken_local, a.kind, a.favorite
        FROM asset a LEFT JOIN asset_file f ON f.asset_id = a.id AND f.role = 'original'
-       WHERE a.library_id IN (${marks}) AND a.deleted_at IS NULL AND a.ready = 1 AND a.archived = 0 AND a.album_only = 0
+       WHERE ${scope.where} AND a.deleted_at IS NULL AND a.ready = 1 AND a.archived = 0 AND a.album_only = 0
        ORDER BY a.taken_local DESC, a.id DESC`,
     )
-    .all(...libraries) as Row[]
+    .all(...scope.params) as Row[]
   const matched: string[] = []
   for (const row of rows) {
+    row.own = scope.own.has(row.library_id)
     const text = fold(
       [row.path ? baseOf(row.path) : '', row.description, row.camera, row.place_area, row.place_city, row.place_region, row.place_country]
         .filter(Boolean)
@@ -84,10 +88,8 @@ export function search(db: Db, viewer: Viewer, query: string): SearchResults {
   const assets: AssetV1[] = []
   for (const id of matched.slice(0, LIMIT)) {
     const asset = loadAsset(db, id)
-    if (asset) {
-      const { ready: _ready, ...rest } = asset
-      assets.push(rest)
-    }
+    const shown = asset && assetFor(db, viewer, asset)
+    if (shown) assets.push(shown)
   }
   const whole = fold(query.trim())
   const albums = listAlbums(db, viewer).albums.filter((a) => fold(a.name).includes(whole))

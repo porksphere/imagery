@@ -20,8 +20,10 @@ import {
   JoinShareRequest,
   type LibraryStatus,
   NewPassword,
+  PartnerViewRequest,
   type ServerInfo,
   ServerSettings,
+  SharePartnerRequest,
   SharePersonRequest,
   type Session,
   UnlockShareRequest,
@@ -30,6 +32,7 @@ import {
   type User,
 } from '@imagery/contracts'
 import { albumDetail, listAlbums } from './albums.ts'
+import { importPartnersFiles, leavePartner, listPartners, partnerPhotos, photosOf, setPartnerView, sharePartner, unsharePartner } from './partners.ts'
 import { claimPending, people, seesAsset, sharePerson, unsharePerson, viewerOf } from './people.ts'
 import { renamePlaces } from './places.ts'
 import { search } from './search.ts'
@@ -202,7 +205,10 @@ export function createApp(server: Server): Hono<Env> {
   app.post(api.users, authed, admin, async (c) => {
     const body = Credentials.parse(await c.req.json())
     const user = createUser(db, library.root, body.name, body.password, false)
-    void library.scanTree(user.folder).then(() => claimPending(db, user, enqueue))
+    void library.scanTree(user.folder).then(() => {
+      claimPending(db, user, enqueue)
+      importPartnersFiles(db, library.root, library.libraries())
+    })
     return c.json(user, 201)
   })
 
@@ -278,13 +284,15 @@ export function createApp(server: Server): Hono<Env> {
     return c.json(applyOps(db, library, c.get('user'), body.ops, (kind, id) => jobs.enqueue(kind, id)))
   })
 
-  app.get(api.buckets, authed, (c) => c.json(timelineBuckets(db, visibleLibraries(db, c.get('user')))))
+  const photos = (c: Context<Env>) => photosOf(db, viewerOf(db, c.get('user')))
+
+  app.get(api.buckets, authed, (c) => c.json(timelineBuckets(db, photos(c))))
 
   app.get(api.archive, authed, (c) => c.json({ assets: listAssets(db, visibleLibraries(db, c.get('user')), 'archive') }))
   app.get(api.search, authed, (c) => {
     return c.json(search(db, viewerOf(db, c.get('user')), c.req.query('q') ?? ''))
   })
-  app.get(api.map, authed, (c) => c.json(mapPoints(db, visibleLibraries(db, c.get('user')))))
+  app.get(api.map, authed, (c) => c.json(mapPoints(db, photos(c))))
   app.get(api.trash, authed, (c) => c.json({ assets: listAssets(db, visibleLibraries(db, c.get('user')), 'trash') }))
 
   app.get(api.albums, authed, (c) => c.json(listAlbums(db, viewerOf(db, c.get('user')))))
@@ -307,6 +315,36 @@ export function createApp(server: Server): Hono<Env> {
     return c.body(null, 204)
   })
 
+  app.get(api.partners, authed, (c) => c.json(listPartners(db, viewerOf(db, c.get('user')))))
+
+  app.put(`${api.partners}/:userId`, authed, async (c) => {
+    const { since } = SharePartnerRequest.parse(await c.req.json())
+    return c.json(sharePartner(db, c.get('user'), c.req.param('userId'), since, enqueue))
+  })
+
+  app.delete(`${api.partners}/:userId`, authed, (c) => {
+    unsharePartner(db, c.get('user'), c.req.param('userId'), enqueue)
+    return c.body(null, 204)
+  })
+
+  app.put(`${api.partners}/:userId/view`, authed, async (c) => {
+    const { inPhotos } = PartnerViewRequest.parse(await c.req.json())
+    return c.json(setPartnerView(db, c.get('user'), c.req.param('userId'), inPhotos, enqueue))
+  })
+
+  app.delete(`${api.partners}/:userId/view`, authed, (c) => {
+    leavePartner(db, c.get('user'), c.req.param('userId'), enqueue)
+    return c.body(null, 204)
+  })
+
+  const partnerScope = (c: Context<Env>) => partnerPhotos(db, viewerOf(db, c.get('user')), c.req.param('userId')!)
+
+  app.get(`${api.partners}/:userId/buckets`, authed, (c) => c.json(timelineBuckets(db, partnerScope(c))))
+
+  app.get(`${api.partners}/:userId/buckets/:month{[0-9]{4}-[0-9]{2}}`, authed, (c) =>
+    c.json(timelineBucket(db, partnerScope(c), c.req.param('month'))),
+  )
+
   app.post('/api/assets/:id/save', authed, async (c) => {
     const user = c.get('user')
     const asset = visibleAsset(user, c.req.param('id'))
@@ -315,10 +353,10 @@ export function createApp(server: Server): Hono<Env> {
   })
 
   app.get(`${api.buckets}/:month{[0-9]{4}-[0-9]{2}}`, authed, (c) =>
-    c.json(timelineBucket(db, visibleLibraries(db, c.get('user')), c.req.param('month'))),
+    c.json(timelineBucket(db, photos(c), c.req.param('month'))),
   )
 
-  /** A photo the account sees, its own or through an album shared between them. */
+  /** A photo the account sees: its own, from a partner's library, or through an album shared between them. */
   const visibleAsset = (user: User, id: string) => {
     const asset = loadAsset(db, id)
     if (!asset || !seesAsset(db, viewerOf(db, user), asset)) throw new HttpError(404, 'no such asset')

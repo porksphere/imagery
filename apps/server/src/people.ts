@@ -34,7 +34,7 @@ export function handleOf(name: string): string {
   return handle || 'user'
 }
 
-function addressDomain(db: Db): string | null {
+export function addressDomain(db: Db): string | null {
   const url = getState(db, 'public_url')
   if (!url) return null
   try {
@@ -44,7 +44,7 @@ function addressDomain(db: Db): string | null {
   }
 }
 
-const personOf = (row: { id: string; name: string }, domain: string | null): Person => ({
+export const personOf = (row: { id: string; name: string }, domain: string | null): Person => ({
   id: row.id,
   name: row.name,
   address: domain ? `${handleOf(row.name)}@${domain}` : null,
@@ -71,12 +71,28 @@ export function albumRole(db: Db, viewer: Viewer, albumId: string): AlbumRole | 
 }
 
 /**
- * Whether the reader sees a photo: as one of their own (their library, or Shared/), or through an
- * album shared between them, in which case it is someone else's and never in the trash.
+ * What of a partner's library the reader sees (docs/SHARING.md → Partners): the library's own photos
+ * from the grant's day on, never its archive, its trash or what guests added to its albums. Columns
+ * are an asset's, under `a`, and a grant's, under `p`.
  */
-export function seesAsset(db: Db, viewer: Viewer, asset: Pick<AssetV1, 'id' | 'libraryId' | 'deletedAt'>): 'own' | 'shared' | null {
+export const PARTNER_SEES = 'a.deleted_at IS NULL AND a.archived = 0 AND a.album_only = 0 AND (p.since IS NULL OR a.taken_local >= p.since)'
+
+/** The reader's grant on the library a photo is in, when it shows them the photo. */
+function partnerSight(db: Db, viewer: Viewer, assetId: string): { in_photos: number } | undefined {
+  return db
+    .prepare(`SELECT p.in_photos FROM asset a JOIN partner p ON p.library_id = a.library_id AND p.user_id = ? WHERE a.id = ? AND ${PARTNER_SEES}`)
+    .get(viewer.userId, assetId) as { in_photos: number } | undefined
+}
+
+/**
+ * Whether the reader sees a photo: as one of their own (their library, or Shared/), from a partner's
+ * library shared with them, or through an album shared between them. Either of the last two is
+ * someone else's, and never in the trash.
+ */
+export function seesAsset(db: Db, viewer: Viewer, asset: Pick<AssetV1, 'id' | 'libraryId' | 'deletedAt'>): 'own' | 'partner' | 'shared' | null {
   if (viewer.libraries.includes(asset.libraryId)) return 'own'
   if (asset.deletedAt !== null) return null
+  if (partnerSight(db, viewer, asset.id)) return 'partner'
   const through = db
     .prepare(
       `SELECT 1 FROM album_asset m JOIN album al ON al.id = m.album_id AND al.deleted_at IS NULL AND al.hidden = 0
@@ -140,6 +156,10 @@ export function assetFor(db: Db, viewer: Viewer, asset: AssetV1 & { ready: boole
   const { ready, ...rest } = asset
   if (!ready) return null
   const sees = seesAsset(db, viewer, rest)
+  if (sees === 'partner') {
+    const inPhotos = partnerSight(db, viewer, rest.id)?.in_photos === 1
+    return { ...asShared(rest), albumOnly: !inPhotos, partner: true }
+  }
   return sees === 'own' ? rest : sees === 'shared' ? asShared(rest) : null
 }
 

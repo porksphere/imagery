@@ -83,8 +83,32 @@ const routes: Route[] = [
   {
     method: 'post',
     path: '/api/assets/{id}/save',
-    summary: 'Copy a photo from an album shared with you into your own library',
+    summary: "Copy a photo from an album or a partner's library shared with you into your own library",
     response: c.SavedAsset,
+  },
+  { method: 'get', path: c.api.partners, summary: 'Who you share your library with, and whose libraries are shared with you', response: c.PartnerList },
+  {
+    method: 'put',
+    path: '/api/partners/{userId}',
+    summary: 'Share your library with someone on this server, from a day on or all of it',
+    request: c.SharePartnerRequest,
+    response: c.PartnerV1,
+  },
+  { method: 'delete', path: '/api/partners/{userId}', summary: 'Stop sharing your library with someone', status: 204 },
+  {
+    method: 'put',
+    path: '/api/partners/{userId}/view',
+    summary: "Put a partner's photos in your Photos, or keep them in their library's view",
+    request: c.PartnerViewRequest,
+    response: c.PartnerV1,
+  },
+  { method: 'delete', path: '/api/partners/{userId}/view', summary: "Stop seeing someone's library", status: 204 },
+  { method: 'get', path: '/api/partners/{userId}/buckets', summary: "A partner's photos by month, as the timeline lists them", response: c.TimelineBuckets },
+  {
+    method: 'get',
+    path: '/api/partners/{userId}/buckets/{month}',
+    summary: "One month of a partner's photos",
+    response: c.TimelineBucket,
   },
   {
     method: 'get',
