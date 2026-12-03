@@ -339,7 +339,8 @@ export function listAlbums(db: Db, viewer: Viewer): AlbumList {
          coalesce(al.cover_id, (SELECT a.id FROM album_asset m JOIN asset a ON a.id = m.asset_id
             WHERE m.album_id = al.id AND a.deleted_at IS NULL AND a.ready = 1
             ORDER BY a.taken_local DESC, a.id DESC LIMIT 1)) AS cover,
-         (SELECT count(*) FROM share_grant g WHERE g.album_id = al.id AND g.token IS NULL) AS people
+         (SELECT count(*) FROM share_grant g WHERE g.album_id = al.id AND g.token IS NULL)
+           + (SELECT count(*) FROM remote_grant r WHERE r.album_id = al.id) AS people
        FROM album al WHERE al.library_id = ? AND al.deleted_at IS NULL AND al.hidden = 0
        ORDER BY al.updated_at DESC`,
     )

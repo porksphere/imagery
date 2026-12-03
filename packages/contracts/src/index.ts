@@ -68,11 +68,11 @@ export const AssetV1 = z.object({
 })
 export type AssetV1 = z.infer<typeof AssetV1>
 
-/** Someone an album can be shared with: an account on this server, for now (docs/SHARING.md). */
+/** Someone an album can be shared with: an account on this server, or on another (docs/SHARING.md). */
 export const Person = z.object({
   id: z.string(),
   name: z.string(),
-  /** `name@domain` at the server's public address; null where the server has none. */
+  /** `name@domain`, found through that domain's `.well-known`; null on a server with no public address. */
   address: z.string().nullable(),
 })
 export type Person = z.infer<typeof Person>
@@ -81,7 +81,11 @@ export type Person = z.infer<typeof Person>
 export const PersonAccess = z.enum(['view', 'add'])
 export type PersonAccess = z.infer<typeof PersonAccess>
 
-export const AlbumMember = Person.extend({ access: PersonAccess })
+export const AlbumMember = Person.extend({
+  access: PersonAccess,
+  /** Someone on another server who hasn't accepted the album yet. */
+  pending: z.boolean().optional(),
+})
 export type AlbumMember = z.infer<typeof AlbumMember>
 
 /** An album of Imagery's own (docs/LIBRARY.md: a readable file under `.imagery/albums`). */
@@ -105,6 +109,19 @@ export const AlbumV1 = z.object({
   addedBy: z.record(z.string(), z.string()).optional(),
 })
 export type AlbumV1 = z.infer<typeof AlbumV1>
+
+/**
+ * An album someone on another server shares with you, before you accept it (docs/SHARING.md →
+ * Between servers). Accepted, it is an album shared with you like any other.
+ */
+export const InviteV1 = z.object({
+  id: z.string(),
+  name: z.string(),
+  owner: Person,
+  access: PersonAccess,
+  createdAt: z.number().int(),
+})
+export type InviteV1 = z.infer<typeof InviteV1>
 
 /** A day, as a photo's own date is written: `2026-12-03`. */
 export const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -135,6 +152,8 @@ export const FeedEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('AlbumDeleteV1'), data: z.object({ id: z.string() }) }),
   z.object({ type: z.literal('PartnerV1'), data: PartnerV1 }),
   z.object({ type: z.literal('PartnerDeleteV1'), data: z.object({ id: z.string() }) }),
+  z.object({ type: z.literal('InviteV1'), data: InviteV1 }),
+  z.object({ type: z.literal('InviteDeleteV1'), data: z.object({ id: z.string() }) }),
   z.object({ type: z.literal('CursorV1'), cursor: z.string(), done: z.boolean() }),
   /** The cursor is older than what the server still keeps: drop the server's copy and sync from 0. */
   z.object({ type: z.literal('ResetRequiredV1') }),
@@ -327,8 +346,10 @@ export type AlbumSummary = z.infer<typeof AlbumSummary>
 
 export const AlbumList = z.object({
   albums: z.array(AlbumSummary),
-  /** Albums other accounts on the server have shared with you. Absent from an older server. */
+  /** Albums other accounts have shared with you. Absent from an older server. */
   shared: z.array(AlbumSummary).optional(),
+  /** Albums people on other servers want to share with you, waiting for an answer. */
+  invites: z.array(InviteV1).optional(),
 })
 export type AlbumList = z.infer<typeof AlbumList>
 
@@ -382,6 +403,23 @@ export type PersonList = z.infer<typeof PersonList>
 
 export const SharePersonRequest = z.object({ access: PersonAccess })
 export type SharePersonRequest = z.infer<typeof SharePersonRequest>
+
+/** `name@domain`: an account on this server or on another. */
+export const Address = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .max(320)
+  .regex(/^[^@\s/]+@[a-z0-9.-]+(:\d{1,5})?$/, 'an address looks like name@photos.example.com')
+export type Address = z.infer<typeof Address>
+
+/** Shares your album with someone by their address, here or on another server. */
+export const ShareAddressRequest = z.object({ address: Address, access: PersonAccess })
+export type ShareAddressRequest = z.infer<typeof ShareAddressRequest>
+
+/** Declines an album someone on another server wants to share, and with `block` anything more from them. */
+export const DeclineInviteRequest = z.object({ block: z.boolean().default(false) })
+export type DeclineInviteRequest = z.infer<typeof DeclineInviteRequest>
 
 /** A partner's library as you see it, with what it holds for a card: how many photos, and the newest. */
 export const PartnerLibrary = PartnerV1.extend({ count: z.number().int(), coverId: z.string().nullable() })
@@ -566,6 +604,66 @@ export const LibraryStatus = z.object({
 })
 export type LibraryStatus = z.infer<typeof LibraryStatus>
 
+/**
+ * Between servers (docs/SHARING.md → Between servers). Every request one server makes of another is
+ * signed with the sender's key (RFC 9421); these are the bodies, and what a domain's
+ * `/.well-known/imagery` answers.
+ */
+export const FEDERATION_VERSION = 1
+
+/** An Ed25519 public key, as a JWK. */
+export const ServerKey = z.object({ kid: z.string(), kty: z.literal('OKP'), crv: z.literal('Ed25519'), x: z.string() })
+export type ServerKey = z.infer<typeof ServerKey>
+
+export const WellKnown = z.object({
+  /** The server's own address, which every request between servers goes to and is signed by. */
+  server: z.string().url(),
+  /** The library's id: the same server, whatever key it signs with. */
+  instance: z.string(),
+  keys: z.array(ServerKey).min(1),
+  federation: z.number().int(),
+  /** The account asked for with `?user=`. */
+  user: z.object({ name: z.string(), address: z.string() }).optional(),
+})
+export type WellKnown = z.infer<typeof WellKnown>
+
+/** An album shared with an account on the receiving server. */
+export const FederatedInvite = z.object({
+  /** The grant on the album's server, which every later request names. */
+  grant: z.string().max(100),
+  album: z.object({ id: z.string().max(100), name: z.string().max(500) }),
+  from: z.object({ address: Address, name: z.string().max(200) }),
+  /** The receiving account, as the part of its address before the @. */
+  to: z.string().max(200),
+  access: PersonAccess,
+})
+export type FederatedInvite = z.infer<typeof FederatedInvite>
+
+/** The receiving server's account accepts the album its grant shares. */
+export const FederatedAccept = z.object({ address: Address })
+export type FederatedAccept = z.infer<typeof FederatedAccept>
+
+/** These grants' albums changed: pull their feeds. A ping carries nothing, so a lost or forged one costs nothing. */
+export const FederatedPing = z.object({ grants: z.array(z.string().max(100)).min(1).max(1000) })
+export type FederatedPing = z.infer<typeof FederatedPing>
+
+/** The album's owner took the receiving server's account out of it. */
+export const FederatedRevoked = z.object({ grant: z.string().max(100) })
+export type FederatedRevoked = z.infer<typeof FederatedRevoked>
+
+/** Paths between servers, under the server address `.well-known` answers with. */
+export const federation = {
+  wellKnown: '/.well-known/imagery',
+  invites: '/federation/v1/invites',
+  pings: '/federation/v1/pings',
+  revoked: '/federation/v1/revoked',
+  grant: (id: string) => `/federation/v1/grants/${id}`,
+  accept: (id: string) => `/federation/v1/grants/${id}/accept`,
+  feed: (id: string) => `/federation/v1/grants/${id}/feed`,
+  asset: (id: string, assetId: string, kind: 'thumbnail' | 'preview' | 'original' | 'paired-video') =>
+    `/federation/v1/grants/${id}/assets/${assetId}/${kind}`,
+} as const
+
 export const api = {
   authStatus: '/api/auth/status',
   setup: '/api/auth/setup',
@@ -600,6 +698,10 @@ export const api = {
   albums: '/api/albums',
   album: (id: string) => `/api/albums/${id}`,
   albumPerson: (id: string, userId: string) => `/api/albums/${id}/people/${userId}`,
+  /** POST an address to share with someone, on this server or another. */
+  albumPeople: (id: string) => `/api/albums/${id}/people`,
+  /** An album someone on another server wants to share: POST …/accept, or …/decline. */
+  invite: (id: string) => `/api/invites/${id}`,
   people: '/api/people',
   saveAsset: (id: string) => `/api/assets/${id}/save`,
   partners: '/api/partners',

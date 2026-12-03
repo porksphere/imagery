@@ -2,6 +2,7 @@ import type { AssetKind, AssetV1, DatePrecision, FeedEvent, MapPoints, TimelineB
 import { type Db, getState, onChange, setState } from './db.ts'
 import { partnerFor, type PhotoScope } from './partners.ts'
 import { albumFor, assetFor, type Viewer } from './people.ts'
+import { inviteFor, remoteAlbumFor, remoteAssetFor } from './federation/member.ts'
 
 interface AssetJoinRow {
   id: string
@@ -113,11 +114,15 @@ export async function waitForFeed(db: Db, libraries: string[], after: number, ms
 }
 
 /**
- * The change feed from a cursor. Each change row names an entity; the feed sends the entity as it is
- * now, as this reader is shown it, so a page that changed one asset ten times sends it once.
+ * A feed from a cursor over some libraries' changes. Each change row names an entity, which `render`
+ * sends as it is now, so a page that changed one asset ten times sends it once.
  */
-export async function* feed(db: Db, viewer: Viewer, after: number): AsyncGenerator<FeedEvent> {
-  const libraries = viewer.libraries
+export async function* changeFeed(
+  db: Db,
+  libraries: string[],
+  after: number,
+  render: (entity: string, id: string, op: string) => FeedEvent | null,
+): AsyncGenerator<FeedEvent> {
   if (after > 0 && after < feedFloor(db)) {
     yield { type: 'ResetRequiredV1' }
     return
@@ -135,26 +140,11 @@ export async function* feed(db: Db, viewer: Viewer, after: number): AsyncGenerat
     const rows = page.all(cursor, ...libraries) as { seq: number; entity: string; entity_id: string; op: string }[]
     if (rows.length === 0) break
     const last = new Map<string, number>()
-    for (const r of rows) last.set(r.entity_id, r.seq)
+    for (const r of rows) last.set(`${r.entity}:${r.entity_id}`, r.seq)
     for (const r of rows) {
-      if (last.get(r.entity_id) !== r.seq) continue
-      if (r.entity === 'album') {
-        const album = r.op === 'delete' ? null : albumFor(db, viewer, r.entity_id)
-        if (album) yield { type: 'AlbumV1', data: album }
-        else yield { type: 'AlbumDeleteV1', data: { id: r.entity_id } }
-        continue
-      }
-      if (r.entity === 'partner') {
-        const partner = r.op === 'delete' ? null : partnerFor(db, viewer, r.entity_id)
-        if (partner) yield { type: 'PartnerV1', data: partner }
-        else yield { type: 'PartnerDeleteV1', data: { id: r.entity_id } }
-        continue
-      }
-      const asset = r.op === 'delete' ? null : loadAsset(db, r.entity_id)
-      const shown = asset && assetFor(db, viewer, asset)
-      if (shown) yield { type: 'AssetV1', data: shown }
-      // One of the reader's own still being read is sent once it has been; anything else they no longer see.
-      else if (!asset || !libraries.includes(asset.libraryId)) yield { type: 'AssetDeleteV1', data: { id: r.entity_id } }
+      if (last.get(`${r.entity}:${r.entity_id}`) !== r.seq) continue
+      const event = render(r.entity, r.entity_id, r.op)
+      if (event) yield event
     }
     cursor = rows[rows.length - 1]!.seq
     yield { type: 'CursorV1', cursor: String(cursor), done: false }
@@ -163,6 +153,38 @@ export async function* feed(db: Db, viewer: Viewer, after: number): AsyncGenerat
     await new Promise((resolve) => setImmediate(resolve))
   }
   yield { type: 'CursorV1', cursor: String(cursor), done: true }
+}
+
+/** The change feed a device reads: everything the reader sees, as the reader is shown it. */
+export function feed(db: Db, viewer: Viewer, after: number): AsyncGenerator<FeedEvent> {
+  return changeFeed(db, viewer.libraries, after, (entity, id, op): FeedEvent | null => {
+    if (entity === 'album') {
+      const album = op === 'delete' ? null : albumFor(db, viewer, id)
+      return album ? { type: 'AlbumV1', data: album } : { type: 'AlbumDeleteV1', data: { id } }
+    }
+    if (entity === 'partner') {
+      const partner = op === 'delete' ? null : partnerFor(db, viewer, id)
+      return partner ? { type: 'PartnerV1', data: partner } : { type: 'PartnerDeleteV1', data: { id } }
+    }
+    if (entity === 'invite') {
+      const invite = op === 'delete' ? null : inviteFor(db, viewer, id)
+      return invite ? { type: 'InviteV1', data: invite } : { type: 'InviteDeleteV1', data: { id } }
+    }
+    if (entity === 'remote_share') {
+      const album = op === 'delete' ? null : remoteAlbumFor(db, viewer, id)
+      return album ? { type: 'AlbumV1', data: album } : { type: 'AlbumDeleteV1', data: { id } }
+    }
+    if (entity === 'remote_asset') {
+      const asset = op === 'delete' ? null : remoteAssetFor(db, viewer, id)
+      return asset ? { type: 'AssetV1', data: asset } : { type: 'AssetDeleteV1', data: { id } }
+    }
+    const asset = op === 'delete' ? null : loadAsset(db, id)
+    const shown = asset && assetFor(db, viewer, asset)
+    if (shown) return { type: 'AssetV1', data: shown }
+    // One of the reader's own still being read is sent once it has been; anything else they no longer see.
+    if (!asset || !viewer.libraries.includes(asset.libraryId)) return { type: 'AssetDeleteV1', data: { id } }
+    return null
+  })
 }
 
 const FLOOR = 'feed_floor'

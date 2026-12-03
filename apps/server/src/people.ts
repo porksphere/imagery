@@ -38,7 +38,7 @@ export function addressDomain(db: Db): string | null {
   const url = getState(db, 'public_url')
   if (!url) return null
   try {
-    return new URL(url).hostname
+    return new URL(url).host
   } catch {
     return null
   }
@@ -110,7 +110,7 @@ export function asShared(asset: AssetV1): AssetV1 {
 }
 
 /** Who added each photo, where it was someone other than the album's owner. */
-function addedBy(db: Db, albumId: string): Record<string, string> | undefined {
+export function addedBy(db: Db, albumId: string): Record<string, string> | undefined {
   const rows = db
     .prepare(
       `SELECT m.asset_id, coalesce(m.added_by_name, g.name, CASE WHEN m.added_by != l.owner_id THEN u.name END) AS who
@@ -131,7 +131,16 @@ function sharedWith(db: Db, albumId: string): AlbumMember[] {
        WHERE g.album_id = ? AND g.token IS NULL ORDER BY g.created_at, g.rowid`,
     )
     .all(albumId) as { id: string; name: string; access: PersonAccess }[]
-  return rows.map((r) => ({ ...personOf(r, domain), access: r.access }))
+  const remote = db
+    .prepare(
+      `SELECT p.id, p.name, p.address, r.access, r.accepted_at FROM remote_grant r JOIN remote_person p ON p.id = r.person_id
+       WHERE r.album_id = ? ORDER BY r.created_at, r.rowid`,
+    )
+    .all(albumId) as { id: string; name: string; address: string; access: PersonAccess; accepted_at: number | null }[]
+  return [
+    ...rows.map((r) => ({ ...personOf(r, domain), access: r.access })),
+    ...remote.map((r) => ({ id: r.id, name: r.name, address: r.address, access: r.access, ...(r.accepted_at === null && { pending: true }) })),
+  ]
 }
 
 /** An album as the reader is shown it, or null when it isn't theirs and isn't shared with them. */

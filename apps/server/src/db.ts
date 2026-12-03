@@ -351,6 +351,108 @@ const migrations: string[] = [
   );
   CREATE INDEX partner_user ON partner (user_id);
   `,
+  `
+  -- Sharing between servers (docs/SHARING.md → Between servers). Someone on another server, as their
+  -- domain's .well-known answered for them: every request to or from them goes to, or is signed by,
+  -- their server, and is refused if that server's library has changed.
+  CREATE TABLE remote_person (
+    id TEXT PRIMARY KEY,
+    address TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name TEXT NOT NULL,
+    server TEXT NOT NULL,
+    instance TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  -- An album here shared with someone on another server, invited until their server accepts it.
+  -- Their server reads the album through a feed of its own, kept in change_log as 'fed:<id>'.
+  CREATE TABLE remote_grant (
+    id TEXT PRIMARY KEY,
+    album_id TEXT NOT NULL REFERENCES album(id) ON DELETE CASCADE,
+    person_id TEXT NOT NULL REFERENCES remote_person(id),
+    access TEXT NOT NULL CHECK (access IN ('view', 'add')),
+    accepted_at INTEGER,
+    created_by TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    created_at INTEGER NOT NULL,
+    UNIQUE (album_id, person_id)
+  );
+
+  -- An album on another server shared with an account here: an invitation until they accept it,
+  -- then read from its server's feed for the grant, from the cursor.
+  CREATE TABLE remote_share (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    owner_id TEXT NOT NULL REFERENCES remote_person(id),
+    grant_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    access TEXT NOT NULL CHECK (access IN ('view', 'add')),
+    -- The album as its server last sent it, its photos by that server's ids.
+    album TEXT,
+    accepted_at INTEGER,
+    cursor TEXT NOT NULL DEFAULT '0',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (owner_id, grant_id)
+  );
+  CREATE INDEX remote_share_user ON remote_share (user_id);
+
+  -- A photo in a remote_share, as its server sent it, under an id of this server's own.
+  CREATE TABLE remote_asset (
+    id TEXT PRIMARY KEY,
+    share_id TEXT NOT NULL REFERENCES remote_share(id) ON DELETE CASCADE,
+    origin_id TEXT NOT NULL,
+    data TEXT NOT NULL,
+    UNIQUE (share_id, origin_id)
+  );
+
+  -- What an account here said about someone on another server: their later albums arrive accepted,
+  -- or never arrive.
+  CREATE TABLE remote_contact (
+    user_id TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+    person_id TEXT NOT NULL REFERENCES remote_person(id),
+    state TEXT NOT NULL CHECK (state IN ('accepted', 'blocked')),
+    PRIMARY KEY (user_id, person_id)
+  );
+
+  -- Requests to other servers not yet answered, sent by the 'deliver' job and tried again later.
+  CREATE TABLE outbox (
+    id INTEGER PRIMARY KEY,
+    server TEXT NOT NULL,
+    method TEXT NOT NULL,
+    path TEXT NOT NULL,
+    body TEXT,
+    -- A remote_share to pull once the request has been answered.
+    then_pull TEXT,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_at INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+
+  -- A photo gone for good leaves its albums, and everyone the album is shared with hears of both,
+  -- on this server and on others.
+  DROP TRIGGER album_asset_gone;
+  CREATE TRIGGER album_asset_gone AFTER DELETE ON album_asset
+  WHEN NOT EXISTS (SELECT 1 FROM asset WHERE id = OLD.asset_id)
+    AND EXISTS (SELECT 1 FROM album WHERE id = OLD.album_id AND deleted_at IS NULL)
+  BEGIN
+    UPDATE album SET updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER) WHERE id = OLD.album_id;
+    INSERT INTO change_log (library_id, entity, entity_id, op, at)
+      SELECT lib, 'album', OLD.album_id, 'upsert', CAST(unixepoch('subsec') * 1000 AS INTEGER) FROM (
+        SELECT library_id AS lib FROM album WHERE id = OLD.album_id
+        UNION SELECT l.id FROM share_grant g JOIN library l ON l.owner_id = g.user_id WHERE g.album_id = OLD.album_id AND g.token IS NULL
+        UNION SELECT 'fed:' || r.id FROM remote_grant r WHERE r.album_id = OLD.album_id AND r.accepted_at IS NOT NULL);
+    INSERT INTO change_log (library_id, entity, entity_id, op, at)
+      SELECT lib, 'asset', OLD.asset_id, 'delete', CAST(unixepoch('subsec') * 1000 AS INTEGER) FROM (
+        SELECT library_id AS lib FROM album WHERE id = OLD.album_id
+        UNION SELECT l.id FROM share_grant g JOIN library l ON l.owner_id = g.user_id WHERE g.album_id = OLD.album_id AND g.token IS NULL
+        UNION SELECT 'fed:' || r.id FROM remote_grant r WHERE r.album_id = OLD.album_id AND r.accepted_at IS NOT NULL);
+    INSERT OR IGNORE INTO job (kind, asset_id, state, generation, attempts, run_after)
+      SELECT 'ping', r.id, 'queued', 0, 0, 0 FROM remote_grant r WHERE r.album_id = OLD.album_id AND r.accepted_at IS NOT NULL;
+    INSERT OR IGNORE INTO job (kind, asset_id, state, generation, attempts, run_after) VALUES ('album', OLD.album_id, 'queued', 0, 0, 0);
+    UPDATE job SET generation = generation + 1, state = CASE WHEN state = 'running' THEN 'running' ELSE 'queued' END
+      WHERE kind = 'album' AND asset_id = OLD.album_id;
+  END;
+  `,
 ]
 
 export function openDb(file: string): Db {
@@ -400,23 +502,30 @@ function cached(db: Db, sql: string): Database.Statement {
 }
 
 const ALBUM_AUDIENCE = `
-  SELECT library_id AS lib FROM album WHERE id = ?
-  UNION SELECT l.id FROM share_grant g JOIN library l ON l.owner_id = g.user_id WHERE g.album_id = ? AND g.token IS NULL`
+  SELECT library_id AS lib FROM album WHERE id = @id
+  UNION SELECT l.id FROM share_grant g JOIN library l ON l.owner_id = g.user_id WHERE g.album_id = @id AND g.token IS NULL
+  UNION SELECT 'fed:' || r.id FROM remote_grant r WHERE r.album_id = @id AND r.accepted_at IS NOT NULL`
 
 const ASSET_AUDIENCE = `
-  SELECT al.library_id AS lib FROM album_asset m JOIN album al ON al.id = m.album_id WHERE m.asset_id = ?
+  SELECT al.library_id AS lib FROM album_asset m JOIN album al ON al.id = m.album_id WHERE m.asset_id = @id
   UNION SELECT l.id FROM album_asset m JOIN share_grant g ON g.album_id = m.album_id AND g.token IS NULL
-    JOIN library l ON l.owner_id = g.user_id WHERE m.asset_id = ?`
+    JOIN library l ON l.owner_id = g.user_id WHERE m.asset_id = @id
+  UNION SELECT 'fed:' || r.id FROM album_asset m JOIN remote_grant r ON r.album_id = m.album_id AND r.accepted_at IS NOT NULL
+    WHERE m.asset_id = @id`
 
 /**
  * The libraries whose feeds carry an entity besides its own: an album goes to everyone it is shared
  * with, and a photo to everyone who sees it through an album (docs/SHARING.md). Each reader's feed
- * then decides what that reader is shown of it.
+ * then decides what that reader is shown of it. Someone on another server is read for by their
+ * grant, as `fed:<grant id>`, whose feed their server pulls.
  */
 export function audienceOf(db: Db, entity: string, id: string): string[] {
   const sql = entity === 'album' ? ALBUM_AUDIENCE : ASSET_AUDIENCE
-  return (cached(db, sql).all(id, id) as { lib: string }[]).map((r) => r.lib)
+  return (cached(db, sql).all({ id }) as { lib: string }[]).map((r) => r.lib)
 }
+
+/** The feed another server reads for a grant of an album here. */
+export const grantFeed = (grantId: string) => `fed:${grantId}`
 
 const PARTNERS = 'SELECT l.id AS lib FROM partner p JOIN library l ON l.owner_id = p.user_id WHERE p.library_id = ?'
 
@@ -437,12 +546,30 @@ export function recordChangeFor(db: Db, libraryIds: Iterable<string>, entityId: 
   let recorded = false
   for (const libraryId of new Set(libraryIds)) {
     insert.run(libraryId, entity, entityId, op, at)
+    if (libraryId.startsWith('fed:')) queueJob(db, 'ping', libraryId.slice(4))
     recorded = true
   }
   const listeners = changeListeners.get(db)
   // Told once the write around this one has committed: the transaction is synchronous, and a
   // microtask runs only once it has returned (or thrown, and a listener finds nothing new).
   if (recorded && listeners?.size) queueMicrotask(() => listeners.forEach((listener) => listener()))
+}
+
+/**
+ * Asks for a job in the same transaction as the write that wants it, as the triggers do; the job
+ * loop finds it within a second.
+ */
+export function queueJob(db: Db, kind: string, id: string, delayMs = 0): void {
+  cached(
+    db,
+    `INSERT INTO job (kind, asset_id, state, generation, attempts, run_after) VALUES (?, ?, 'queued', 0, 0, ?)
+     ON CONFLICT (kind, asset_id) DO UPDATE SET
+       generation = generation + 1,
+       run_after = min(run_after, excluded.run_after),
+       state = CASE WHEN state = 'running' THEN 'running' ELSE 'queued' END,
+       attempts = CASE WHEN state = 'running' THEN attempts ELSE 0 END,
+       error = NULL`,
+  ).run(kind, id, Date.now() + delayMs)
 }
 
 const changeListeners = new WeakMap<Db, Set<() => void>>()

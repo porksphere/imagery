@@ -4,7 +4,9 @@ Status: links are built (2026-12-02): view links and links that let people add p
 passwords, expiry and links to a few photos, on the server, the web and the app, which also joins
 by link. Sharing an album between accounts on one server is built on the server, the web and the
 app (2026-12-03). Partner sharing on one server is built on the server, the web and the app
-(2026-12-03). Federation is not built yet. It extends
+(2026-12-03). Sharing an album with someone on another server is built on the server, for looking
+(2026-12-03); adding photos from afar, Save to Library, the folder's record of it, and the web and
+the app are next. It extends
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What people want to do
@@ -347,10 +349,56 @@ sequenceDiagram
 
 ### On the subscribing server
 
-Bob's server records a `remote_scope` (origin server, origin scope id, its grant, its cursor) and
-caches the album's items as remote assets, each keyed by origin server and origin id. To Bob's own
+Bob's server records a `remote_share` (the album's owner and server, its grant, its cursor) and
+keeps the album's items as `remote_asset`s, each keyed by the share and its id on the album's server. To Bob's own
 devices it is just another scope in their feed, so the apps need nothing new beyond the "from
 alice@…" label.
+
+### Between servers, as built
+
+- **Who a server is:** its public address (Settings → Sharing), its library's id (`library.json`,
+  so a rebuilt database is still the same server), and an Ed25519 key kept beside the database
+  (`federation-key.json`). `GET /.well-known/imagery` answers with all three, and with `?user=bob`
+  the account's name and address too. A server with no public address answers nothing and shares
+  with no one elsewhere. Addresses take the host of the public address, port included.
+- **Signatures:** every request between servers is signed (RFC 9421, `federation/signatures.ts`):
+  the method, the target URI as the sender addressed it, and the body's Content-Digest, with a key
+  id of `<server>#<kid>`. The receiver fetches that server's `.well-known` for the key (kept an
+  hour, fetched again for a key it hasn't seen), only over https, and takes the request's target
+  from its own public address, never from a proxy in front. A signature more than five minutes off
+  is refused, and an address that keeps sending signatures that don't check out waits.
+- **Sharing:** the share field takes an address (`POST /api/albums/:id/people`). One on this server
+  is an account here. Any other is found through its domain's `.well-known`, kept as a
+  `remote_person` (name, server, library id), and given a `remote_grant`, invited until their
+  server accepts. The album lists them under `sharedWith` with the other people, `pending` until
+  then; `PUT` and `DELETE /api/albums/:id/people/:id` change what they may do or take them out.
+- **Requests that must arrive** (an invitation, an answer, a leave, a revocation) go through an
+  `outbox`, sent by the `deliver` job and tried again for days, since a home server may be asleep.
+- **The invitation** (`POST /federation/v1/invites`) must come from the server the sender's own
+  domain names, from the same library. It becomes a `remote_share`, and the account's devices get an
+  `InviteV1`; `GET /api/albums` lists them under `invites`. **Accept**, **Decline** and
+  **Decline and Block** (`POST /api/invites/:id/accept`, `…/decline` with `block`), decided 11:
+  someone accepted once is accepted again at once, and someone blocked is never heard from.
+- **Reading the album:** accepted, the grant has a feed of its own on the album's server, kept in
+  the change log as `fed:<grant>` beside the libraries (`audienceOf` puts it in an album's and its
+  photos' audience), and `GET /federation/v1/grants/:id/feed` reads it as a phone reads its own,
+  only by the server it was given to. A change there queues a `ping` job, which tells that server
+  (`POST /federation/v1/pings`); it pulls on the ping, on start and every fifteen minutes.
+- **On the account's devices** the album is an `AlbumV1` with its `owner` and `access`, and each
+  photo an `AssetV1` as someone else's photo in a shared album is (`shared`, `albumOnly`, its file
+  name only, none of its owner's marks), each under an id of this server's own (`remote_asset`):
+  another server never picks ids here. They stay out of Photos, the map and search (decided 10).
+- **Photos** come through the account's own server, so the album's server sees one server and not
+  every device: small copies are fetched once and kept (`<data>/remote/<share>/`), originals are
+  handed on as they come, in the ranges a player asks for, and only as a photo or a video, never a
+  page. A server sends at most 256 MB of feed at once.
+- **Leaving, revoking, deleting:** leaving tells the album's server, which ends the grant; the owner
+  taking someone out tells their server (`POST /federation/v1/revoked`); an album deleted reaches
+  them through its feed. Each takes the album, its photos and what was kept of them off this server.
+- **Not yet:** adding photos from afar (an `add` grant is kept, and adding is refused for now), Save
+  to Library from afar, the folder's record of grants and shares (a rebuilt database forgets them),
+  blocking a whole server, turning federation off, a limit per remote server, redeeming a link
+  from another server, and partner sharing across servers.
 
 ## "Some other kind of account"
 
@@ -378,7 +426,9 @@ federation ships later.
    (Built, but approval.)
 4. **The app joins by link** with no server (guests in device-only mode). (Built.)
 5. **Between servers:** discovery, signatures, invites and link redemption, pull with pings, the
-   media cache, contributions copied in.
+   media cache, contributions copied in. (Built on the server: discovery, signatures, invitations,
+   pull with pings, the media cache, leaving and revoking. Next: contributions, Save to Library, the
+   folder's record, the web and the app, then redeeming a link.)
 6. **Later:** partner sharing across servers, verified-email guests, publishing public albums to the
    fediverse.
 

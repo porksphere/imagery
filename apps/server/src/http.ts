@@ -14,6 +14,13 @@ import {
   AuthStatus,
   ChangePassword,
   CreateLinkRequest,
+  DeclineInviteRequest,
+  FederatedAccept,
+  FederatedInvite,
+  FederatedPing,
+  FederatedRevoked,
+  federation,
+  type FeedEvent,
   CreateUploadRequest,
   Credentials,
   FEED_CONTENT_TYPE,
@@ -23,6 +30,7 @@ import {
   PartnerViewRequest,
   type ServerInfo,
   ServerSettings,
+  ShareAddressRequest,
   SharePartnerRequest,
   SharePersonRequest,
   type Session,
@@ -36,7 +44,7 @@ import { importPartnersFiles, leavePartner, listPartners, partnerPhotos, photosO
 import { claimPending, people, seesAsset, sharePerson, unsharePerson, viewerOf } from './people.ts'
 import { renamePlaces } from './places.ts'
 import { search } from './search.ts'
-import { FEED_WAIT_MAX_S, feed, listAssets, loadAsset, mapPoints, timelineBucket, timelineBuckets, toAssetV1, waitForFeed } from './assets.ts'
+import { changeFeed, FEED_WAIT_MAX_S, feed, listAssets, loadAsset, mapPoints, timelineBucket, timelineBuckets, toAssetV1, waitForFeed } from './assets.ts'
 import { checkPassword, createSession, createUser, endSession, HttpError, listAccounts, login, ownLibrary, sessionUser, setPassword, userCount, visibleLibraries } from './auth.ts'
 import { openapi } from '@imagery/contracts/openapi'
 import { Limiter, clientAddress } from './limits.ts'
@@ -65,6 +73,21 @@ import {
   updateLink,
 } from './sharing.ts'
 import { accountUploader, type Uploader } from './uploads.ts'
+import { acceptGrant, assetForGrant, grantEvent, grantFor, isRemoteMember, leaveGrant, revokeRemote, setRemoteAccess, shareWithAddress } from './federation/home.ts'
+import {
+  acceptInvite,
+  declineInvite,
+  isRemoteShare,
+  leaveShare,
+  receiveInvite,
+  receivePing,
+  receiveRevoked,
+  remoteAlbumDetail,
+  remoteMedia,
+  type RemoteMediaKind,
+  remoteShares,
+} from './federation/member.ts'
+import { grantFeed } from './db.ts'
 import type { Server } from './server.ts'
 import { toAbs } from './library/paths.ts'
 
@@ -83,7 +106,7 @@ class LockedError extends Error {
 type Env = { Variables: { user: User; token: string } }
 
 export function createApp(server: Server): Hono<Env> {
-  const { db, config, library, uploads, jobs, places } = server
+  const { db, config, library, uploads, jobs, places, federation: fed } = server
   const enqueue = (kind: Parameters<typeof jobs.enqueue>[0], id: string) => jobs.enqueue(kind, id)
   const app = new Hono<Env>()
 
@@ -259,12 +282,8 @@ export function createApp(server: Server): Hono<Env> {
     return c.json({ publicUrl: publicUrl(db) })
   })
 
-  app.get(api.feed, authed, async (c) => {
-    const after = z.coerce.number().int().nonnegative().parse(c.req.query('cursor') ?? '0')
-    const wait = z.coerce.number().int().min(0).max(FEED_WAIT_MAX_S).parse(c.req.query('wait') ?? '0')
-    const viewer = viewerOf(db, c.get('user'))
-    await waitForFeed(db, viewer.libraries, after, wait * 1000, c.req.raw.signal)
-    const events = feed(db, viewer, after)
+  /** A feed as JSON Lines, one event per line, written as it is read. */
+  const jsonLines = (c: Context, events: AsyncGenerator<FeedEvent>) => {
     const encoder = new TextEncoder()
     const stream = new ReadableStream<Uint8Array>({
       async pull(controller) {
@@ -277,6 +296,14 @@ export function createApp(server: Server): Hono<Env> {
       },
     })
     return c.body(stream, 200, { 'content-type': FEED_CONTENT_TYPE, 'cache-control': 'no-store' })
+  }
+
+  app.get(api.feed, authed, async (c) => {
+    const after = z.coerce.number().int().nonnegative().parse(c.req.query('cursor') ?? '0')
+    const wait = z.coerce.number().int().min(0).max(FEED_WAIT_MAX_S).parse(c.req.query('wait') ?? '0')
+    const viewer = viewerOf(db, c.get('user'))
+    await waitForFeed(db, viewer.libraries, after, wait * 1000, c.req.raw.signal)
+    return jsonLines(c, feed(db, viewer, after))
   })
 
   app.post(api.ops, authed, async (c) => {
@@ -295,23 +322,52 @@ export function createApp(server: Server): Hono<Env> {
   app.get(api.map, authed, (c) => c.json(mapPoints(db, photos(c))))
   app.get(api.trash, authed, (c) => c.json({ assets: listAssets(db, visibleLibraries(db, c.get('user')), 'trash') }))
 
-  app.get(api.albums, authed, (c) => c.json(listAlbums(db, viewerOf(db, c.get('user')))))
+  app.get(api.albums, authed, (c) => {
+    const viewer = viewerOf(db, c.get('user'))
+    const list = listAlbums(db, viewer)
+    const remote = remoteShares(db, viewer)
+    return c.json({ ...list, shared: [...(list.shared ?? []), ...remote.shared], invites: remote.invites })
+  })
 
   app.get(`${api.albums}/:id`, authed, (c) => {
-    const detail = albumDetail(db, viewerOf(db, c.get('user')), c.req.param('id'))
+    const viewer = viewerOf(db, c.get('user'))
+    const detail = albumDetail(db, viewer, c.req.param('id')) ?? remoteAlbumDetail(db, viewer, c.req.param('id'))
     if (!detail) throw new HttpError(404, 'no such album')
     return c.json(detail)
   })
 
   app.get(api.people, authed, (c) => c.json({ people: people(db, c.get('user')) }))
 
+  app.post(`${api.albums}/:id/people`, authed, async (c) => {
+    const { address, access } = ShareAddressRequest.parse(await c.req.json())
+    return c.json(await shareWithAddress(fed, db, c.get('user'), c.req.param('id'), address, access, enqueue))
+  })
+
   app.put(`${api.albums}/:id/people/:userId`, authed, async (c) => {
     const { access } = SharePersonRequest.parse(await c.req.json())
-    return c.json(sharePerson(db, c.get('user'), c.req.param('id'), c.req.param('userId'), access, enqueue))
+    const [albumId, personId] = [c.req.param('id'), c.req.param('userId')]
+    if (isRemoteMember(db, albumId, personId)) return c.json(setRemoteAccess(db, c.get('user'), albumId, personId, access))
+    return c.json(sharePerson(db, c.get('user'), albumId, personId, access, enqueue))
   })
 
   app.delete(`${api.albums}/:id/people/:userId`, authed, (c) => {
-    unsharePerson(db, c.get('user'), c.req.param('id'), c.req.param('userId'), enqueue)
+    const user = c.get('user')
+    const [albumId, personId] = [c.req.param('id'), c.req.param('userId')]
+    const viewer = viewerOf(db, user)
+    if (personId === user.id && isRemoteShare(db, viewer, albumId)) leaveShare(db, config.dataDir, viewer, albumId)
+    else if (isRemoteMember(db, albumId, personId)) revokeRemote(db, user, albumId, personId, enqueue)
+    else unsharePerson(db, user, albumId, personId, enqueue)
+    return c.body(null, 204)
+  })
+
+  app.post(`${api.invite(':id')}/accept`, authed, (c) => {
+    const user = c.get('user')
+    return c.json(acceptInvite(db, user, viewerOf(db, user), c.req.param('id')!))
+  })
+
+  app.post(`${api.invite(':id')}/decline`, authed, async (c) => {
+    const { block } = DeclineInviteRequest.parse(await c.req.json().catch(() => ({})))
+    declineInvite(db, viewerOf(db, c.get('user')), c.req.param('id')!, block)
     return c.body(null, 204)
   })
 
@@ -405,20 +461,104 @@ export function createApp(server: Server): Hono<Env> {
     return row.path
   }
 
+  /** A photo from an album on another server, fetched from it; null for any other id. */
+  const fromAfar = (c: Context<Env>, kind: RemoteMediaKind) =>
+    remoteMedia(fed, db, config.dataDir, viewerOf(db, c.get('user')), c.req.param('id')!, kind, c.req.header('range'))
+
   for (const kind of ['thumbnail', 'preview'] as const) {
-    app.get(`/api/assets/:id/${kind}`, authed, async (c) => sendDerivative(c, visibleAsset(c.get('user'), c.req.param('id')).id, kind))
+    app.get(`/api/assets/:id/${kind}`, authed, async (c) => {
+      return (await fromAfar(c, kind)) ?? sendDerivative(c, visibleAsset(c.get('user'), c.req.param('id')).id, kind)
+    })
   }
 
   // A Live Photo's video, for a phone saving the photo back into its library as a Live Photo.
-  app.get('/api/assets/:id/paired-video', authed, (c) => {
+  app.get('/api/assets/:id/paired-video', authed, async (c) => {
+    const remote = await fromAfar(c, 'paired-video')
+    if (remote) return remote
     const asset = visibleAsset(c.get('user'), c.req.param('id'))
     return sendFile(c, pairedVideoPath(asset.id), 'video/quicktime', 'inline')
   })
 
-  app.get('/api/assets/:id/original', authed, (c) => {
+  app.get('/api/assets/:id/original', authed, async (c) => {
+    const remote = await fromAfar(c, 'original')
+    if (remote) return remote
     const asset = visibleAsset(c.get('user'), c.req.param('id'))
     return sendFile(c, asset.path, asset.mime, 'inline')
   })
+
+  // Between servers (docs/SHARING.md → Between servers): what a domain answers for itself and its
+  // accounts, and the requests other servers make, each signed by the server that makes it.
+  app.get(federation.wellKnown, (c) => {
+    const answer = fed.wellKnown(c.req.query('user'))
+    if (!answer) throw new HttpError(404, c.req.query('user') === undefined ? 'this server has no public address' : 'no such account')
+    return c.json(answer, 200, { 'cache-control': 'public, max-age=300', 'access-control-allow-origin': '*' })
+  })
+
+  // A signature checked can mean a key fetched from wherever it claims to be from: an address that
+  // keeps sending ones that don't check out waits, as wrong passwords do.
+  const badSignatures = new Limiter(30, 15 * 60_000)
+  const signed = async (c: Context) => {
+    const address = clientAddress(c)
+    slowDown(c, badSignatures, address)
+    const body = new Uint8Array(await c.req.arrayBuffer())
+    try {
+      const signer = await fed.verify(c.req.raw, body)
+      return { signer, json: () => JSON.parse(new TextDecoder().decode(body)) as unknown }
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 401) badSignatures.fail(address)
+      throw err
+    }
+  }
+
+  app.post(federation.invites, async (c) => {
+    const { signer, json } = await signed(c)
+    await receiveInvite(fed, db, signer, FederatedInvite.parse(json()))
+    return c.body(null, 202)
+  })
+
+  app.post(federation.pings, async (c) => {
+    const { signer, json } = await signed(c)
+    receivePing(db, signer, FederatedPing.parse(json()).grants, enqueue)
+    return c.body(null, 202)
+  })
+
+  app.post(federation.revoked, async (c) => {
+    const { signer, json } = await signed(c)
+    receiveRevoked(db, config.dataDir, signer, FederatedRevoked.parse(json()).grant)
+    return c.body(null, 204)
+  })
+
+  app.post(federation.accept(':id'), async (c) => {
+    const { signer, json } = await signed(c)
+    acceptGrant(db, signer, c.req.param('id')!, FederatedAccept.parse(json()).address)
+    return c.body(null, 204)
+  })
+
+  app.delete(federation.grant(':id'), async (c) => {
+    const { signer } = await signed(c)
+    leaveGrant(db, signer, c.req.param('id')!, enqueue)
+    return c.body(null, 204)
+  })
+
+  app.get(federation.feed(':id'), async (c) => {
+    const { signer } = await signed(c)
+    const grant = grantFor(db, signer, c.req.param('id')!)
+    const after = z.coerce.number().int().nonnegative().parse(c.req.query('cursor') ?? '0')
+    return jsonLines(c, changeFeed(db, [grantFeed(grant.id)], after, (entity, id, op) => grantEvent(db, grant, entity, id, op)))
+  })
+
+  app.get(federation.asset(':id', ':assetId', ':kind{thumbnail|preview|original|paired-video}' as 'original'), async (c) => {
+    const { signer } = await signed(c)
+    const grant = grantFor(db, signer, c.req.param('id')!)
+    const asset = assetForGrant(db, grant, c.req.param('assetId')!)
+    if (!asset) throw new HttpError(404, 'no such asset')
+    const kind = c.req.param('kind') as RemoteMediaKind
+    if (kind === 'thumbnail' || kind === 'preview') return sendDerivative(c, asset.id, kind)
+    if (kind === 'paired-video') return sendFile(c, pairedVideoPath(asset.id), 'video/quicktime', 'inline')
+    return sendFile(c, asset.path, asset.mime, 'inline')
+  })
+
+  app.all('/federation/*', (c) => c.json({ error: 'not found' }, 404))
 
   // A link's page (sharing.ts): no account, only the link's secret, its password if it has one,
   // and for adding photos the token of the guest who gave a name.

@@ -1,0 +1,171 @@
+import { join } from 'node:path'
+import type { KeyObject } from 'node:crypto'
+import { type Address, FEDERATION_VERSION, federation, WellKnown } from '@imagery/contracts'
+import { HttpError } from '../auth.ts'
+import { type Db, getState } from '../db.ts'
+import { addressDomain, handleOf } from '../people.ts'
+import { loadSigningKey, publicKeyOf, SignatureError, type Signer, type SigningKey, signRequest, verifyRequest } from './signatures.ts'
+
+/** Someone on another server, as their domain's `.well-known` answered for them. */
+export interface Discovered {
+  address: string
+  name: string
+  server: string
+  instance: string
+}
+
+/** A request from another server, signed by it, from a library that is still the one it was. */
+export interface Verified extends Signer {
+  instance: string
+}
+
+const KEYS_TTL_MS = 60 * 60_000
+const KEYS_REFETCH_MS = 60_000
+const DISCOVERY_TTL_MS = 10 * 60_000
+const TIMEOUT_MS = 20_000
+
+/**
+ * This server as other servers know it (docs/SHARING.md → Between servers): its public address, its
+ * library's id and its key, and the requests it makes of them and checks from them.
+ */
+export class Federation {
+  readonly #db: Db
+  readonly #keyFile: string
+  readonly #fetch: (url: string, init: RequestInit) => Promise<Response>
+  #key: SigningKey | null = null
+  readonly #keys = new Map<string, { at: number; instance: string; keys: Map<string, KeyObject> }>()
+  readonly #discovered = new Map<string, { at: number; person: Discovered }>()
+
+  constructor(db: Db, dataDir: string, fetchImpl?: (url: string, init: RequestInit) => Promise<Response>) {
+    this.#db = db
+    this.#keyFile = join(dataDir, 'federation-key.json')
+    this.#fetch = fetchImpl ?? ((url, init) => fetch(url, init))
+  }
+
+  get key(): SigningKey {
+    this.#key ??= loadSigningKey(this.#keyFile)
+    return this.#key
+  }
+
+  /** The server's public address, without which no other server can reach it or check what it signs. */
+  server(): string | null {
+    return getState(this.#db, 'public_url')
+  }
+
+  #ownServer(): string {
+    const server = this.server()
+    if (!server) throw new HttpError(409, 'set this server’s public address first, under Settings → Sharing')
+    return server
+  }
+
+  instance(): string {
+    return getState(this.#db, 'library_id') ?? ''
+  }
+
+  /** What `/.well-known/imagery` answers: this server, and the account asked for where there is one. */
+  wellKnown(user?: string): WellKnown | null {
+    const server = this.server()
+    if (!server) return null
+    const answer: WellKnown = { server, instance: this.instance(), keys: [this.key.publicKey], federation: FEDERATION_VERSION }
+    if (user === undefined) return answer
+    const account = this.localAccount(user)
+    if (!account) return null
+    return { ...answer, user: { name: account.name, address: `${handleOf(account.name)}@${addressDomain(this.#db)}` } }
+  }
+
+  /** The account here a handle names, matched as addresses are, without case. */
+  localAccount(handle: string): { id: string; name: string } | null {
+    const wanted = handle.toLowerCase()
+    const rows = this.#db.prepare('SELECT id, name FROM user ORDER BY created_at').all() as { id: string; name: string }[]
+    return rows.find((r) => handleOf(r.name) === wanted) ?? null
+  }
+
+  /** Whether an address is an account on this server rather than on another. */
+  isLocal(address: Address): boolean {
+    const domain = address.slice(address.lastIndexOf('@') + 1)
+    return domain === addressDomain(this.#db)?.toLowerCase()
+  }
+
+  /** Finds someone on another server through their domain. */
+  async discover(address: Address): Promise<Discovered> {
+    const cached = this.#discovered.get(address)
+    if (cached && Date.now() - cached.at < DISCOVERY_TTL_MS) return cached.person
+    const at = address.lastIndexOf('@')
+    const handle = address.slice(0, at)
+    const domain = address.slice(at + 1)
+    let res: Response
+    try {
+      res = await this.#fetch(`https://${domain}${federation.wellKnown}?user=${encodeURIComponent(handle)}`, {
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      })
+    } catch {
+      throw new HttpError(404, `${domain} doesn’t answer for Imagery`)
+    }
+    if (res.status === 404) throw new HttpError(404, `there is no ${address}`)
+    const parsed = WellKnown.safeParse(res.ok ? await res.json().catch(() => null) : null)
+    if (!parsed.success || !parsed.data.user) throw new HttpError(404, `${domain} doesn’t answer for Imagery`)
+    const known = parsed.data
+    this.#remember(known)
+    const person: Discovered = { address, name: known.user!.name, server: known.server.replace(/\/+$/, ''), instance: known.instance }
+    this.#discovered.set(address, { at: Date.now(), person })
+    return person
+  }
+
+  #remember(known: WellKnown): void {
+    const server = known.server.replace(/\/+$/, '')
+    this.#keys.set(server, { at: Date.now(), instance: known.instance, keys: new Map(known.keys.map((k) => [k.kid, publicKeyOf(k)])) })
+  }
+
+  async #serverKeys(server: string, kid: string): Promise<{ instance: string; key: KeyObject } | null> {
+    let known = this.#keys.get(server)
+    const stale = !known || Date.now() - known.at > KEYS_TTL_MS || (!known.keys.has(kid) && Date.now() - known.at > KEYS_REFETCH_MS)
+    if (stale) {
+      try {
+        const res = await this.#fetch(`${server}${federation.wellKnown}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) })
+        const parsed = WellKnown.safeParse(res.ok ? await res.json() : null)
+        // A server answers for itself only: one that names another address as its own is not it.
+        if (parsed.success && parsed.data.server.replace(/\/+$/, '') === server) this.#remember(parsed.data)
+      } catch {
+        // Keep what was known; a key never fetched leaves the request unverified.
+      }
+      known = this.#keys.get(server)
+    }
+    const key = known?.keys.get(kid)
+    return known && key ? { instance: known.instance, key } : null
+  }
+
+  /** Sends a signed request to another server. */
+  async request(url: string, method: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
+    const server = this.#ownServer()
+    const bytes = body === undefined ? null : new TextEncoder().encode(JSON.stringify(body))
+    return this.#fetch(url, {
+      method,
+      headers: {
+        ...headers,
+        ...(bytes ? { 'content-type': 'application/json' } : {}),
+        ...signRequest(this.key, server, method, url, bytes),
+      },
+      body: bytes ?? undefined,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
+  }
+
+  /** Checks a request another server signed, addressed to this server's public address. */
+  async verify(request: Request, body: Uint8Array): Promise<Verified> {
+    const server = this.#ownServer()
+    const url = new URL(request.url)
+    let instance = ''
+    try {
+      const signer = await verifyRequest({ method: request.method, uri: `${server}${url.pathname}${url.search}`, headers: request.headers, body }, async (from, kid) => {
+        const found = await this.#serverKeys(from, kid)
+        instance = found?.instance ?? ''
+        return found?.key ?? null
+      })
+      return { ...signer, instance }
+    } catch (err) {
+      if (err instanceof SignatureError) throw new HttpError(401, err.message)
+      throw err
+    }
+  }
+}

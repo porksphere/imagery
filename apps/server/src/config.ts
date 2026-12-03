@@ -23,6 +23,8 @@ export interface Config {
   placesUrl: string | null
   /** A list of places to use until one has been downloaded (the image builds one in), or null. */
   placesFile: string | null
+  /** How requests to other servers are made; tests route them to servers in the same process. */
+  fetch?: (url: string, init: RequestInit) => Promise<Response>
 }
 
 function defaultDataDir(): string {

@@ -1,7 +1,11 @@
-import type { Db } from './db.ts'
+import { type Db, queueJob } from './db.ts'
 
-/** What a job does, to the asset its id names; an 'album' job's id is an album's, a 'partners' job's a library's. */
-export type JobKind = 'metadata' | 'derivatives' | 'sidecar' | 'album' | 'partners'
+/**
+ * What a job does, to the asset its id names; an 'album' job's id is an album's, a 'partners' job's a
+ * library's. Between servers: a 'ping' tells a grant's server its album changed, a 'pull' reads a
+ * remote_share's album from its server, and 'deliver' sends the outbox.
+ */
+export type JobKind = 'metadata' | 'derivatives' | 'sidecar' | 'album' | 'partners' | 'ping' | 'pull' | 'deliver'
 export type JobHandler = (assetId: string) => Promise<void>
 
 interface Claimed {
@@ -31,17 +35,7 @@ export class Jobs {
   }
 
   enqueue(kind: JobKind, assetId: string, delayMs = 0): void {
-    this.#db
-      .prepare(
-        `INSERT INTO job (kind, asset_id, state, generation, attempts, run_after) VALUES (?, ?, 'queued', 0, 0, ?)
-         ON CONFLICT (kind, asset_id) DO UPDATE SET
-           generation = generation + 1,
-           run_after = min(run_after, excluded.run_after),
-           state = CASE WHEN state = 'running' THEN 'running' ELSE 'queued' END,
-           attempts = CASE WHEN state = 'running' THEN attempts ELSE 0 END,
-           error = NULL`,
-      )
-      .run(kind, assetId, Date.now() + delayMs)
+    queueJob(this.#db, kind, assetId, delayMs)
     this.#wakeAll()
   }
 

@@ -11,6 +11,13 @@ import { Places, renamePlaces } from './places.ts'
 import { Library } from './library/library.ts'
 import { Processing } from './media/processing.ts'
 import { Uploads } from './uploads.ts'
+import { Federation } from './federation/federation.ts'
+import { ping } from './federation/home.ts'
+import { acceptedShares, pull } from './federation/member.ts'
+import { deliver, outboxDue } from './federation/outbox.ts'
+
+/** How often an accepted album on another server is read without a ping: a ping can be lost. */
+const PULL_EVERY_MS = 15 * 60_000
 
 export interface Server {
   config: Config
@@ -20,6 +27,7 @@ export interface Server {
   processing: Processing
   places: Places
   uploads: Uploads
+  federation: Federation
   app: ReturnType<typeof createApp>
   /** Opens the library, then scans, watches and processes in the background. */
   start(options?: { watch?: boolean; workers?: boolean }): Promise<void>
@@ -34,6 +42,7 @@ export function createServer(config: Config): Server {
   const library = new Library(db, config, enqueue)
   const places = new Places(config.dataDir, config.placesUrl, config.placesFile)
   const processing = new Processing(db, config, enqueue, places)
+  const federation = new Federation(db, config.dataDir, config.fetch)
   jobs = new Jobs(
     db,
     {
@@ -42,11 +51,15 @@ export function createServer(config: Config): Server {
       sidecar: processing.sidecar,
       album: async (albumId) => writeAlbumFile(db, config.libraryRoot, albumId),
       partners: async (libraryId) => writePartnersFile(db, config.libraryRoot, libraryId),
+      ping: (grantId) => ping(federation, db, grantId),
+      pull: (shareId) => pull(federation, db, config.dataDir, shareId),
+      deliver: () => deliver(federation, db, (shareId) => enqueue('pull', shareId)),
     },
     config.workers,
   )
   const uploads = new Uploads(db, config, library, processing.exiftool, enqueue)
   let compaction: NodeJS.Timeout | null = null
+  let remote: NodeJS.Timeout | null = null
 
   const server: Server = {
     config,
@@ -56,6 +69,7 @@ export function createServer(config: Config): Server {
     processing,
     places,
     uploads,
+    federation,
     app: undefined as never,
     async start(options = {}) {
       library.open()
@@ -73,6 +87,15 @@ export function createServer(config: Config): Server {
       daily()
       compaction = setInterval(daily, 24 * 60 * 60_000)
       compaction.unref()
+      // Albums from other servers are read once on start and on a timer; the outbox is tried again as it falls due.
+      const readAll = () => acceptedShares(db).forEach((id) => enqueue('pull', id))
+      readAll()
+      let minutes = 0
+      remote = setInterval(() => {
+        if (outboxDue(db)) enqueue('deliver', 'outbox')
+        if (++minutes % (PULL_EVERY_MS / 60_000) === 0) readAll()
+      }, 60_000)
+      remote.unref()
       if (options.workers !== false) jobs.start()
       const scan = library.scanAll()
       if (options.watch !== false) {
@@ -84,6 +107,7 @@ export function createServer(config: Config): Server {
     async stop() {
       places.stop()
       if (compaction) clearInterval(compaction)
+      if (remote) clearInterval(remote)
       await library.close()
       await jobs.stop()
       await processing.close()
