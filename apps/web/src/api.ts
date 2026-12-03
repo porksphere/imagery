@@ -2,6 +2,10 @@ import {
   type AccountList,
   type AlbumDetail,
   type AlbumList,
+  type AlbumV1,
+  type PersonAccess,
+  type PersonList,
+  type SavedAsset,
   api,
   type ApplyOpsResponse,
   type AssetList,
@@ -76,6 +80,10 @@ export const changePassword = (current: string, password: string) => call<void>(
 export const applyOps = (ops: Op[]) => call<ApplyOpsResponse>('POST', api.ops, { ops })
 export const albums = () => call<AlbumList>('GET', api.albums)
 export const album = (id: string) => call<AlbumDetail>('GET', api.album(id))
+export const people = () => call<PersonList>('GET', api.people)
+export const sharePerson = (albumId: string, userId: string, access: PersonAccess) => call<AlbumV1>('PUT', api.albumPerson(albumId, userId), { access })
+export const unsharePerson = (albumId: string, userId: string) => call<void>('DELETE', api.albumPerson(albumId, userId))
+export const saveAsset = (id: string) => call<SavedAsset>('POST', api.saveAsset(id))
 export const archived = () => call<AssetList>('GET', api.archive)
 export const trashed = () => call<AssetList>('GET', api.trash)
 export const mapPoints = () => call<MapPoints>('GET', api.map)

@@ -285,6 +285,8 @@ export const AlbumSummary = z.object({
   updatedAt: z.number().int(),
   /** Whose it is, on an album shared with you. */
   owner: z.string().optional(),
+  /** What you may do in an album shared with you. */
+  access: PersonAccess.optional(),
   /** How many people your album is shared with. */
   people: z.number().int().optional(),
 })

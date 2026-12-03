@@ -1,10 +1,45 @@
-# Sharing by link
+# Sharing
 
-Links to an album, or to a few photos, that anyone can open, with or without an account
-(docs/SHARING.md). Google Photos is the reference for what a link can do; on iOS, Apple Photos'
-Share button and share sheet are where it starts.
+An album shared with people on the same server, and links to an album, or to a few photos, that
+anyone can open, with or without an account (docs/SHARING.md). Google Photos is the reference for
+what a link can do; on iOS, Apple Photos' Share button and share sheet are where it starts, and its
+shared albums are the reference for one shared with people.
 
-## A link
+## People on this server
+
+- **What they may do:** Can View (look, play, download, Save to Library) or Can Add Photos (also
+  add their own, and take out only those). Renaming, deleting, the cover, taking out others'
+  photos and sharing stay with the owner.
+- **Someone else's photo** is never in your Photos, map or search, and never has your favorite;
+  Save to Library copies it into your own library, filed by its date.
+- **Leaving** takes the album away and the photos you added out of it; they stay in your library.
+  The owner taking someone out does the same.
+
+### Web
+
+- **The Share dialog** lists People on This Server first: each person with their address under
+  their name where the server has a public one, a menu (Can view, Can add photos) and Remove; then
+  Add a Person…, what they can do, and Share. The only account on a server sees no People. Links
+  follow, as below.
+- **Albums** has Shared With You under your own albums: each card with the owner's name and its
+  count. A people badge sits on the cover of every shared album, yours or not. The sidebar lists
+  them under Shared With You.
+- **A shared album's page:** "3 items · Shared by Alice" (yours: "Shared with 2 people"), Select,
+  and Leave in place of Share, Rename and Delete (confirmed, saying what leaves with you). In the
+  viewer someone else's photo has Save to Library and no heart; yours has Add to Album and, where
+  you may add, Remove from Album; each says who added it ("Added by Bob", "Added by you"). Select
+  offers Save to Library for others' photos, Add to Album for your own, and Remove from Album for
+  what you may take out. Photos dropped on an album you may add to go into it, and the album
+  picker offers those albums too.
+
+### iOS
+
+- Next: Shared With You in Collections, the album's page, People in the album's Share sheet, Save
+  to Library in the viewer.
+
+## Links
+
+### A link
 
 - **What it lets people do:** View (look at the photos, play the videos), or Add Photos (also add
   their own, and remove only what they added).
@@ -19,7 +54,7 @@ Share button and share sheet are where it starts.
   cover; with a password, only "Shared album".
 - The web and the phone do the same things to links: anything one can change, the other can.
 
-## Web
+### Web
 
 - **Share** in an album's bar, and in Photos' selection bar for the photos picked. The dialog shows
   the album's links (what each allows, Copy Link, Turn Off) and New Link; a new link is copied as
@@ -36,7 +71,7 @@ Share button and share sheet are where it starts.
   off or unknown link says so in words, with nothing of the album. On an iPhone or iPad, Open in the
   Imagery app sits under the title.
 
-## iOS
+### iOS
 
 - **Share Link** is in an album's ⋯ menu (Imagery's albums), in Select's Share menu for the photos
   picked, and in the viewer's More. Photos only on this iPhone aren't in a link: the sheet says how

@@ -147,7 +147,7 @@ export function assetFor(db: Db, viewer: Viewer, asset: AssetV1 & { ready: boole
 export function sharedAlbums(db: Db, viewer: Viewer): NonNullable<AlbumList['shared']> {
   const rows = db
     .prepare(
-      `SELECT al.id, al.name, al.updated_at, u.name AS owner,
+      `SELECT al.id, al.name, al.updated_at, u.name AS owner, g.access,
          (SELECT count(*) FROM album_asset m JOIN asset a ON a.id = m.asset_id
             WHERE m.album_id = al.id AND a.deleted_at IS NULL AND a.ready = 1) AS count,
          coalesce(al.cover_id, (SELECT a.id FROM album_asset m JOIN asset a ON a.id = m.asset_id
@@ -158,8 +158,8 @@ export function sharedAlbums(db: Db, viewer: Viewer): NonNullable<AlbumList['sha
        WHERE g.user_id = ? AND g.token IS NULL AND al.deleted_at IS NULL AND al.hidden = 0
        ORDER BY al.updated_at DESC`,
     )
-    .all(viewer.userId) as { id: string; name: string; updated_at: number; owner: string; count: number; cover: string | null }[]
-  return rows.map((r) => ({ id: r.id, name: r.name, count: r.count, coverId: r.cover, updatedAt: r.updated_at, owner: r.owner }))
+    .all(viewer.userId) as { id: string; name: string; updated_at: number; owner: string; access: PersonAccess; count: number; cover: string | null }[]
+  return rows.map((r) => ({ id: r.id, name: r.name, count: r.count, coverId: r.cover, updatedAt: r.updated_at, owner: r.owner, access: r.access }))
 }
 
 function ownAlbum(db: Db, viewer: Viewer, albumId: string): { id: string; library_id: string; cover_id: string | null } {

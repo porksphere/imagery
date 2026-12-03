@@ -1,14 +1,16 @@
 import type { AlbumSummary, Op } from '@imagery/contracts'
 import { useSyncExternalStore } from 'react'
-import { albums as fetchAlbums, change, newId } from './api.ts'
+import { albums as fetchAlbums, change, newId, unsharePerson } from './api.ts'
 
 interface State {
   albums: AlbumSummary[] | null
+  /** The albums other accounts on the server share with this one. */
+  shared: AlbumSummary[] | null
   /** Bumped by every change, so a page showing an album reads it again. */
   version: number
 }
 
-let state: State = { albums: null, version: 0 }
+let state: State = { albums: null, shared: null, version: 0 }
 const listeners = new Set<() => void>()
 
 function set(next: Partial<State>) {
@@ -26,6 +28,10 @@ export function useAlbums(): AlbumSummary[] | null {
   return useSyncExternalStore(subscribe, () => state.albums)
 }
 
+export function useSharedAlbums(): AlbumSummary[] | null {
+  return useSyncExternalStore(subscribe, () => state.shared)
+}
+
 export function useAlbumsVersion(): number {
   return useSyncExternalStore(subscribe, () => state.version)
 }
@@ -34,7 +40,7 @@ let reading: Promise<void> | null = null
 
 export function refreshAlbums(): Promise<void> {
   reading ??= fetchAlbums()
-    .then(({ albums }) => set({ albums }))
+    .then(({ albums, shared }) => set({ albums, shared: shared ?? [] }))
     .finally(() => {
       reading = null
     })
@@ -64,4 +70,11 @@ export const renameAlbum = (albumId: string, name: string) => apply([{ type: 'Re
 export const deleteAlbum = (albumId: string) => apply([{ type: 'DeleteAlbum', opId: newId(), albumId }])
 export const addToAlbum = (albumId: string, assetIds: string[]) => apply(inBatches('AddToAlbum', albumId, assetIds))
 export const removeFromAlbum = (albumId: string, assetIds: string[]) => apply(inBatches('RemoveFromAlbum', albumId, assetIds))
+/** Leaves an album someone shared, or takes someone out of one of the account's own. */
+export async function removePerson(albumId: string, userId: string): Promise<void> {
+  await unsharePerson(albumId, userId)
+  set({ version: state.version + 1 })
+  await refreshAlbums()
+}
+
 export const setAlbumCover = (albumId: string, assetId: string | null) => apply([{ type: 'SetAlbumCover', opId: newId(), albumId, assetId }])

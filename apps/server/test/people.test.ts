@@ -118,7 +118,7 @@ describe('albums shared between accounts on one server', () => {
 
     const list = await as(bob, () => h.json<AlbumList>('GET', api.albums))
     assert.deepEqual(list.albums, [])
-    assert.deepEqual(list.shared?.map((a) => [a.name, a.owner, a.count]), [['Trip', 'Alice', 2]])
+    assert.deepEqual(list.shared?.map((a) => [a.name, a.owner, a.access, a.count]), [['Trip', 'Alice', 'view', 2]])
     assert.equal((await h.json<AlbumList>('GET', api.albums)).albums[0]!.people, 1)
     const detail = await as(bob, () => h.json<AlbumDetail>('GET', api.album(TRIP)))
     assert.deepEqual(detail.assets.map((a) => a.id).sort(), [a1, a2].sort())

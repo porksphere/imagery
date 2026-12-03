@@ -3,7 +3,7 @@ import { Menu, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { AlbumPage } from './AlbumPage.tsx'
 import { AlbumsPage } from './AlbumsPage.tsx'
-import { useAlbums } from './albums.ts'
+import { useAlbums, useSharedAlbums } from './albums.ts'
 import { ListPage } from './ListPage.tsx'
 import { MapPage } from './MapPage.tsx'
 import { SearchPage } from './SearchPage.tsx'
@@ -26,8 +26,11 @@ export function App() {
   const route = useRoute()
   const [drawer, setDrawer] = useState(false)
   const albums = useAlbums()
-  const albumId = route.kind === 'album' ? route.id : null
-  const albumName = albums?.find((a) => a.id === albumId)?.name ?? null
+  const shared = useSharedAlbums()
+  // Photos dropped on an album go into it where this account may add to it.
+  const open = route.kind === 'album' ? (albums?.find((a) => a.id === route.id) ?? shared?.find((a) => a.id === route.id && a.access === 'add')) : undefined
+  const albumId = open?.id ?? null
+  const albumName = open?.name ?? null
 
   useEffect(() => {
     // A link's page asks nothing of an account: whoever holds the link may not have one.
@@ -91,7 +94,7 @@ export function App() {
         <div className="content">
           {route.kind === 'photos' && <Timeline />}
           {route.kind === 'albums' && <AlbumsPage />}
-          {route.kind === 'album' && <AlbumPage id={route.id} />}
+          {route.kind === 'album' && <AlbumPage id={route.id} userId={gate.user.id} />}
           {(route.kind === 'archive' || route.kind === 'trash') && <ListPage which={route.kind} />}
           {route.kind === 'map' && <MapPage />}
           {route.kind === 'search' && <SearchPage q={route.q} />}

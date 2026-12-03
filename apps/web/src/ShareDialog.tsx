@@ -1,7 +1,7 @@
-import type { LinkAccess, ShareLink } from '@imagery/contracts'
-import { Check, Copy, Eye, ImagePlus, Link2, Lock, TriangleAlert } from 'lucide-react'
+import type { AlbumMember, LinkAccess, Person, PersonAccess, ShareLink } from '@imagery/contracts'
+import { Check, Copy, Eye, ImagePlus, Link2, Lock, TriangleAlert, UserRound } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
-import { createLink, linkUrl, links as fetchLinks, revokeLink, updateLink } from './api.ts'
+import { createLink, linkUrl, links as fetchLinks, people as fetchPeople, revokeLink, sharePerson, unsharePerson, updateLink } from './api.ts'
 import { Modal } from './Dialog.tsx'
 import { toast } from './toast.tsx'
 
@@ -216,21 +216,131 @@ export async function saveLink(link: ShareLink, values: LinkFormValues): Promise
   })
 }
 
+const ACCESS: { value: PersonAccess; label: string }[] = [
+  { value: 'view', label: 'Can view' },
+  { value: 'add', label: 'Can add photos' },
+]
+
+/** The accounts on this server an album is shared with, what each may do, and sharing it with another. */
+function People({ albumId, initial, onChanged }: { albumId: string; initial: AlbumMember[]; onChanged?: () => void }) {
+  const [members, setMembers] = useState(initial)
+  const [everyone, setEveryone] = useState<Person[] | null>(null)
+  const [adding, setAdding] = useState('')
+  const [access, setAccess] = useState<PersonAccess>('view')
+
+  useEffect(() => {
+    void fetchPeople().then(({ people }) => setEveryone(people))
+  }, [])
+
+  const share = async (userId: string, next: PersonAccess) => {
+    try {
+      const album = await sharePerson(albumId, userId, next)
+      setMembers(album.sharedWith ?? [])
+      onChanged?.()
+    } catch (err) {
+      toast(`Couldn't share: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  const remove = async (member: AlbumMember) => {
+    try {
+      await unsharePerson(albumId, member.id)
+      setMembers((list) => list.filter((m) => m.id !== member.id))
+      onChanged?.()
+      toast(`${member.name} is no longer in the album`)
+    } catch (err) {
+      toast(`Couldn't remove ${member.name}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  const others = (everyone ?? []).filter((p) => !members.some((m) => m.id === p.id))
+  // The only account on the server has nobody here to share with.
+  if (everyone?.length === 0) return null
+  return (
+    <section className="share-people">
+      <h3 className="share-section">People on this server</h3>
+      {members.length > 0 && (
+        <ul className="person-list">
+          {members.map((m) => (
+            <li key={m.id}>
+              <UserRound size={18} aria-hidden="true" />
+              <span className="person-name">
+                {m.name}
+                {m.address && <small>{m.address}</small>}
+              </span>
+              <select value={m.access} onChange={(e) => void share(m.id, e.target.value as PersonAccess)} aria-label={`What ${m.name} can do`}>
+                {ACCESS.map((a) => (
+                  <option key={a.value} value={a.value}>
+                    {a.label}
+                  </option>
+                ))}
+              </select>
+              <button className="quiet small" onClick={() => void remove(m)} title="The photos they added leave the album with them">
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {others.length > 0 && (
+        <form
+          className="person-add"
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (!adding) return
+            await share(adding, access)
+            setAdding('')
+          }}
+        >
+          <select value={adding} onChange={(e) => setAdding(e.target.value)} aria-label="Person to share with">
+            <option value="">Add a person…</option>
+            {others.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+          <select value={access} onChange={(e) => setAccess(e.target.value as PersonAccess)} aria-label="What they can do">
+            {ACCESS.map((a) => (
+              <option key={a.value} value={a.value}>
+                {a.label}
+              </option>
+            ))}
+          </select>
+          <button type="submit" className="primary" disabled={!adding}>
+            Share
+          </button>
+        </form>
+      )}
+    </section>
+  )
+}
+
 /**
- * Share: a link to an album, or to a few photos, which may let people look or also add photos, and
- * the album's links so far, to copy again or turn off.
+ * Share: an album with people on this server, and a link to an album or to a few photos, which may
+ * let people look or also add photos, with the album's links so far, to copy again or turn off.
  */
-export function ShareDialog({ title, albumId, assetIds, onClose }: { title: string; albumId?: string; assetIds?: string[]; onClose: () => void }) {
+export function ShareDialog({
+  title,
+  albumId,
+  assetIds,
+  sharedWith,
+  onPeopleChanged,
+  onClose,
+}: {
+  title: string
+  albumId?: string
+  assetIds?: string[]
+  sharedWith?: AlbumMember[]
+  onPeopleChanged?: () => void
+  onClose: () => void
+}) {
   const [existing, setExisting] = useState<ShareLink[] | null>(albumId ? null : [])
   const [made, setMade] = useState<ShareLink | null>(null)
   const [creating, setCreating] = useState(!albumId)
 
   useEffect(() => {
     if (!albumId) return
-    void fetchLinks(albumId).then(({ links }) => {
-      setExisting(links)
-      if (links.length === 0) setCreating(true)
-    })
+    void fetchLinks(albumId).then(({ links }) => setExisting(links))
   }, [albumId])
 
   const create = async (values: LinkFormValues) => {
@@ -267,10 +377,13 @@ export function ShareDialog({ title, albumId, assetIds, onClose }: { title: stri
             hasPassword={false}
             submit="Create link"
             onSubmit={create}
-            onCancel={existing && existing.length > 0 ? () => setCreating(false) : onClose}
+            onCancel={albumId ? () => setCreating(false) : onClose}
           />
         ) : (
           <>
+            {albumId && <People albumId={albumId} initial={sharedWith ?? []} onChanged={onPeopleChanged} />}
+            {albumId && <h3 className="share-section">Links</h3>}
+            {albumId && existing?.length === 0 && <p className="hint">Anyone with a link can look, or add photos too if it lets them.</p>}
             {existing && existing.length > 0 && (
               <ul className="link-list">
                 {existing.map((link) => (

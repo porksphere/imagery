@@ -2,8 +2,8 @@
 
 Status: links are built (2026-12-02): view links and links that let people add photos, with
 passwords, expiry and links to a few photos, on the server, the web and the app, which also joins
-by link. Sharing an album between accounts on one server is built on the server (2026-12-03); the
-web and the app come next. Federation is not built yet. It extends
+by link. Sharing an album between accounts on one server is built on the server and the web
+(2026-12-03); the app comes next. Federation is not built yet. It extends
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What people want to do
@@ -134,8 +134,9 @@ naming it makes it one of your albums. Turning off its last link removes it; the
   (favorite, archive, rating) and only its file name, not its folder. Its date, place and
   description come with it: the person is on your own server, trusted from the start (decided 11).
   A photo in its owner's trash is gone from everyone else's view until it comes back.
-- **Lists:** `GET /api/albums` adds `shared`, the albums shared with you with their owner's name,
-  and a count of `people` on each of yours. `GET /api/albums/:id` answers for both.
+- **Lists:** `GET /api/albums` adds `shared`, the albums shared with you with their owner's name
+  and what you may do, and a count of `people` on each of yours. `GET /api/albums/:id` answers
+  for both.
 - **Save to Library:** `POST /api/assets/:id/save` copies a photo you see through an album, with a
   Live Photo's video, into your own library, filed by the date it was taken as an upload is. A
   photo you already have answers with yours (`already`).

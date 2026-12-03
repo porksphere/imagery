@@ -1,9 +1,9 @@
 import type { AlbumDetail } from '@imagery/contracts'
-import { ChevronLeft, ImageUp, ListMinus, Pencil, Share2, Trash2, X } from 'lucide-react'
+import { ChevronLeft, ImageDown, ImageUp, ListMinus, LogOut, Pencil, Share2, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddToAlbum } from './AlbumPicker.tsx'
-import { deleteAlbum, removeFromAlbum, renameAlbum, setAlbumCover, useAlbumsVersion } from './albums.ts'
-import { album as fetchAlbum, ApiError, change, newId } from './api.ts'
+import { deleteAlbum, removeFromAlbum, removePerson, renameAlbum, setAlbumCover, useAlbumsVersion } from './albums.ts'
+import { album as fetchAlbum, ApiError, change, newId, saveAsset } from './api.ts'
 import { ConfirmDialog, PromptDialog } from './Dialog.tsx'
 import { GAP, type GridItem, rowHeightFor, TileGrid, useSelection, useWidth } from './Grid.tsx'
 import { justify } from './justify.ts'
@@ -13,16 +13,21 @@ import { toast } from './toast.tsx'
 import { Viewer, type ViewerItem } from './Viewer.tsx'
 
 const items = (n: number) => (n === 1 ? '1 item' : `${n.toLocaleString()} items`)
+const people = (n: number) => (n === 1 ? '1 person' : `${n} people`)
 
-/** One album: its photos newest first, as the timeline lays them out, and what can be done to it. */
-export function AlbumPage({ id }: { id: string }) {
+/**
+ * One album: its photos newest first, as the timeline lays them out, and what can be done to it.
+ * Someone else's album shared with this account shows whose it is, and offers only what they may
+ * do: save its photos to their own library, add their own where they may, and leave it.
+ */
+export function AlbumPage({ id, userId }: { id: string; userId: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const width = useWidth(ref)
   const version = useAlbumsVersion()
   const [detail, setDetail] = useState<AlbumDetail | null>(null)
   const [missing, setMissing] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
-  const [dialog, setDialog] = useState<'rename' | 'delete' | 'share' | null>(null)
+  const [dialog, setDialog] = useState<'rename' | 'delete' | 'share' | 'leave' | null>(null)
   const selection = useSelection()
 
   const load = useCallback(() => {
@@ -78,6 +83,14 @@ export function AlbumPage({ id }: { id: string }) {
   const rowHeight = rowHeightFor(width)
   const layout = useMemo(() => (width > 0 ? justify(grid.map((g) => g.ratio), width, rowHeight, GAP) : null), [grid, width, rowHeight])
   const picked = useMemo(() => [...selection.selected], [selection.selected])
+  const byId = useMemo(() => new Map((detail?.assets ?? []).map((a) => [a.id, a])), [detail])
+  const access = detail ? (detail.album.access ?? 'owner') : null
+  const owner = access === 'owner'
+  const mine = (assetId: string) => byId.get(assetId)?.shared !== true
+  const pickedMine = picked.filter(mine)
+  const pickedTheirs = picked.filter((assetId) => !mine(assetId))
+  // An owner takes anything out; someone who may add takes out only their own.
+  const removable = owner ? picked : access === 'add' ? pickedMine : []
 
   const setFavorite = useCallback(
     (assetId: string, value: boolean) => {
@@ -93,6 +106,16 @@ export function AlbumPage({ id }: { id: string }) {
       toast(assetIds.length === 1 ? 'Removed from the album' : `Removed ${assetIds.length.toLocaleString()} from the album`)
     } catch (err) {
       toast(`Couldn't remove: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+
+  const save = async (assetIds: string[]) => {
+    try {
+      const saved = await Promise.all(assetIds.map((assetId) => saveAsset(assetId)))
+      const fresh = saved.filter((s) => !s.already).length
+      toast(fresh === 0 ? 'Already in your library' : fresh === 1 ? 'Saved to your library' : `Saved ${fresh.toLocaleString()} to your library`)
+    } catch (err) {
+      toast(`Couldn't save: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
 
@@ -119,6 +142,10 @@ export function AlbumPage({ id }: { id: string }) {
   }
 
   const name = detail?.album.name ?? ''
+  const sharedBy = detail?.album.owner?.name
+  const members = detail?.album.sharedWith?.length ?? 0
+  const current = open ? byId.get(open) : undefined
+  const addedBy = open ? detail?.album.addedBy?.[open] : undefined
   return (
     <main className="album-page" ref={ref}>
       <div className="page-head">
@@ -129,18 +156,32 @@ export function AlbumPage({ id }: { id: string }) {
             </button>
             <h1>{picked.length === 0 ? 'Select photos' : `${picked.length.toLocaleString()} selected`}</h1>
             <span className="spacer" />
-            <AddToAlbum assetIds={picked} exclude={id} onDone={selection.end} />
-            <button
-              className="quiet icon labelled"
-              disabled={picked.length === 0}
-              onClick={async () => {
-                await remove(picked)
-                selection.end()
-              }}
-            >
-              <ListMinus size={20} />
-              <span>Remove from album</span>
-            </button>
+            {pickedTheirs.length > 0 && (
+              <button
+                className="quiet icon labelled"
+                onClick={async () => {
+                  await save(pickedTheirs)
+                  selection.end()
+                }}
+              >
+                <ImageDown size={20} />
+                <span>Save to library</span>
+              </button>
+            )}
+            <AddToAlbum assetIds={pickedMine} exclude={id} onDone={selection.end} />
+            {access !== 'view' && (
+              <button
+                className="quiet icon labelled"
+                disabled={removable.length === 0}
+                onClick={async () => {
+                  await remove(removable)
+                  selection.end()
+                }}
+              >
+                <ListMinus size={20} />
+                <span>Remove from album</span>
+              </button>
+            )}
           </>
         ) : (
           <>
@@ -149,7 +190,12 @@ export function AlbumPage({ id }: { id: string }) {
             </a>
             <div className="album-title">
               <h1>{name}</h1>
-              {detail && <span className="hint">{items(detail.assets.length)}</span>}
+              {detail && (
+                <span className="hint">
+                  {items(detail.assets.length)}
+                  {sharedBy ? ` · Shared by ${sharedBy}` : members > 0 ? ` · Shared with ${people(members)}` : ''}
+                </span>
+              )}
             </div>
             <span className="spacer" />
             {detail && detail.assets.length > 0 && (
@@ -157,25 +203,38 @@ export function AlbumPage({ id }: { id: string }) {
                 Select
               </button>
             )}
-            <button className="quiet icon labelled" onClick={() => setDialog('share')} disabled={!detail}>
-              <Share2 size={18} />
-              <span>Share</span>
-            </button>
-            <button className="quiet icon" onClick={() => setDialog('rename')} aria-label="Rename album" title="Rename album" disabled={!detail}>
-              <Pencil size={18} />
-            </button>
-            <button className="quiet icon" onClick={() => setDialog('delete')} aria-label="Delete album" title="Delete album" disabled={!detail}>
-              <Trash2 size={18} />
-            </button>
+            {owner || !detail ? (
+              <>
+                <button className="quiet icon labelled" onClick={() => setDialog('share')} disabled={!detail}>
+                  <Share2 size={18} />
+                  <span>Share</span>
+                </button>
+                <button className="quiet icon" onClick={() => setDialog('rename')} aria-label="Rename album" title="Rename album" disabled={!detail}>
+                  <Pencil size={18} />
+                </button>
+                <button className="quiet icon" onClick={() => setDialog('delete')} aria-label="Delete album" title="Delete album" disabled={!detail}>
+                  <Trash2 size={18} />
+                </button>
+              </>
+            ) : (
+              <button className="quiet icon labelled" onClick={() => setDialog('leave')}>
+                <LogOut size={18} />
+                <span>Leave</span>
+              </button>
+            )}
           </>
         )}
       </div>
       {detail && detail.assets.length === 0 && (
         <div className="empty">
           <h2>No photos in this album yet</h2>
-          <p>
-            Drop photos here to upload them into {name}, or in <a {...linkTo('/')}>Photos</a> choose Select, pick some, and add them.
-          </p>
+          {access === 'view' ? (
+            <p>{sharedBy} hasn't added any yet.</p>
+          ) : (
+            <p>
+              Drop photos here to upload them into {name}, or in <a {...linkTo('/')}>Photos</a> choose Select, pick some, and add them.
+            </p>
+          )}
         </div>
       )}
       {layout && (
@@ -195,31 +254,61 @@ export function AlbumPage({ id }: { id: string }) {
           current={open}
           onNavigate={setOpen}
           onClose={() => setOpen(null)}
-          onFavorite={setFavorite}
+          onFavorite={current?.shared ? undefined : setFavorite}
+          subtitle={addedBy && (current?.shared ? `Added by ${addedBy}` : 'Added by you')}
           actions={
             <>
-              <AddToAlbum assetIds={[open]} exclude={id} dark />
-              <button className="quiet icon on-dark" onClick={() => void makeCover(open)} aria-label="Use as album cover" title="Use as album cover">
-                <ImageUp size={20} />
-              </button>
-              <button
-                className="quiet icon on-dark"
-                onClick={async () => {
-                  const index = viewerItems.findIndex((v) => v.id === open)
-                  const next = viewerItems[index + 1] ?? viewerItems[index - 1]
-                  await remove([open])
-                  setOpen(next?.id ?? null)
-                }}
-                aria-label="Remove from album"
-                title="Remove from album"
-              >
-                <ListMinus size={20} />
-              </button>
+              {current?.shared ? (
+                <button className="quiet icon labelled on-dark" onClick={() => void save([open])}>
+                  <ImageDown size={20} />
+                  <span>Save to library</span>
+                </button>
+              ) : (
+                <AddToAlbum assetIds={[open]} exclude={id} dark />
+              )}
+              {owner && (
+                <button className="quiet icon on-dark" onClick={() => void makeCover(open)} aria-label="Use as album cover" title="Use as album cover">
+                  <ImageUp size={20} />
+                </button>
+              )}
+              {(owner || (access === 'add' && mine(open))) && (
+                <button
+                  className="quiet icon on-dark"
+                  onClick={async () => {
+                    const index = viewerItems.findIndex((v) => v.id === open)
+                    const next = viewerItems[index + 1] ?? viewerItems[index - 1]
+                    await remove([open])
+                    setOpen(next?.id ?? null)
+                  }}
+                  aria-label="Remove from album"
+                  title="Remove from album"
+                >
+                  <ListMinus size={20} />
+                </button>
+              )}
             </>
           }
         />
       )}
-      {dialog === 'share' && <ShareDialog title={`“${name}”`} albumId={id} onClose={() => setDialog(null)} />}
+      {dialog === 'share' && (
+        <ShareDialog title={`“${name}”`} albumId={id} sharedWith={detail?.album.sharedWith ?? []} onPeopleChanged={load} onClose={() => setDialog(null)} />
+      )}
+      {dialog === 'leave' && (
+        <ConfirmDialog
+          title={`Leave “${name}”?`}
+          message={
+            access === 'add'
+              ? `It goes from your albums, and the photos you added leave it with you. They stay in your library.`
+              : `It goes from your albums. ${sharedBy} can share it with you again.`
+          }
+          confirm="Leave album"
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            await removePerson(id, userId)
+            navigate('/albums')
+          }}
+        />
+      )}
       {dialog === 'rename' && (
         <PromptDialog title="Rename album" initial={name} confirm="Rename" onClose={() => setDialog(null)} onSubmit={(next) => renameAlbum(id, next)} />
       )}

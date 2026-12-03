@@ -1,6 +1,6 @@
-import { FolderPlus, ListPlus, Plus } from 'lucide-react'
+import { FolderPlus, ListPlus, Plus, Users } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { addToAlbum, createAlbum, refreshAlbums, useAlbums } from './albums.ts'
+import { addToAlbum, createAlbum, refreshAlbums, useAlbums, useSharedAlbums } from './albums.ts'
 import { PromptDialog } from './Dialog.tsx'
 import { toast } from './toast.tsx'
 
@@ -23,7 +23,10 @@ export function AddToAlbum({
   dark?: boolean
   onDone?: () => void
 }) {
-  const albums = useAlbums()
+  const own = useAlbums()
+  const shared = useSharedAlbums()
+  // Albums others share are offered where this account may add to them.
+  const albums = own && [...own, ...(shared ?? []).filter((a) => a.access === 'add')]
   const [open, setOpen] = useState(false)
   const [naming, setNaming] = useState(false)
   const [filter, setFilter] = useState('')
@@ -92,8 +95,8 @@ export function AddToAlbum({
           )}
           <div className="menu-scroll">
             {shown.map((a) => (
-              <button key={a.id} role="menuitem" className="menu-item" onClick={() => void add(a.id, a.name)}>
-                <FolderPlus size={18} />
+              <button key={a.id} role="menuitem" className="menu-item" onClick={() => void add(a.id, a.name)} title={a.owner && `Shared by ${a.owner}`}>
+                {a.owner ? <Users size={18} /> : <FolderPlus size={18} />}
                 <span className="menu-name">{a.name}</span>
                 <span className="menu-count">{a.count.toLocaleString()}</span>
               </button>

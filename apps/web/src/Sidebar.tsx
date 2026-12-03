@@ -1,6 +1,6 @@
 import { Archive, Images, Library, Map as MapIcon, Plus, Settings, Share2, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { createAlbum, refreshAlbums, useAlbums } from './albums.ts'
+import { createAlbum, refreshAlbums, useAlbums, useSharedAlbums } from './albums.ts'
 import { PromptDialog } from './Dialog.tsx'
 import { linkTo, navigate, type Route } from './router.ts'
 
@@ -10,6 +10,7 @@ import { linkTo, navigate, type Route } from './router.ts'
  */
 export function Sidebar({ route, open, onClose }: { route: Route; open: boolean; onClose: () => void }) {
   const albums = useAlbums()
+  const shared = useSharedAlbums()
   const [naming, setNaming] = useState(false)
 
   useEffect(() => {
@@ -65,6 +66,19 @@ export function Sidebar({ route, open, onClose }: { route: Route; open: boolean;
             <span className="side-count">{a.count.toLocaleString()}</span>
           </a>
         ))}
+        {shared && shared.length > 0 && (
+          <>
+            <div className="side-heading">
+              <span>Shared with you</span>
+            </div>
+            {shared.map((a) => (
+              <a key={a.id} {...item(`/albums/${a.id}`, route.kind === 'album' && route.id === a.id)} title={`Shared by ${a.owner}`}>
+                <span className="side-name">{a.name}</span>
+                <span className="side-count">{a.count.toLocaleString()}</span>
+              </a>
+            ))}
+          </>
+        )}
         <div className="side-foot">
           <a {...item('/settings', route.kind === 'settings')}>
             <Settings size={20} />
