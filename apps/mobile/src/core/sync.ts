@@ -1,4 +1,4 @@
-import type { AlbumV1, AssetV1, FeedEvent } from '@imagery/contracts'
+import type { AlbumV1, AssetV1, FeedEvent, PartnerV1 } from '@imagery/contracts'
 import { AppState } from 'react-native'
 import { loadAccount, onAccountChange, serverClient } from './account'
 import { database, dims, getValue, setValue } from './db'
@@ -78,7 +78,7 @@ export async function syncFeed(server: ServerClient, wait = 0): Promise<boolean>
     if (event.type === 'ResetRequiredV1') {
       const db = database()
       db.withTransactionSync(() => {
-        db.execSync('DELETE FROM remote_asset; DELETE FROM remote_checksum; DELETE FROM album; DELETE FROM album_asset;')
+        db.execSync('DELETE FROM remote_asset; DELETE FROM remote_checksum; DELETE FROM album; DELETE FROM album_asset; DELETE FROM partner;')
         setValue('feed.cursor', '0')
       })
       remoteChanged()
@@ -109,7 +109,8 @@ function apply(events: FeedEvent[], cursor: string) {
         db.runSync('DELETE FROM album WHERE id = ?', event.data.id)
         db.runSync('DELETE FROM album_asset WHERE album_id = ?', event.data.id)
         db.runSync('DELETE FROM album_pending WHERE album_id = ?', event.data.id)
-      }
+      } else if (event.type === 'PartnerV1') savePartner(event.data)
+      else if (event.type === 'PartnerDeleteV1') db.runSync('DELETE FROM partner WHERE id = ?', event.data.id)
     }
     // Only forward: a read that set out earlier can come back after one that set out later.
     setValue('feed.cursor', String(Math.max(Number(getValue('feed.cursor') ?? '0'), Number(cursor))))
@@ -128,6 +129,19 @@ const appliedListeners = new Set<() => void>()
 export function onFeedApplied(listener: () => void): () => void {
   appliedListeners.add(listener)
   return () => appliedListeners.delete(listener)
+}
+
+/** A library shared whole, this account's with someone or someone's with this account. */
+export function savePartner(partner: PartnerV1): void {
+  database().runSync(
+    'INSERT OR REPLACE INTO partner (id, library, library_id, person, since, in_photos) VALUES (?, ?, ?, ?, ?, ?)',
+    partner.id,
+    partner.library,
+    partner.libraryId,
+    JSON.stringify(partner.person),
+    partner.since,
+    partner.inPhotos ? 1 : 0,
+  )
 }
 
 /** An album as the server has it: its name, and its photos in the order they were added. */
@@ -164,8 +178,8 @@ export function saveRemote(asset: AssetV1): void {
     `INSERT OR REPLACE INTO remote_asset
        (id, checksum, kind, taken_local, taken_offset, taken_ms, shot_sec, dims, width, height, duration_ms, thumbhash,
         favorite, archived, deleted_at, updated_at, lat, lon, place_city, place_area, place_region, place_country, camera, search_text,
-        album_only, shared)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        album_only, shared, library_id, partner)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     asset.id,
     asset.checksum,
     asset.kind,
@@ -196,6 +210,8 @@ export function saveRemote(asset: AssetV1): void {
     ),
     asset.albumOnly ? 1 : 0,
     asset.shared ? 1 : 0,
+    asset.libraryId,
+    asset.partner ? 1 : 0,
   )
   db.runSync('DELETE FROM remote_checksum WHERE asset_id = ?', asset.id)
   // Someone else's photo is no backup of this iPhone's, whatever its original.

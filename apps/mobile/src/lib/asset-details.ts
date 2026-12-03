@@ -96,8 +96,9 @@ export interface Storage {
   backed: boolean
   /** On its way to the server. */
   backup: 'queued' | 'uploading' | 'failed' | null
-  /** Someone else's photo, seen through a shared album: who added it, and whether a copy is the account's. */
-  theirs: { addedBy: string | null; saved: boolean } | null
+  /** Someone else's photo, seen through a shared album or a partner's library: who added it or
+   *  whose library it is, and whether a copy is the account's. */
+  theirs: { addedBy: string | null; partner: string | null; saved: boolean } | null
 }
 
 /** Where a photo is kept, kept current as backups move and the server's library changes. */

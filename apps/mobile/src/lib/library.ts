@@ -39,10 +39,13 @@ export type Scope =
   | { kind: 'area'; south: number; west: number; north: number; east: number }
   /** Photos matching the words of a search. */
   | { kind: 'search'; q: string }
+  /** A library someone on the server shares with this account, by the server's library id. */
+  | { kind: 'partner'; id: string }
 
 export function scopeKey(scope: Scope): string {
   if (scope.kind === 'album') return `album:${scope.id}`
   if (scope.kind === 'serverAlbum') return `server-album:${scope.id}`
+  if (scope.kind === 'partner') return `partner:${scope.id}`
   // Encoded: the words are anyone's, and a key is split on '~'.
   if (scope.kind === 'search') return `search:${encodeURIComponent(scope.q)}`
   if (scope.kind === 'area') return `area:${[scope.south, scope.west, scope.north, scope.east].map((n) => n.toFixed(5)).join(',')}`
@@ -52,6 +55,7 @@ export function scopeKey(scope: Scope): string {
 export function scopeFromKey(key: string): Scope {
   if (key.startsWith('album:')) return { kind: 'album', id: key.slice(6) }
   if (key.startsWith('server-album:')) return { kind: 'serverAlbum', id: key.slice(13) }
+  if (key.startsWith('partner:')) return { kind: 'partner', id: key.slice(8) }
   if (key.startsWith('search:')) return { kind: 'search', q: decodeURIComponent(key.slice(7)) }
   if (key.startsWith('area:')) {
     const [south = 0, west = 0, north = 0, east = 0] = key.slice(5).split(',').map(Number)
@@ -148,6 +152,12 @@ export function timelineQuery(scope: Scope, filter: Filter = 'all'): string | nu
       UNION ALL SELECT 'ph://' || local_id FROM album_pending WHERE album_id = ${album}`
     // An album keeps its archived photos.
     return `SELECT ${COLUMNS} FROM timeline_v1 WHERE id IN (${members}) ${filterClause(filter)} ORDER BY sort, id`
+  }
+  if (scope.kind === 'partner') {
+    const library = `'${scope.id.replace(/[^0-9A-Za-z-]/g, '')}'`
+    return `SELECT ${COLUMNS} FROM timeline_v1 WHERE id IN (
+              SELECT 'imagery://' || id || '?v=' || updated_at FROM remote_asset WHERE library_id = ${library} AND partner = 1)
+            ${filterClause(filter)} ORDER BY sort, id`
   }
   if (scope.kind === 'trash') {
     return `SELECT 'imagery://' || id || '?v=' || updated_at AS id, favorite, kind = 'video' AS video, duration_ms, thumbhash,

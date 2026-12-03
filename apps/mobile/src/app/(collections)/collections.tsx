@@ -10,6 +10,7 @@ import { type AlbumInfo, useAlbums } from '@/lib/albums'
 import { type Scope, scopeKey, useAssets } from '@/lib/library'
 import { promptNewAlbum, type ServerAlbum, useServerAlbums, useSharedAlbums } from '@/lib/server-albums'
 import { linkCover, refreshLinks, useLinks } from '@/lib/share-links'
+import { type Partner, partnerTitle, usePartners } from '@/lib/partners'
 import { forgetOwnLinks, type JoinedLink, linkMedia, refreshLink, useJoinedLinks } from '@/lib/joined-links'
 
 const SPACING = 10
@@ -64,6 +65,13 @@ function ServerAlbumTile({ album, size }: { album: ServerAlbum; size: number }) 
   )
 }
 
+function PartnerTile({ partner, size }: { partner: Partner; size: number }) {
+  const scope: Scope = { kind: 'partner', id: partner.libraryId }
+  const { assets } = useAssets(scope)
+  const title = partnerTitle(partner)
+  return <AlbumCard title={title} cover={assets.at(-1)?.id} badge="person.2.fill" size={size} onPress={() => open(scope, title)} />
+}
+
 function AlbumTile({ album, size }: { album: AlbumInfo; size: number }) {
   const scope: Scope = { kind: 'album', id: album.id }
   const { assets } = useAssets(scope)
@@ -101,6 +109,7 @@ function CollectionsBody() {
   const account = useAccount()
   const own = useServerAlbums()
   const shared = useSharedAlbums()
+  const libraries = usePartners().theirs
   const places = useMapPoints()
   const joined = useJoinedLinks()
   useEffect(() => {
@@ -130,8 +139,12 @@ function CollectionsBody() {
           ))}
         </Section>
       )}
-      {((account && shared.length > 0) || joined.length > 0) && (
+      {((account && (shared.length > 0 || libraries.length > 0)) || joined.length > 0) && (
         <Section title="Shared With You" side={side}>
+          {account &&
+            libraries.map((partner) => (
+              <PartnerTile key={partner.id} partner={partner} size={size} />
+            ))}
           {account &&
             shared.map((album) => (
               <ServerAlbumTile key={album.id} album={album} size={size} />

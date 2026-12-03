@@ -11,6 +11,8 @@ import {
   type Credentials,
   FeedEvent,
   type Op,
+  PartnerList,
+  PartnerV1,
   type Person,
   type PersonAccess,
   PersonList,
@@ -140,6 +142,30 @@ export class ServerClient {
   /** Takes someone out of an album; with the account's own id, leaves an album shared with it. */
   async unsharePerson(albumId: string, userId: string): Promise<void> {
     await this.#request(api.albumPerson(albumId, userId), { method: 'DELETE' })
+  }
+
+  /** Who the account shares its library with, and whose libraries are shared with it. */
+  async partners(): Promise<PartnerList> {
+    return PartnerList.parse(await (await this.#request(api.partners)).json())
+  }
+
+  /** Shares the account's whole library with someone, from a day on or (null) all of it. */
+  async sharePartner(userId: string, since: string | null): Promise<PartnerV1> {
+    return PartnerV1.parse(await (await this.#request(api.partner(userId), { method: 'PUT', json: { since } })).json())
+  }
+
+  async unsharePartner(userId: string): Promise<void> {
+    await this.#request(api.partner(userId), { method: 'DELETE' })
+  }
+
+  /** Puts a partner's photos in the account's Library, or keeps them on their library's own page. */
+  async setPartnerView(ownerId: string, inPhotos: boolean): Promise<PartnerV1> {
+    return PartnerV1.parse(await (await this.#request(api.partnerView(ownerId), { method: 'PUT', json: { inPhotos } })).json())
+  }
+
+  /** Stops seeing a library someone shares with the account. */
+  async leavePartner(ownerId: string): Promise<void> {
+    await this.#request(api.partnerView(ownerId), { method: 'DELETE' })
   }
 
   /** Copies a photo seen through a shared album into the account's own library. */

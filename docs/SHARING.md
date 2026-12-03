@@ -3,8 +3,8 @@
 Status: links are built (2026-12-02): view links and links that let people add photos, with
 passwords, expiry and links to a few photos, on the server, the web and the app, which also joins
 by link. Sharing an album between accounts on one server is built on the server, the web and the
-app (2026-12-03). Partner sharing on one server is built on the server and the web (2026-12-03);
-the app is next. Federation is not built yet. It extends
+app (2026-12-03). Partner sharing on one server is built on the server, the web and the app
+(2026-12-03). Federation is not built yet. It extends
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What people want to do
@@ -371,8 +371,8 @@ federation ships later.
 ## Phasing
 
 1. **Grants and identities in the first schema.** Same-server sharing and partner sharing are built
-   on them. (Built: sharing an album between accounts on the server, the web and the app; partner
-   sharing on the server and the web, with the app next.)
+   on them. (Built: sharing an album between accounts, and partner sharing, on the server, the web
+   and the app.)
 2. **View links** in the browser. (Built.)
 3. **Collect links:** uploads from a browser, with caps, approval, and removal of your own uploads.
    (Built, but approval.)

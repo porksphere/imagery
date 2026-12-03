@@ -67,7 +67,11 @@ function storageLine(storage: Storage): {
   note?: string
 } {
   if (storage.theirs) {
-    const text = storage.theirs.addedBy ? `Added by ${storage.theirs.addedBy}` : 'Shared with you'
+    const text = storage.theirs.partner
+      ? `From ${storage.theirs.partner}’s Library`
+      : storage.theirs.addedBy
+        ? `Added by ${storage.theirs.addedBy}`
+        : 'Shared with you'
     return storage.theirs.saved
       ? { symbol: 'person.2', text, note: 'In your library' }
       : { symbol: 'person.2', text, action: { label: 'Save to Library', run: 'save' } }

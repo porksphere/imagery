@@ -14,7 +14,8 @@ profile picture.
   host name, `.local` or `localhost`) and https otherwise. Errors show in red under the fields, in
   the server's words.
 - **Signed in:** Server (Address, Signed in as), then Backup: a "Back Up This iPhone" switch and a
-  status line, then Free Up Space where anything can be freed, then Sign Out in red on its own.
+  status line, then Free Up Space where anything can be freed, then Partner Sharing and the
+  libraries shared with you (spec/screens/sharing.md → Partners), then Sign Out in red on its own.
 - **Place Names:** in its own group, signed in or not: "GeoNames" with the date of the list this
   iPhone names places by ("Downloading…" or "Not downloaded yet" before it has one), "Last
   checked", and "Check for Update", which looks for a newer list now (the phone also looks once a

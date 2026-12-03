@@ -80,6 +80,27 @@ Google Photos' partner sharing: your whole library shown to someone on the serve
   says "Shared by Alice". Select in Photos offers Save to Library for partners' photos, and Share,
   Add to Album, Archive and Delete for your own.
 
+### iOS
+
+- **The account sheet → Partner Sharing,** above Sign Out: each person you share with, their name
+  and "All Photos" or "From 3 May 2026", whose row's action sheet offers Change Which Photos… and
+  Stop Sharing (confirmed, saying what they saved stays theirs); then Add Partner…, an action sheet
+  of the server's other accounts and then which photos: All Photos, From Today On, From 2026 On,
+  From a Year Ago, or Another Day… (typed as 2024-01-31). The footer says what they see. With no
+  one else on the server it says so. **Shared With You** follows: each library shared with you,
+  with a Show in Library switch.
+- **Collections → Shared With You** lists each library shared with you first, as "Alice’s Library"
+  with its newest photo as the cover and a people badge.
+- **A partner's library:** "Alice’s Library" as the title, "120 Items · From 3 May 2026" under it,
+  the photos as the Library's grid lays them out, and the ⋯ menu's Show in Library (checked while
+  on) and Stop Seeing (confirmed; goes back to Collections). Empty, it says "Alice has no photos to
+  share yet".
+- **Show in Library** puts the partner's photos in the Library, Search and the map beside your own.
+  Their photos never count as backed up, and Select offers Add to Album, Archive and Delete only for
+  your own.
+- **A partner's photo** has Save to Library where the heart is, in its long press and in Select's
+  More, as someone else's photo in a shared album does; Info says "From Alice’s Library".
+
 ## Links
 
 ### A link

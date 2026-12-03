@@ -1,7 +1,10 @@
+import type { Person } from '@imagery/contracts'
 import { router, Stack } from 'expo-router'
+import { SymbolView } from 'expo-symbols'
 import { type ReactNode, useEffect, useState } from 'react'
-import { ActivityIndicator, Alert, PlatformColor, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
-import { setupNeeded, signIn, signOut, useAccount } from '@/core/account'
+import { ActionSheetIOS, ActivityIndicator, Alert, PlatformColor, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
+import { serverClient, setupNeeded, signIn, signOut, useAccount } from '@/core/account'
+import { askSince, confirmStopSharing, type Partner, setShowInLibrary, shareLibrary, sinceTitle, usePartners } from '@/lib/partners'
 import { diagnosticsReport } from '@/lib/diagnostics'
 import { checkPlacesNow, usePlacesStatus } from '@/lib/places'
 import * as Clipboard from 'expo-clipboard'
@@ -141,6 +144,7 @@ export default function AccountScreen() {
                 </Pressable>
               </Section>
             )}
+            <PartnerSharing />
             <Section>
               <Pressable style={styles.action} onPress={() => void signOut()} accessibilityRole="button">
                 <Text style={styles.destructive}>Sign Out</Text>
@@ -217,6 +221,97 @@ export default function AccountScreen() {
   )
 }
 
+/**
+ * Partner sharing, as Google Photos offers it: the account's whole library for someone on the
+ * server, from a day on or all of it, and the libraries others share with it, each in the Library
+ * or only in Collections.
+ */
+function PartnerSharing() {
+  const { yours, theirs } = usePartners()
+  const [everyone, setEveryone] = useState<Person[] | null>(null)
+
+  useEffect(() => {
+    serverClient()
+      ?.people()
+      .then(setEveryone, () => setEveryone([]))
+  }, [])
+
+  if (everyone === null || (everyone.length === 0 && yours.length === 0 && theirs.length === 0)) return null
+  const others = everyone.filter((p) => !yours.some((y) => y.person.id === p.id))
+
+  const change = (partner: Partner) =>
+    ActionSheetIOS.showActionSheetWithOptions(
+      { title: partner.person.name, options: ['Change Which Photos…', 'Stop Sharing', 'Cancel'], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
+      (index) => {
+        if (index === 0) askSince(`Which Photos Does ${partner.person.name} See?`, (since) => void shareLibrary(partner.person, since))
+        else if (index === 1) confirmStopSharing(partner)
+      },
+    )
+  const add = () =>
+    ActionSheetIOS.showActionSheetWithOptions(
+      { title: 'Share Your Library With', options: [...others.map((p) => p.name), 'Cancel'], cancelButtonIndex: others.length },
+      (index) => {
+        const person = others[index]
+        if (person) askSince(`Which Photos Does ${person.name} See?`, (since) => void shareLibrary(person, since))
+      },
+    )
+
+  return (
+    <>
+      <Section
+        title="Partner Sharing"
+        footer={
+          everyone.length === 0
+            ? "There's no one else on this server yet. An admin adds people on the web app's Server page."
+            : 'Your whole library, for someone on this server: they see your photos from the day you choose, never your archive or your trash, and change nothing. They choose whether your photos join their own Library.'
+        }
+      >
+        {yours.map((partner) => (
+          <Pressable
+            key={partner.id}
+            style={({ pressed }) => [styles.row, styles.separated, pressed && styles.pressed]}
+            onPress={() => change(partner)}
+            accessibilityRole="button"
+          >
+            <Text style={styles.label} numberOfLines={1}>
+              {partner.person.name}
+            </Text>
+            <Text style={styles.value}>{sinceTitle(partner.since)}</Text>
+            <SymbolView name="chevron.up.chevron.down" tintColor={PlatformColor('tertiaryLabel')} size={13} style={styles.chevron} />
+          </Pressable>
+        ))}
+        <Pressable
+          style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+          onPress={add}
+          disabled={others.length === 0}
+          accessibilityRole="button"
+        >
+          <SymbolView
+            name="plus.circle.fill"
+            tintColor={others.length === 0 ? PlatformColor('tertiaryLabel') : PlatformColor('systemGreen')}
+            size={22}
+            style={styles.plus}
+          />
+          <Text style={[styles.label, others.length === 0 ? styles.off : styles.link]}>Add Partner…</Text>
+        </Pressable>
+      </Section>
+      {theirs.length > 0 && (
+        <Section
+          title="Shared With You"
+          footer="Show in Library puts their photos in your Library beside your own, and in Search and the map. Either way their library is in Collections, under Shared With You."
+        >
+          {theirs.map((partner, i) => (
+            <Row key={partner.id} label={`${partner.person.name}’s Library`} last={i === theirs.length - 1}>
+              <Text style={styles.small}>Show in Library</Text>
+              <Switch value={partner.inPhotos} onValueChange={(on) => void setShowInLibrary(partner, on)} />
+            </Row>
+          ))}
+        </Section>
+      )}
+    </>
+  )
+}
+
 /** Which list of places photos are named by, and a look for a newer one, which the phone also makes weekly by itself. */
 function PlaceNames() {
   const places = usePlacesStatus()
@@ -283,6 +378,12 @@ const styles = StyleSheet.create({
   action: { minHeight: 52, alignItems: 'center', justifyContent: 'center' },
   tint: { fontSize: 17, color: PlatformColor('systemBlue') },
   disabled: { opacity: 0.4 },
+  pressed: { backgroundColor: PlatformColor('systemFill') },
+  chevron: { width: 13, height: 13 },
+  plus: { width: 22, height: 22 },
+  link: { color: PlatformColor('link') },
+  off: { color: PlatformColor('tertiaryLabel') },
+  small: { fontSize: 15, color: PlatformColor('secondaryLabel') },
   destructive: { fontSize: 17, color: PlatformColor('systemRed') },
   error: { color: PlatformColor('systemRed'), fontSize: 15, marginHorizontal: 16, marginTop: 16 },
 })

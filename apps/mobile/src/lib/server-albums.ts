@@ -92,7 +92,7 @@ export function useServerAlbum(id: string | null): ServerAlbum | null {
   }, [id, generation])
 }
 
-/** Which of these grid ids are someone else's photos, seen through a shared album. */
+/** Which of these grid ids are someone else's photos, seen through a shared album or a partner's library. */
 export function othersPhotos(ids: string[]): Set<string> {
   const remote = ids.filter(isRemote)
   const theirs = new Set<string>()
@@ -109,17 +109,22 @@ export function othersPhotos(ids: string[]): Set<string> {
   return theirs
 }
 
-/** Someone else's photo as the account sees it: who added it, and whether a copy is in its library. */
-export function othersPhoto(id: string): { addedBy: string | null; saved: boolean } | null {
+/**
+ * Someone else's photo as the account sees it: who added it to an album, whose library it is from
+ * where a partner shares theirs, and whether a copy is in the account's own library.
+ */
+export function othersPhoto(id: string): { addedBy: string | null; partner: string | null; saved: boolean } | null {
   if (!isRemote(id)) return null
-  const row = database().getFirstSync<{ added_by: string | null; saved: number }>(
+  const row = database().getFirstSync<{ added_by: string | null; partner: string | null; saved: number }>(
     `SELECT (SELECT coalesce(m.added_by, json_extract(a.owner, '$.name')) FROM album_asset m JOIN album a ON a.id = m.album_id
              WHERE m.asset_id = r.id LIMIT 1) AS added_by,
+            CASE WHEN r.partner = 1 THEN (SELECT json_extract(p.person, '$.name') FROM partner p
+                                          WHERE p.library_id = r.library_id AND p.library = 'theirs') END AS partner,
             EXISTS (SELECT 1 FROM remote_asset o WHERE o.checksum = r.checksum AND o.shared = 0 AND o.deleted_at IS NULL) AS saved
      FROM remote_asset r WHERE r.id = ? AND r.shared = 1`,
     remoteAssetId(id),
   )
-  return row ? { addedBy: row.added_by, saved: row.saved === 1 } : null
+  return row ? { addedBy: row.added_by, partner: row.partner, saved: row.saved === 1 } : null
 }
 
 /**

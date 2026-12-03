@@ -290,6 +290,21 @@ const MIGRATIONS: string[] = [
      state TEXT NOT NULL DEFAULT 'open',
      added_at INTEGER NOT NULL
    );`,
+  // Partner sharing: a whole library someone on the server shares with this account, or this
+  // account's shared with someone. The feed is read again from the start to learn whose library
+  // each of the server's photos is in.
+  `ALTER TABLE remote_asset ADD COLUMN library_id TEXT;
+   ALTER TABLE remote_asset ADD COLUMN partner INTEGER NOT NULL DEFAULT 0;
+   CREATE INDEX remote_asset_partner ON remote_asset (library_id) WHERE partner = 1;
+   CREATE TABLE partner (
+     id TEXT PRIMARY KEY,
+     library TEXT NOT NULL,
+     library_id TEXT NOT NULL,
+     person TEXT NOT NULL,
+     since TEXT,
+     in_photos INTEGER NOT NULL
+   );
+   DELETE FROM kv WHERE key = 'feed.cursor';`,
 ]
 
 /** A photo's shape whichever way round, to know it again on the other side. */

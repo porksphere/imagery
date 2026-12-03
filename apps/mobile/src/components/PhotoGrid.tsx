@@ -41,6 +41,7 @@ import { useAspectRatioGrid } from '@/lib/grid-options'
 import { FILTERS, type Filter, isRemote, listKey, type Scope, timelineQuery, useAssets, useTimelineGeneration } from '@/lib/library'
 import { registerGrid } from '@/lib/diagnostics'
 import { noteOrigin, useHiddenTile } from '@/lib/viewer-transition'
+import { confirmStopSeeing, dayTitle, type Partner, setShowInLibrary, usePartnerLibrary } from '@/lib/partners'
 import { type GridMenuAction, type PhotoGridHandle, PhotoGridView, type VisibleDates } from '../../modules/imagery-media'
 import { NavBarTitle } from '../../modules/nav-bar-title'
 import { LimitedAccessNote } from './AccessGate'
@@ -164,20 +165,29 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
   const inAlbum = albumOf(scope)
   const album = useServerAlbum(inAlbum)
   const role = album ? roleOf(album) : null
-  const theirKey = useMemo(
-    () =>
-      inAlbum
-        ? database()
-            .getAllSync<{ id: string }>(
-              `SELECT 'imagery://' || r.id || '?v=' || r.updated_at AS id FROM album_asset m JOIN remote_asset r ON r.id = m.asset_id
-               WHERE m.album_id = ? AND r.shared = 1`,
-              inAlbum,
-            )
-            .map((r) => r.id)
-            .join('\n')
-        : '',
-    [inAlbum, generation],
-  )
+  const partnerLibrary = scope.kind === 'partner' ? scope.id : null
+  const partner = usePartnerLibrary(partnerLibrary)
+  // Someone else's photos: in an album, those others added; elsewhere, a partner's, which the
+  // Library holds where the account chose to have them there.
+  const theirKey = useMemo(() => {
+    if (!signedIn || inTrash || inArchive) return ''
+    const db = database()
+    const rows = inAlbum
+      ? db.getAllSync<{ id: string }>(
+          `SELECT 'imagery://' || r.id || '?v=' || r.updated_at AS id FROM album_asset m JOIN remote_asset r ON r.id = m.asset_id
+           WHERE m.album_id = ? AND r.shared = 1`,
+          inAlbum,
+        )
+      : partnerLibrary
+        ? db.getAllSync<{ id: string }>(
+            `SELECT 'imagery://' || id || '?v=' || updated_at AS id FROM remote_asset WHERE library_id = ? AND partner = 1 AND deleted_at IS NULL`,
+            partnerLibrary,
+          )
+        : db.getAllSync<{ id: string }>(
+            `SELECT 'imagery://' || id || '?v=' || updated_at AS id FROM remote_asset WHERE partner = 1 AND album_only = 0 AND deleted_at IS NULL`,
+          )
+    return rows.map((r) => r.id).join('\n')
+  }, [signedIn, inTrash, inArchive, inAlbum, partnerLibrary, generation])
   const theirIds = useMemo(() => (theirKey ? theirKey.split('\n') : []), [theirKey])
   const albumTitles = useMemo(() => addable.map((a) => a.title), [addable])
   const selectedIds = useMemo(() => [...selected], [selected])
@@ -238,6 +248,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
         shared={album !== null && (album.owner !== null || album.people.length > 0)}
         picked={picked}
         inArchive={inArchive}
+        partner={partner}
       />
       {/* Its own module's, not the header's: a new count sets the subtitle and nothing else. */}
       {NavBarTitle && (
@@ -248,7 +259,9 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
               : done || assets.length > 0
                 ? album?.owner
                   ? `${itemCount(assets.length)} · Shared by ${album.owner.name}`
-                  : itemCount(assets.length)
+                  : partner?.since
+                    ? `${itemCount(assets.length)} · From ${dayTitle(partner.since)}`
+                    : itemCount(assets.length)
                 : undefined
           }
           dark={overPhotos}
@@ -312,7 +325,9 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
                     ? 'Nothing deleted on your server'
                     : inArchive
                       ? 'Nothing archived'
-                      : filter === 'all'
+                      : partner && filter === 'all'
+                        ? `${partner.person.name} has no photos to share yet`
+                        : filter === 'all'
                         ? 'No photos yet'
                         : 'Nothing matches this filter'}
                 </Text>
@@ -362,6 +377,8 @@ interface GridHeaderProps {
   picked: { theirs: number; mine: string[]; removable: string[] }
   /** The grid shows the archive: Select unarchives rather than archives. */
   inArchive: boolean
+  /** The library someone shares with the account, where the grid shows one. */
+  partner: Partner | null
 }
 
 /**
@@ -389,6 +406,7 @@ const GridHeader = memo(function GridHeader({
   shared,
   picked,
   inArchive,
+  partner,
 }: GridHeaderProps) {
   const screenOptions = useMemo(
     () => ({
@@ -425,6 +443,24 @@ const GridHeader = memo(function GridHeader({
               </Stack.Toolbar.MenuAction>
               <Stack.Toolbar.MenuAction icon="trash" destructive onPress={() => void deleteForever(trashedIds(), 'Delete All')}>
                 Delete All
+              </Stack.Toolbar.MenuAction>
+            </Stack.Toolbar.Menu>
+          )}
+          {partner && (
+            <Stack.Toolbar.Menu inline>
+              <Stack.Toolbar.MenuAction
+                icon="photo.on.rectangle"
+                isOn={partner.inPhotos}
+                onPress={() => void setShowInLibrary(partner, !partner.inPhotos)}
+              >
+                Show in Library
+              </Stack.Toolbar.MenuAction>
+              <Stack.Toolbar.MenuAction
+                icon="rectangle.portrait.and.arrow.right"
+                destructive
+                onPress={() => confirmStopSeeing(partner, () => router.back())}
+              >
+                Stop Seeing
               </Stack.Toolbar.MenuAction>
             </Stack.Toolbar.Menu>
           )}
@@ -530,13 +566,13 @@ const GridHeader = memo(function GridHeader({
                   Save to Library
                 </Stack.Toolbar.MenuAction>
               )}
-              <Stack.Toolbar.Menu title="Add to Album" icon="rectangle.stack.badge.plus" disabled={album !== null && picked.mine.length === 0}>
+              <Stack.Toolbar.Menu title="Add to Album" icon="rectangle.stack.badge.plus" disabled={picked.mine.length === 0}>
                 {addable.map((a) => (
                   <Stack.Toolbar.MenuAction
                     key={a.id}
                     icon={a.id === 'new' ? 'plus' : undefined}
                     onPress={() => {
-                      void addTo(album ? picked.mine : selectedIds, a.id)
+                      void addTo(picked.mine, a.id)
                       onDone()
                     }}
                   >
@@ -546,9 +582,9 @@ const GridHeader = memo(function GridHeader({
               </Stack.Toolbar.Menu>
               <Stack.Toolbar.MenuAction
                 icon="archivebox"
-                disabled={album !== null && picked.mine.length === 0}
+                disabled={picked.mine.length === 0}
                 onPress={() => {
-                  void setArchived(album ? picked.mine : selectedIds, !inArchive)
+                  void setArchived(picked.mine, !inArchive)
                   onDone()
                 }}
               >
@@ -633,9 +669,9 @@ const GridHeader = memo(function GridHeader({
             <Stack.Toolbar.Button
               icon="trash"
               accessibilityLabel="Delete"
-              disabled={selectedIds.length === 0}
+              disabled={picked.mine.length === 0}
               onPress={async () => {
-                if (await deleteAssets(selectedIds)) onDone()
+                if (await deleteAssets(picked.mine)) onDone()
               }}
             />
           )}
