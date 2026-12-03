@@ -139,14 +139,12 @@ export function drag(f: Flight, dx: number, dy: number) {
 }
 
 /** A drag let go of short of closing: back to rest, and the pages again. */
-export function flyBack(f: Flight, landed: () => void) {
+export function flyBack(f: Flight) {
   'worklet'
   const to = f.rest.value
   const finished = (ok?: boolean) => {
     'worklet'
-    if (!ok) return
-    settle(f)
-    runOnJS(landed)()
+    if (ok) settle(f)
   }
   f.x.value = withSpring(to.x, RETURN)
   f.y.value = withSpring(to.y, RETURN)

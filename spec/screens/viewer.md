@@ -70,13 +70,14 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
     shrinks into its frame again, over a quarter of a second. Opened from the grid, it flies into
     its frame.
   - **Photos' controls, not the system's:** one glass bar over the foot of the framed video:
-    play or pause, the scrubber (a drag along it seeks, holding the pager still), captions where
+    play or pause, the scrubber (a drag along it seeks, never turning the page), captions where
     the video has a track of them, and sound on or off (muted once, the next video starts muted
     until the app closes). No dimming, no skip buttons, nothing over the title. The bar comes and
-    goes with the viewer's bars; it is Liquid Glass, as Photos' is, and each time it shows it is
-    a new glass view, glass from its creation as the title capsule is (glass switched on in an
-    existing view never rendered); hiding takes the effect away in place, and only what is on it
-    fades. Played to its end, Play starts it again from the beginning.
+    goes with the viewer's bars; it is Liquid Glass, as Photos' is, drawn over the pager like the
+    title and the pills and sliding with it as a swipe carries the video (glass inside the page
+    never rendered); each time it shows it is a new glass view, glass from its creation, and
+    hiding takes the effect away in place, only what is on it fading. Played to its end, Play
+    starts it again from the beginning.
 
 ## Differs by platform
 
