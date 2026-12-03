@@ -1,4 +1,4 @@
-import type { Account, LibraryStatus, Person, ServerInfo, User } from '@imagery/contracts'
+import type { Account, FederationSettings, LibraryStatus, Person, ServerInfo, User } from '@imagery/contracts'
 import { KeyRound, RefreshCw, UserPlus } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import {
@@ -7,14 +7,16 @@ import {
   checkPlaces,
   confirmMissing,
   createAccount,
+  federationSettings,
   libraryStatus,
   people as fetchPeople,
   saveServerSettings,
   scanNow,
+  replaceFederationKey,
   serverInfo,
   setAccountPassword,
 } from './api.ts'
-import { FormDialog } from './Dialog.tsx'
+import { ConfirmDialog, FormDialog } from './Dialog.tsx'
 import { dayTitle, formatBytes } from './format.ts'
 import { refreshPartners, shareLibrary, showInPhotos, stopSeeing, stopSharingLibrary, usePartners } from './partners.ts'
 import { linkTo } from './router.ts'
@@ -72,6 +74,7 @@ const stateText: Record<LibraryStatus['state'], string> = {
 export function SettingsPage({ user }: { user: User }) {
   const [status, setStatus] = useState<LibraryStatus | null>(null)
   const [info, setInfo] = useState<ServerInfo | null>(null)
+  const [federation, setFederation] = useState<FederationSettings | null>(null)
   const [people, setPeople] = useState<Account[] | null>(null)
   const [checking, setChecking] = useState(false)
   const [placesNote, setPlacesNote] = useState<string | null>(null)
@@ -88,6 +91,7 @@ export function SettingsPage({ user }: { user: User }) {
     setStatus(await libraryStatus())
     if (!user.isAdmin) return
     setInfo(await serverInfo())
+    setFederation(await federationSettings())
     setPeople((await fetchAccounts()).accounts)
   }, [user.isAdmin])
 
@@ -202,6 +206,7 @@ export function SettingsPage({ user }: { user: User }) {
       )}
 
       {user.isAdmin && info && <PublicAddress current={info.publicUrl} onSaved={() => void load()} />}
+      {user.isAdmin && info?.publicUrl && federation && <OtherServers settings={federation} onChanged={setFederation} />}
 
       {places && (
         <Section
@@ -435,6 +440,36 @@ function PartnerSharing() {
         </Section>
       )}
     </>
+  )
+}
+
+/** What other servers know this one by: the key it signs with, replaced every 90 days, or at once. */
+function OtherServers({ settings, onChanged }: { settings: FederationSettings; onChanged: (settings: FederationSettings) => void }) {
+  const [replacing, setReplacing] = useState(false)
+  return (
+    <Section
+      title="Other servers"
+      footer="Other Imagery servers check what this one sends them against its key. A new key is made every 90 days; replace it now if it may have been copied."
+    >
+      <Row label="Server key">
+        <span>{settings.keyCreatedAt === null ? 'None yet' : `Made ${dateFormat.format(settings.keyCreatedAt)}`}</span>
+        <button className="quiet small" onClick={() => setReplacing(true)}>
+          Replace…
+        </button>
+      </Row>
+      {replacing && (
+        <ConfirmDialog
+          title="Replace this server’s key?"
+          message="Other servers take the new key the next time they hear from this one, and stop taking the old one within the hour. Albums shared with people elsewhere carry on as they are."
+          confirm="Replace Key"
+          onConfirm={async () => {
+            onChanged(await replaceFederationKey())
+            toast('This server signs with a new key')
+          }}
+          onClose={() => setReplacing(false)}
+        />
+      )}
+    </Section>
   )
 }
 

@@ -197,6 +197,13 @@ const routes: Route[] = [
   { method: 'delete', path: '/api/links/{id}', summary: 'Turn a link off at once', status: 204 },
   { method: 'get', path: c.api.serverSettings, summary: "The server's settings (admins only)", response: c.ServerSettings },
   { method: 'put', path: c.api.serverSettings, summary: "Change the server's settings (admins only)", request: c.ServerSettings, response: c.ServerSettings },
+  { method: 'get', path: c.api.federationSettings, summary: 'Sharing with people on other servers: the key this server signs with (admins only)', response: c.FederationSettings },
+  {
+    method: 'post',
+    path: c.api.federationKey,
+    summary: "Replace this server's key at once, for a key that may have been copied (admins only)",
+    response: c.FederationSettings,
+  },
   {
     method: 'get',
     path: '/api/s/{token}',

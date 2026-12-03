@@ -10,6 +10,7 @@ import {
   type ApplyOpsResponse,
   type AssetV1,
   federation,
+  type FederationSettings,
   type FeedEvent,
   type InviteV1,
   type KeySet,
@@ -392,6 +393,21 @@ describe('an album shared with someone on another server', () => {
     assert.deepEqual(await statuses(b, bob, { type: 'RemoveFromAlbum', opId: opId(), albumId: id, assetIds: [own.id] }), ['applied'])
     await settle()
     assert.equal((await aliceAlbum(THIRD)).assetIds.length, 1, 'what he added is still his to take out')
+  })
+
+  it('replaces its key at once for an admin, listing only the new one', async () => {
+    const keys = async () => ((await (await a.server.app.request(federation.keys)).json()) as KeySet).keys.map((k) => k.kid)
+    const [before] = await keys()
+    const made = (await a.json<FederationSettings>('GET', api.federationSettings)).keyCreatedAt!
+    const after = await a.json<FederationSettings>('POST', api.federationKey)
+    assert.ok(after.keyCreatedAt! >= made)
+    const now = await keys()
+    assert.equal(now.length, 1)
+    assert.notEqual(now[0], before)
+    assert.equal(now[0], `https://a.test#${a.server.federation.key.id}`, 'and signs with it')
+    await a.json('POST', api.users, { name: 'Dana', password: 'fourth horse' })
+    const dana = await signIn(a, 'Dana', 'fourth horse')
+    assert.equal((await as(a, dana, () => a.request('POST', api.federationKey))).status, 403, 'admins only')
   })
 
   it('sends a request again for two weeks, and gives it up sooner only when Imagery refuses it', async () => {

@@ -85,6 +85,7 @@ export function createServer(config: Config): Server {
       const daily = () => {
         compactFeed(db)
         uploads.sweep()
+        federation.rotateKeyIfDue()
       }
       daily()
       compaction = setInterval(daily, 24 * 60 * 60_000)

@@ -65,4 +65,5 @@ profile picture.
 - **Web:** the web app is the server's own; it signs in there and uploads instead (the bar's
   Upload, or a drop anywhere on the page). Its Settings page has the account and its password,
   the server's list of places with Check for Update, and for an admin the library's health, the
-  disk and the accounts.
+  disk, the accounts, the public address, and once there is one, Other servers: the server's key,
+  when it was made, and Replace… (confirmed) for a key that may have been copied.

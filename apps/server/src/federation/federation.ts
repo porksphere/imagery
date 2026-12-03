@@ -4,7 +4,7 @@ import { type Address, FEDERATION_VERSION, federation, type KeySet, ServerKey, W
 import { HttpError } from '../auth.ts'
 import { type Db, getState } from '../db.ts'
 import { addressDomain, handleOf } from '../people.ts'
-import { loadSigningKey, publicKeyOf, publishedKey, SignatureError, type Signer, type SigningKey, signRequest, verifyRequest } from './signatures.ts'
+import { KeyRing, publicKeyOf, SignatureError, type Signer, type SigningKey, signRequest, verifyRequest } from './signatures.ts'
 
 /** Someone on another server, as their domain's `.well-known` answered for them. */
 export interface Discovered {
@@ -34,7 +34,7 @@ export class Federation {
   readonly #db: Db
   readonly #keyFile: string
   readonly #fetch: (url: string, init: RequestInit) => Promise<Response>
-  #key: SigningKey | null = null
+  #ring: KeyRing | null = null
   readonly #keys = new Map<string, { at: number; instance: string; keys: Map<string, KeyObject> }>()
   readonly #discovered = new Map<string, { at: number; person: Discovered }>()
 
@@ -44,9 +44,29 @@ export class Federation {
     this.#fetch = fetchImpl ?? ((url, init) => fetch(url, init))
   }
 
+  get #keyRing(): KeyRing {
+    this.#ring ??= new KeyRing(this.#keyFile)
+    return this.#ring
+  }
+
+  /** The key this server signs with. */
   get key(): SigningKey {
-    this.#key ??= loadSigningKey(this.#keyFile)
-    return this.#key
+    return this.#keyRing.current
+  }
+
+  /** A new key from now on, the old one out of the key set at once: for a key that may have been copied. */
+  replaceKey(): SigningKey {
+    return this.#keyRing.replace(true)
+  }
+
+  /** When the key this server signs with was made, for a server other servers can reach. */
+  keyCreatedAt(): number | null {
+    return this.server() ? this.key.createdAt : null
+  }
+
+  /** The daily turn of the server's keys, for a server other servers can reach. */
+  rotateKeyIfDue(): void {
+    if (this.server()) this.#keyRing.rotateIfDue()
   }
 
   /** The server's public address, without which no other server can reach it or check what it signs. */
@@ -78,7 +98,7 @@ export class Federation {
   /** The keys this server signs with, as other servers check them. */
   keySet(): KeySet | null {
     const server = this.server()
-    return server ? { keys: [publishedKey(server, this.key)] } : null
+    return server ? { keys: this.#keyRing.published(server) } : null
   }
 
   /** The account here a handle names, matched as addresses are, without case. */

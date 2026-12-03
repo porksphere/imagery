@@ -596,6 +596,13 @@ export const ServerSettings = z.object({
 })
 export type ServerSettings = z.infer<typeof ServerSettings>
 
+/** Sharing with people on other servers, as an admin sees it (admins only). */
+export const FederationSettings = z.object({
+  /** When the key this server signs with was made: a new one comes every 90 days. None without a public address. */
+  keyCreatedAt: z.number().nullable(),
+})
+export type FederationSettings = z.infer<typeof FederationSettings>
+
 export const LibraryStatus = z.object({
   state: LibraryState,
   assets: z.number().int(),
@@ -711,6 +718,9 @@ export const api = {
   myPassword: '/api/auth/me/password',
   serverInfo: '/api/server',
   serverSettings: '/api/server/settings',
+  federationSettings: '/api/server/federation',
+  /** POST: a new key at once, the old one taken out of the key set, for a key that may have been copied. */
+  federationKey: '/api/server/federation/key',
   links: '/api/links',
   link: (id: string) => `/api/links/${id}`,
   share: (token: string) => `/api/s/${token}`,

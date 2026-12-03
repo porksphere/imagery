@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { generateKeyPairSync } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, describe, it } from 'node:test'
-import { loadSigningKey, publicKeyOf, publishedKey, signRequest, verifyRequest } from './signatures.ts'
+import { KeyRing, publicKeyOf, publishedKey, RETIRED_FOR_MS, ROTATE_EVERY_MS, signRequest, verifyRequest } from './signatures.ts'
 
 describe('signatures between servers', () => {
   const dir = mkdtempSync(join(tmpdir(), 'imagery-keys-'))
   after(() => rmSync(dir, { recursive: true, force: true }))
-  const key = loadSigningKey(join(dir, 'key.json'))
+  const key = new KeyRing(join(dir, 'key.json')).current
   const published = publishedKey('https://a.test', key)
   const lookup = async (server: string, keyid: string) => (server === 'https://a.test' && keyid === published.kid ? publicKeyOf(published) : null)
   const uri = 'https://b.test/federation/v1/invites?x=1'
@@ -22,7 +23,42 @@ describe('signatures between servers', () => {
   })
 
   it('keeps the same key across starts', () => {
-    assert.equal(loadSigningKey(join(dir, 'key.json')).x, key.x)
+    assert.equal(new KeyRing(join(dir, 'key.json')).current.x, key.x)
+  })
+
+  it('reads a key file from before keys were replaced', () => {
+    const file = join(dir, 'old.json')
+    const pem = generateKeyPairSync('ed25519').privateKey.export({ format: 'pem', type: 'pkcs8' })
+    writeFileSync(file, JSON.stringify({ kid: 'abc', privateKey: pem }))
+    const ring = new KeyRing(file)
+    assert.equal(ring.current.id, 'abc')
+    assert.equal(ring.current.createdAt, statSync(file).mtimeMs)
+  })
+
+  it('replaces its key every 90 days, listing the old one a day longer', () => {
+    const file = join(dir, 'turning.json')
+    const ring = new KeyRing(file)
+    const first = ring.current
+    const day = (n: number) => first.createdAt + n * 24 * 60 * 60_000
+    ring.rotateIfDue(day(89))
+    assert.equal(ring.current.id, first.id)
+    const turned = day(90)
+    ring.rotateIfDue(turned)
+    assert.notEqual(ring.current.id, first.id)
+    assert.equal(turned - first.createdAt, ROTATE_EVERY_MS)
+    assert.deepEqual(ring.published('https://a.test', turned + 1).map((k) => k.kid), [`https://a.test#${first.id}`, `https://a.test#${ring.current.id}`])
+    assert.deepEqual(new KeyRing(file).published('https://a.test', turned + 1).length, 2, 'kept across starts')
+    ring.rotateIfDue(turned + RETIRED_FOR_MS)
+    assert.deepEqual(ring.published('https://a.test', turned + RETIRED_FOR_MS).map((k) => k.kid), [`https://a.test#${ring.current.id}`])
+    assert.equal((JSON.parse(readFileSync(file, 'utf8')) as { keys: unknown[] }).keys.length, 1, 'and let go of')
+  })
+
+  it('replaced at once, lists only the new key', () => {
+    const ring = new KeyRing(join(dir, 'leaked.json'))
+    const old = ring.current
+    const now = ring.replace(true)
+    assert.notEqual(now.id, old.id)
+    assert.deepEqual(ring.published('https://a.test').map((k) => k.kid), [`https://a.test#${now.id}`])
   })
 
   it('publishes the key under the id a signature names, as Open Cloud Mesh asks', () => {

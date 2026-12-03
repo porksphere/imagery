@@ -358,9 +358,13 @@ alice@…" label.
 ### Between servers, as built
 
 - **Who a server is:** its public address (Settings → Sharing), its library's id (`library.json`,
-  so a rebuilt database is still the same server), and an Ed25519 key kept beside the database
-  (`federation-key.json`). `GET /.well-known/imagery` answers with all three, and with `?user=bob`
-  the account's name and address too. A server with no public address answers nothing and shares
+  so a rebuilt database is still the same server), and its Ed25519 keys, kept beside the database
+  (`federation-key.json`). `GET /.well-known/imagery` answers with the address, the id and where
+  the keys are, and with `?user=bob` the account's name and address too. A new key comes every 90
+  days, the old one listed a day longer for what it signed just before (`KeyRing`); an admin can
+  replace it at once (Settings → Other servers), which takes the old one out of the key set, for a
+  key that may have been copied. A grant is bound to the server and its library, not to a key, so
+  nothing shared notices. A server with no public address answers nothing and shares
   with no one elsewhere. Addresses take the host of the public address, port included.
 - **Signatures:** every request between servers is signed (RFC 9421, `federation/signatures.ts`),
   as Open Cloud Mesh's profile has it: the method, the target URI as the sender addressed it, and

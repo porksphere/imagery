@@ -24,6 +24,7 @@ import {
   type GuestUploadResponse,
   type JoinShareResponse,
   type ServerSettings,
+  type FederationSettings,
   type ShareLink,
   type ShareLinkList,
   type ShareView,
@@ -108,6 +109,8 @@ export const updateLink = (id: string, patch: UpdateLinkRequest) => call<ShareLi
 export const revokeLink = (id: string) => call<void>('DELETE', api.link(id))
 export const serverSettings = () => call<ServerSettings>('GET', api.serverSettings)
 export const saveServerSettings = (settings: ServerSettings) => call<ServerSettings>('PUT', api.serverSettings, settings)
+export const federationSettings = () => call<FederationSettings>('GET', api.federationSettings)
+export const replaceFederationKey = () => call<FederationSettings>('POST', api.federationKey)
 
 /** A link's address: at the server's public address where one is set, else at the address this page was opened at. */
 export const linkUrl = (link: ShareLink) => link.url ?? `${location.origin}/s/${link.token}`

@@ -19,6 +19,7 @@ import {
   FederatedInvite,
   FederatedPing,
   FederatedRevoked,
+  type FederationSettings,
   federation,
   type FeedEvent,
   CreateUploadRequest,
@@ -294,6 +295,16 @@ export function createApp(server: Server): Hono<Env> {
     if (body.publicUrl && !/^https?:\/\//.test(body.publicUrl)) throw new HttpError(400, 'the public address starts with https:// or http://')
     setPublicUrl(db, body.publicUrl)
     return c.json({ publicUrl: publicUrl(db) })
+  })
+
+  const federationSettings = (): FederationSettings => ({ keyCreatedAt: fed.keyCreatedAt() })
+
+  app.get(api.federationSettings, authed, admin, (c) => c.json(federationSettings()))
+
+  app.post(api.federationKey, authed, admin, (c) => {
+    if (!fed.server()) throw new HttpError(409, 'this server has no public address, so no other server knows its key')
+    fed.replaceKey()
+    return c.json(federationSettings())
   })
 
   /** A feed as JSON Lines, one event per line, written as it is read. */

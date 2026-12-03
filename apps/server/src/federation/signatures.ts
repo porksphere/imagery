@@ -1,5 +1,5 @@
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject, randomBytes, sign, verify } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { ServerKey } from '@imagery/contracts'
 
@@ -18,25 +18,102 @@ export const SIGNATURE_TAG = 'imagery'
 
 const COMPONENTS = ['"@method"', '"@target-uri"', '"content-digest"', '"content-length"'] as const
 
+const DAY = 24 * 60 * 60_000
+/** A new key every 90 days, so replacing one is something the server does routinely, not only when one leaks. */
+export const ROTATE_EVERY_MS = 90 * DAY
+/** A key replaced on schedule stays in the key set a day, for what was signed with it just before. */
+export const RETIRED_FOR_MS = DAY
+
 export interface SigningKey {
   id: string
   privateKey: KeyObject
   /** The public key's point, as a JWK carries it. */
   x: string
+  createdAt: number
 }
 
-/** The server's key, made on first start and kept beside the database; a new one is fetched by whoever asks. */
-export function loadSigningKey(file: string): SigningKey {
-  if (!existsSync(file)) {
-    const { privateKey } = generateKeyPairSync('ed25519')
-    mkdirSync(dirname(file), { recursive: true })
-    const kid = randomBytes(6).toString('base64url')
-    writeFileSync(file, JSON.stringify({ kid, privateKey: privateKey.export({ format: 'pem', type: 'pkcs8' }) }) + '\n', { mode: 0o600 })
+interface StoredKey {
+  id: string
+  privateKey: string
+  createdAt: number
+  retiredAt?: number
+}
+
+interface HeldKey extends SigningKey {
+  pem: string
+  retiredAt?: number
+}
+
+function held(k: StoredKey): HeldKey {
+  const privateKey = createPrivateKey(k.privateKey)
+  const { x } = createPublicKey(privateKey).export({ format: 'jwk' }) as { x: string }
+  return { id: k.id, privateKey, x, createdAt: k.createdAt, pem: k.privateKey, ...(k.retiredAt === undefined ? {} : { retiredAt: k.retiredAt }) }
+}
+
+function newKey(now: number): HeldKey {
+  const { privateKey } = generateKeyPairSync('ed25519')
+  return held({ id: randomBytes(6).toString('base64url'), privateKey: privateKey.export({ format: 'pem', type: 'pkcs8' }) as string, createdAt: now })
+}
+
+const listed = (now: number) => (k: HeldKey) => k.retiredAt === undefined || now - k.retiredAt < RETIRED_FOR_MS
+
+/**
+ * The server's keys, kept beside the database (a key lost with it is a new one, which other
+ * servers fetch the first time they see it): the one it signs with, and those replaced on schedule
+ * that its key set still lists for a day.
+ */
+export class KeyRing {
+  readonly #file: string
+  #keys: HeldKey[]
+
+  constructor(file: string) {
+    this.#file = file
+    if (!existsSync(file)) {
+      this.#keys = [newKey(Date.now())]
+      this.#save()
+      return
+    }
+    const stored = JSON.parse(readFileSync(file, 'utf8')) as { keys: StoredKey[] } | { kid: string; privateKey: string }
+    // A key file from before keys were replaced: one key, as old as the file.
+    this.#keys = ('keys' in stored ? stored.keys : [{ id: stored.kid, privateKey: stored.privateKey, createdAt: statSync(file).mtimeMs }]).map(held)
   }
-  const stored = JSON.parse(readFileSync(file, 'utf8')) as { kid: string; privateKey: string }
-  const privateKey = createPrivateKey(stored.privateKey)
-  const jwk = createPublicKey(privateKey).export({ format: 'jwk' }) as { x: string }
-  return { id: stored.kid, privateKey, x: jwk.x }
+
+  /** The key the server signs with. */
+  get current(): SigningKey {
+    return this.#keys.findLast((k) => k.retiredAt === undefined)!
+  }
+
+  /** The keys other servers may check a signature against, under the server's address. */
+  published(server: string, now = Date.now()): ServerKey[] {
+    return this.#keys.filter(listed(now)).map((k) => publishedKey(server, k))
+  }
+
+  /**
+   * Signs with a new key from now on. `atOnce`, for a key that may have been copied, takes the old
+   * ones out of the key set at once; otherwise they stay a day.
+   */
+  replace(atOnce: boolean, now = Date.now()): SigningKey {
+    const old = atOnce ? [] : this.#keys.map((k) => ({ ...k, retiredAt: k.retiredAt ?? now }))
+    this.#keys = [...old, newKey(now)]
+    this.#save()
+    return this.current
+  }
+
+  /** On the daily timer: a new key once the one in use is old enough, and replaced ones let go once nothing they signed can still arrive. */
+  rotateIfDue(now = Date.now()): void {
+    if (now - this.current.createdAt >= ROTATE_EVERY_MS) this.replace(false, now)
+    const kept = this.#keys.filter(listed(now))
+    if (kept.length === this.#keys.length) return
+    this.#keys = kept
+    this.#save()
+  }
+
+  #save(): void {
+    const keys: StoredKey[] = this.#keys.map((k) => ({ id: k.id, privateKey: k.pem, createdAt: k.createdAt, ...(k.retiredAt === undefined ? {} : { retiredAt: k.retiredAt }) }))
+    mkdirSync(dirname(this.#file), { recursive: true })
+    writeFileSync(`${this.#file}.new`, JSON.stringify({ keys }, null, 2) + '\n', { mode: 0o600 })
+    renameSync(`${this.#file}.new`, this.#file)
+  }
 }
 
 /** A key as the server's key set publishes it, its `kid` naming the server it belongs to. */
