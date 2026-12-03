@@ -134,6 +134,9 @@ describe('share links', () => {
     assert.equal((await anon('POST', `${api.share(collect.token)}/uploads`, { body: { files: [] } })).status, 401)
 
     const photo = await makePhoto(h.server, outside('sams-tram.jpg'), { color: { r: 250, g: 200, b: 0 }, tags: LISBON })
+    h.server.config.keepFreeBytes = Number.MAX_SAFE_INTEGER
+    assert.equal(((await guestUpload(collect.token, sam, photo, 'tram.jpg')) as Response).status, 507, 'never past the room kept for the owner')
+    delete h.server.config.keepFreeBytes
     const res = (await guestUpload(collect.token, sam, photo, 'tram.jpg')) as Response
     assert.equal(res.status, 200)
     const { assetId } = (await res.json()) as { assetId: string }

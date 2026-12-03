@@ -30,7 +30,7 @@ import type { LibraryRow } from '../library/library.ts'
 import { joinRel, META_DIR, sanitizeName, toAbs } from '../library/paths.ts'
 import { assetFor, type Viewer } from '../people.ts'
 import type { Uploads } from '../uploads.ts'
-import type { Federation, Verified } from './federation.ts'
+import { type Federation, hostOf, type Verified } from './federation.ts'
 import { ownAddress, rememberPerson } from './home.ts'
 import { sendLater } from './outbox.ts'
 
@@ -66,6 +66,15 @@ const loadShare = (db: Db, id: string) => db.prepare(`${SHARE} WHERE s.id = ?`).
 const libraryOf = (db: Db, userId: string) => (db.prepare('SELECT id FROM library WHERE owner_id = ?').get(userId) as { id: string }).id
 
 const ownerOf = (share: ShareRow): Person => ({ id: share.owner_id, name: share.owner_name, address: share.address })
+
+const inviteOf = (share: ShareRow): InviteV1 => ({
+  id: share.id,
+  name: share.name,
+  owner: ownerOf(share),
+  access: share.access,
+  createdAt: share.created_at,
+  ...(hostOf(share.server) && { server: hostOf(share.server)! }),
+})
 
 /** The account's own share, by its id here: an invitation, or once accepted, an album. */
 function ownShare(db: Db, viewer: Viewer, id: string, accepted: boolean): ShareRow {
@@ -134,9 +143,9 @@ export function acceptInvite(db: Db, user: User, viewer: Viewer, id: string): Al
   })()
 }
 
-/** The account declines an invitation, and with `block`, anything more from that person. */
-export function declineInvite(db: Db, viewer: Viewer, id: string, block: boolean): void {
-  db.transaction(() => {
+/** The account declines an invitation, and with `block`, anything more from that person. Returns the server it came from. */
+export function declineInvite(db: Db, viewer: Viewer, id: string, block: boolean): string {
+  return db.transaction(() => {
     const share = ownShare(db, viewer, id, false)
     db.prepare('DELETE FROM remote_share WHERE id = ?').run(id)
     if (block) {
@@ -147,6 +156,7 @@ export function declineInvite(db: Db, viewer: Viewer, id: string, block: boolean
     }
     sendLater(db, share.server, 'DELETE', federation.grant(share.grant_id))
     recordChangeFor(db, [libraryOf(db, viewer.userId)], id, 'delete', 'invite')
+    return share.server
   })()
 }
 
@@ -162,6 +172,20 @@ function drop(db: Db, share: ShareRow): void {
 
 const cacheDir = (dataDir: string, shareId: string) => join(dataDir, 'remote', shareId)
 
+/** What was kept of a share's photos, once the share is gone. */
+export const forgetShare = (dataDir: string, shareId: string) => rmSync(cacheDir(dataDir, shareId), { recursive: true, force: true })
+
+/**
+ * Takes every album and invitation from a server an admin blocked away from the accounts here,
+ * without a word to it, inside the caller's transaction. Returns the shares, whose kept photos go
+ * once it commits.
+ */
+export function dropSharesFrom(db: Db, blocked: (server: string) => boolean): string[] {
+  const shares = (db.prepare(SHARE).all() as ShareRow[]).filter((share) => blocked(share.server))
+  for (const share of shares) drop(db, share)
+  return shares.map((share) => share.id)
+}
+
 /** The account leaves an album shared from another server; its server is told. */
 export function leaveShare(db: Db, dataDir: string, viewer: Viewer, id: string): void {
   db.transaction(() => {
@@ -169,7 +193,7 @@ export function leaveShare(db: Db, dataDir: string, viewer: Viewer, id: string):
     drop(db, share)
     sendLater(db, share.server, 'DELETE', federation.grant(share.grant_id))
   })()
-  rmSync(cacheDir(dataDir, id), { recursive: true, force: true })
+  forgetShare(dataDir, id)
 }
 
 /** The shares a grant names, as its own server, and only that server, may name them. */
@@ -185,7 +209,7 @@ export function receiveRevoked(db: Db, dataDir: string, signer: Verified, grant:
     for (const share of found) drop(db, share)
     return found
   })()
-  for (const share of shares) rmSync(cacheDir(dataDir, share.id), { recursive: true, force: true })
+  for (const share of shares) forgetShare(dataDir, share.id)
 }
 
 /** Albums changed on the server that sent the ping: each accepted one is read again. */
@@ -273,6 +297,7 @@ function apply(db: Db, shareId: string, events: FeedEvent[]): { again: boolean; 
  * says so.
  */
 export async function pull(fed: Federation, db: Db, dataDir: string, shareId: string): Promise<void> {
+  if (!fed.enabled()) return
   for (let round = 0; round < 3; round++) {
     const share = loadShare(db, shareId)
     if (!share?.accepted_at) return
@@ -284,7 +309,7 @@ export async function pull(fed: Federation, db: Db, dataDir: string, shareId: st
         const fresh = loadShare(db, shareId)
         if (fresh) drop(db, fresh)
       })()
-      rmSync(cacheDir(dataDir, shareId), { recursive: true, force: true })
+      forgetShare(dataDir, shareId)
       return
     }
     if (!res.ok) throw new Error(`${share.server} answered ${res.status}`)
@@ -293,7 +318,7 @@ export async function pull(fed: Federation, db: Db, dataDir: string, shareId: st
       .filter(Boolean)
       .map((line) => FeedEvent.parse(JSON.parse(line)))
     const done = apply(db, shareId, events)
-    if (done.gone) rmSync(cacheDir(dataDir, shareId), { recursive: true, force: true })
+    if (done.gone) forgetShare(dataDir, shareId)
     else for (const id of done.stale) forget(dataDir, shareId, id)
     if (!done.again) return
   }
@@ -412,7 +437,7 @@ export function remoteAlbumFor(db: Db, viewer: Viewer, id: string): AlbumV1 | nu
 export function inviteFor(db: Db, viewer: Viewer, id: string): InviteV1 | null {
   const share = loadShare(db, id)
   if (share?.user_id !== viewer.userId || share.accepted_at !== null) return null
-  return { id: share.id, name: share.name, owner: ownerOf(share), access: share.access, createdAt: share.created_at }
+  return inviteOf(share)
 }
 
 const newestFirst = (a: AssetV1, b: AssetV1) => (a.takenLocal === b.takenLocal ? b.id.localeCompare(a.id) : b.takenLocal.localeCompare(a.takenLocal))
@@ -444,7 +469,7 @@ export function remoteShares(db: Db, viewer: Viewer): { shared: AlbumSummary[]; 
   const invites: InviteV1[] = []
   for (const share of rows) {
     if (share.accepted_at === null) {
-      invites.push({ id: share.id, name: share.name, owner: ownerOf(share), access: share.access, createdAt: share.created_at })
+      invites.push(inviteOf(share))
       continue
     }
     const album = albumOf(db, share)
@@ -566,6 +591,7 @@ const final = (status: number) => status >= 400 && status < 500 && status !== 40
  * read again. One that server refuses for good leaves the album here too.
  */
 export async function contribute(fed: Federation, db: Db, root: string, shareId: string, thenPull: () => void): Promise<void> {
+  if (!fed.enabled()) return
   let sent = false
   const giveUp = (assetId: string) =>
     db.transaction(() => {

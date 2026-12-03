@@ -93,13 +93,14 @@ export function createServer(config: Config): Server {
       // Albums from other servers are read once on start and on a timer, and photos added to them
       // that failed to go are sent again; the outbox is tried again as it falls due.
       const readAll = () => {
+        if (!federation.enabled()) return
         for (const id of acceptedShares(db)) enqueue('pull', id)
         for (const id of unsentContributions(db)) enqueue('contribute', id)
       }
       readAll()
       let minutes = 0
       remote = setInterval(() => {
-        if (outboxDue(db)) enqueue('deliver', 'outbox')
+        if (federation.enabled() && outboxDue(db)) enqueue('deliver', 'outbox')
         if (++minutes % (PULL_EVERY_MS / 60_000) === 0) readAll()
       }, 60_000)
       remote.unref()

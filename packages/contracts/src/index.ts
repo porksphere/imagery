@@ -120,6 +120,8 @@ export const InviteV1 = z.object({
   owner: Person,
   access: PersonAccess,
   createdAt: z.number().int(),
+  /** The host of the server it came from, which an admin can block along with everyone on it. */
+  server: z.string().optional(),
 })
 export type InviteV1 = z.infer<typeof InviteV1>
 
@@ -421,8 +423,11 @@ export type Address = z.infer<typeof Address>
 export const ShareAddressRequest = z.object({ address: Address, access: PersonAccess })
 export type ShareAddressRequest = z.infer<typeof ShareAddressRequest>
 
-/** Declines an album someone on another server wants to share, and with `block` anything more from them. */
-export const DeclineInviteRequest = z.object({ block: z.boolean().default(false) })
+/**
+ * Declines an album someone on another server wants to share, and with `block` anything more from
+ * them; with `blockServer`, an admin's, anything more from anyone on their server.
+ */
+export const DeclineInviteRequest = z.object({ block: z.boolean().default(false), blockServer: z.boolean().default(false) })
 export type DeclineInviteRequest = z.infer<typeof DeclineInviteRequest>
 
 /** A partner's library as you see it, with what it holds for a card: how many photos, and the newest. */
@@ -596,12 +601,36 @@ export const ServerSettings = z.object({
 })
 export type ServerSettings = z.infer<typeof ServerSettings>
 
+/** Another server, as an admin sees it: what is shared with people on it and from them, or that it is blocked. */
+export const FederatedServer = z.object({
+  /** Its host name, which is what a block names: a block covers the host's subdomains too. */
+  host: z.string(),
+  /** Albums here shared with people on it, invitations included. */
+  sharedTo: z.number().int(),
+  /** Albums from people on it that accounts here hold, invitations included. */
+  sharedFrom: z.number().int(),
+  blockedAt: z.number().int().nullable(),
+})
+export type FederatedServer = z.infer<typeof FederatedServer>
+
 /** Sharing with people on other servers, as an admin sees it (admins only). */
 export const FederationSettings = z.object({
+  /** Whether this server shares with other servers at all. Off, nothing is sent or taken, and nothing is lost. */
+  enabled: z.boolean(),
   /** When the key this server signs with was made: a new one comes every 90 days. None without a public address. */
   keyCreatedAt: z.number().nullable(),
+  /** The servers this one shares with or has blocked, by host. */
+  servers: z.array(FederatedServer),
 })
 export type FederationSettings = z.infer<typeof FederationSettings>
+
+/** Turns sharing with other servers on or off. */
+export const FederationSwitch = z.object({ enabled: z.boolean() })
+export type FederationSwitch = z.infer<typeof FederationSwitch>
+
+/** Blocks a server, named by its host, its address, or anyone's address on it. */
+export const BlockServerRequest = z.object({ server: z.string().trim().min(1).max(320) })
+export type BlockServerRequest = z.infer<typeof BlockServerRequest>
 
 export const LibraryStatus = z.object({
   state: LibraryState,
@@ -721,6 +750,8 @@ export const api = {
   federationSettings: '/api/server/federation',
   /** POST: a new key at once, the old one taken out of the key set, for a key that may have been copied. */
   federationKey: '/api/server/federation/key',
+  /** POST to block a server; DELETE `/:host` to let it in again. */
+  blockedServers: '/api/server/federation/blocked',
   links: '/api/links',
   link: (id: string) => `/api/links/${id}`,
   share: (token: string) => `/api/s/${token}`,

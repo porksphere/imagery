@@ -501,6 +501,13 @@ const migrations: string[] = [
   CREATE TRIGGER remote_contact_gone AFTER DELETE ON remote_contact
   BEGIN ${queueFromTrigger('remote', 'SELECT id FROM library WHERE owner_id = OLD.user_id')} END;
   `,
+  `
+  -- Servers an admin blocked, by host name: a block covers the host's subdomains too.
+  CREATE TABLE blocked_server (
+    host TEXT PRIMARY KEY,
+    blocked_at INTEGER NOT NULL
+  );
+  `,
 ]
 
 /**

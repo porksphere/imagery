@@ -161,6 +161,14 @@ function endGrant(db: Db, folder: Library, grant: GrantRow, enqueue: (kind: JobK
   enqueue('album', grant.album_id)
 }
 
+/**
+ * Ends every grant given to someone on a server an admin blocked, inside the caller's transaction,
+ * without a word to it: what it asks for next it is told is not there, and it drops the album.
+ */
+export function endGrantsTo(db: Db, folder: Library, blocked: (server: string) => boolean, enqueue: (kind: JobKind, id: string) => void): void {
+  for (const grant of (db.prepare(GRANT).all() as GrantRow[]).filter((g) => blocked(g.server))) endGrant(db, folder, grant, enqueue)
+}
+
 /** The owner takes someone on another server out of the album, and what they added with them; their server is told, and drops it. */
 export function revokeRemote(db: Db, folder: Library, owner: User, albumId: string, personId: string, enqueue: (kind: JobKind, id: string) => void): void {
   const viewer = viewerOf(db, owner)
@@ -226,6 +234,42 @@ export function remoteUploader(db: Db, signer: Verified, id: string): Uploader {
       dir: joinRel(album.folder, 'Contributions', sanitizeName(album.name, 'Album'), sanitizeName(grant.address, 'Someone')),
       remote: grant.person_id,
     },
+  }
+}
+
+const GiB = 1024 ** 3
+
+/**
+ * What people on other servers may add to albums here, at their owners' expense: each person to each
+ * album, and everyone on one server together, across every album here. More generous than a link's
+ * guests get, since each of them was invited by name.
+ */
+export const REMOTE_CONTRIBUTION_LIMITS = {
+  maxItemsPerPerson: 5000,
+  maxBytesPerPerson: 50 * GiB,
+  maxBytesPerServer: 250 * GiB,
+  maxFileBytes: 4 * GiB,
+} as const
+
+/** Refuses an upload from someone on another server that would take them, or their server, past what albums here take. */
+export function checkRemoteRoom(db: Db, signer: Verified, uploader: Uploader, sizes: number[]): void {
+  const limits = REMOTE_CONTRIBUTION_LIMITS
+  const { albumId, remote } = uploader.contributor!
+  if (sizes.some((size) => size > limits.maxFileBytes)) throw new HttpError(413, 'a file is larger than an album here takes')
+  // Each photo once, though it may be in several albums.
+  const added = (where: string, ...args: string[]) =>
+    db
+      .prepare(
+        `SELECT count(*) AS items, coalesce(sum((SELECT sum(f.size) FROM asset_file f WHERE f.asset_id = a.asset_id)), 0) AS bytes
+         FROM (SELECT DISTINCT m.asset_id FROM album_asset m JOIN remote_person p ON p.id = m.added_by_remote WHERE ${where}) a`,
+      )
+      .get(...args) as { items: number; bytes: number }
+  const bytes = sizes.reduce((sum, size) => sum + size, 0)
+  const theirs = added('m.album_id = ? AND p.id = ?', albumId, remote!)
+  if (theirs.items + 1 > limits.maxItemsPerPerson) throw new HttpError(413, `they have added the ${limits.maxItemsPerPerson} photos an album here takes from each person`)
+  if (theirs.bytes + bytes > limits.maxBytesPerPerson) throw new HttpError(413, 'they have added as much as an album here takes from each person')
+  if (added('p.server = ?', signer.server).bytes + bytes > limits.maxBytesPerServer) {
+    throw new HttpError(413, `people on ${new URL(signer.server).host} have added as much as this server takes from them`)
   }
 }
 
@@ -295,7 +339,7 @@ export async function* grantFeedFrom(db: Db, grant: GrantRow, cursor: string): A
 /** The 'ping' job: tells a grant's server its album changed. Lost, it costs a pull at that server's next look. */
 export async function ping(fed: Federation, db: Db, grantId: string): Promise<void> {
   const grant = loadGrant(db, grantId)
-  if (!grant?.accepted_at) return
+  if (!grant?.accepted_at || !fed.enabled()) return
   try {
     const res = await fed.request(`${grant.server}${federation.pings}`, 'POST', { grants: [grantId] })
     await res.body?.cancel()

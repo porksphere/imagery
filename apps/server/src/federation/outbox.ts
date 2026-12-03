@@ -44,6 +44,7 @@ export const outboxDue = (db: Db) => db.prepare('SELECT 1 FROM outbox WHERE next
  * ends it, once Imagery is what answers at that address.
  */
 export async function deliver(federation: Federation, db: Db, pull: (shareId: string) => void): Promise<void> {
+  if (!federation.enabled()) return
   const due = db.prepare('SELECT * FROM outbox WHERE next_at <= ? ORDER BY id').all(Date.now()) as OutboxRow[]
   for (const row of due) {
     let status = 0

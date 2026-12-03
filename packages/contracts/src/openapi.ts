@@ -91,7 +91,7 @@ const routes: Route[] = [
   {
     method: 'post',
     path: '/api/invites/{id}/decline',
-    summary: 'Decline an album someone on another server shares with you, and with block anything more from them',
+    summary: 'Decline an album someone on another server shares with you, with block anything more from them, and with blockServer (admins only) anything more from their server',
     request: c.DeclineInviteRequest,
     status: 204,
   },
@@ -197,7 +197,27 @@ const routes: Route[] = [
   { method: 'delete', path: '/api/links/{id}', summary: 'Turn a link off at once', status: 204 },
   { method: 'get', path: c.api.serverSettings, summary: "The server's settings (admins only)", response: c.ServerSettings },
   { method: 'put', path: c.api.serverSettings, summary: "Change the server's settings (admins only)", request: c.ServerSettings, response: c.ServerSettings },
-  { method: 'get', path: c.api.federationSettings, summary: 'Sharing with people on other servers: the key this server signs with (admins only)', response: c.FederationSettings },
+  {
+    method: 'get',
+    path: c.api.federationSettings,
+    summary: 'Sharing with people on other servers: whether it is on, the key this server signs with, and the servers it shares with or has blocked (admins only)',
+    response: c.FederationSettings,
+  },
+  {
+    method: 'put',
+    path: c.api.federationSettings,
+    summary: 'Turn sharing with other servers on or off; off, nothing is sent or taken, and nothing is lost (admins only)',
+    request: c.FederationSwitch,
+    response: c.FederationSettings,
+  },
+  {
+    method: 'post',
+    path: c.api.blockedServers,
+    summary: 'Block a server and its subdomains: what is shared with people on it ends, and what they shared goes, without a word to it (admins only)',
+    request: c.BlockServerRequest,
+    response: c.FederationSettings,
+  },
+  { method: 'delete', path: '/api/server/federation/blocked/{host}', summary: 'Let a blocked server in again (admins only)', response: c.FederationSettings },
   {
     method: 'post',
     path: c.api.federationKey,

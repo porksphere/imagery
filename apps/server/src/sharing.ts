@@ -1,6 +1,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { statfs } from 'node:fs/promises'
 import type { CreateLinkRequest, PlaceV1, SharedAsset, ShareGuest, ShareLink, ShareLinkList, ShareView, UpdateLinkRequest, User } from '@imagery/contracts'
 import { hashPassword, HttpError, ownLibrary, verifyPassword, visibleLibraries } from './auth.ts'
+import type { Config } from './config.ts'
 import { audienceOf, type Db, getState, recordChange, recordChangeFor, setState } from './db.ts'
 import { sha256, uuidv7 } from './ids.ts'
 import type { JobKind } from './jobs.ts'
@@ -20,6 +22,18 @@ export const COLLECT_LINK_DEFAULTS = {
   maxBytesPerLink: 50 * GiB,
   maxFileBytes: 4 * GiB,
 } as const
+
+/**
+ * Refuses an upload from outside the library's accounts (a guest's, or one from another server) that
+ * would leave its disk with less room than the accounts' own photos are kept. Not for good: a 507,
+ * which a server sending it tries again later.
+ */
+export async function checkDiskRoom(config: Pick<Config, 'libraryRoot' | 'keepFreeBytes'>, sizes: number[]): Promise<void> {
+  const disk = await statfs(config.libraryRoot).catch(() => null)
+  if (!disk) return
+  const keep = config.keepFreeBytes ?? Math.min(10 * GiB, (disk.blocks * disk.bsize) / 20)
+  if (disk.bavail * disk.bsize - sizes.reduce((sum, size) => sum + size, 0) < keep) throw new HttpError(507, 'the server is nearly out of room')
+}
 
 export interface GrantRow {
   id: string

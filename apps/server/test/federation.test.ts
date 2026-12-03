@@ -20,7 +20,7 @@ import {
   type TimelineBuckets,
   type WellKnown,
 } from '@imagery/contracts'
-import { acceptedShares } from '../src/federation/member.ts'
+import { acceptedShares, unsentContributions } from '../src/federation/member.ts'
 import { sendLater } from '../src/federation/outbox.ts'
 import type { Server } from '../src/server.ts'
 import { type Harness, harness, makePhoto, outside } from './helpers.ts'
@@ -30,6 +30,8 @@ const opId = () => `op-${Date.now()}-${next++}`
 const ALBUM = '01900000-0000-7000-8000-00000000f001'
 const SECOND = '01900000-0000-7000-8000-00000000f002'
 const THIRD = '01900000-0000-7000-8000-00000000f003'
+const BOBS = '01900000-0000-7000-8000-00000000f004'
+const ERINS = '01900000-0000-7000-8000-00000000f005'
 
 /** Two servers in one process, each reaching the other by its public address. */
 describe('an album shared with someone on another server', () => {
@@ -90,7 +92,8 @@ describe('an album shared with someone on another server', () => {
     for (const e of (await as(b, bob, () => b.feed())).events) {
       if (e.type === 'AssetV1') assets.set(e.data.id, e.data)
       if (e.type === 'AssetDeleteV1') assets.delete(e.data.id)
-      if (e.type === 'AlbumV1') albums.set(e.data.id, e.data)
+      // Albums from others: Bob's own are his server's business.
+      if (e.type === 'AlbumV1' && e.data.owner) albums.set(e.data.id, e.data)
       if (e.type === 'AlbumDeleteV1') albums.delete(e.data.id)
       if (e.type === 'InviteV1') invites.set(e.data.id, e.data)
       if (e.type === 'InviteDeleteV1') invites.delete(e.data.id)
@@ -100,6 +103,8 @@ describe('an album shared with someone on another server', () => {
   const aliceAlbum = async (id = ALBUM) => (await a.json<AlbumDetail>('GET', api.album(id))).album
   const shareWith = (address: string, access: 'view' | 'add' = 'view', album = ALBUM) =>
     a.json<AlbumV1>('POST', api.albumPeople(album), { address, access })
+  const outbox = (h: Harness, to?: string) =>
+    (h.server.db.prepare('SELECT count(*) AS n FROM outbox WHERE ? IS NULL OR server = ?').get(to ?? null, to ?? null) as { n: number }).n
 
   before(async () => {
     a = await harness({ fetch })
@@ -395,21 +400,6 @@ describe('an album shared with someone on another server', () => {
     assert.equal((await aliceAlbum(THIRD)).assetIds.length, 1, 'what he added is still his to take out')
   })
 
-  it('replaces its key at once for an admin, listing only the new one', async () => {
-    const keys = async () => ((await (await a.server.app.request(federation.keys)).json()) as KeySet).keys.map((k) => k.kid)
-    const [before] = await keys()
-    const made = (await a.json<FederationSettings>('GET', api.federationSettings)).keyCreatedAt!
-    const after = await a.json<FederationSettings>('POST', api.federationKey)
-    assert.ok(after.keyCreatedAt! >= made)
-    const now = await keys()
-    assert.equal(now.length, 1)
-    assert.notEqual(now[0], before)
-    assert.equal(now[0], `https://a.test#${a.server.federation.key.id}`, 'and signs with it')
-    await a.json('POST', api.users, { name: 'Dana', password: 'fourth horse' })
-    const dana = await signIn(a, 'Dana', 'fourth horse')
-    assert.equal((await as(a, dana, () => a.request('POST', api.federationKey))).status, 403, 'admins only')
-  })
-
   it('sends a request again for two weeks, and gives it up sooner only when Imagery refuses it', async () => {
     const db = b.server.db
     const DAY = 24 * 60 * 60_000
@@ -455,4 +445,149 @@ describe('an album shared with someone on another server', () => {
     assert.equal((await bobs()).albums.size, 0)
     inFront = null
   })
+
+  it('turned off, answers no server and sends nothing, and loses nothing', async () => {
+    a.server.db.prepare('UPDATE outbox SET next_at = 0').run()
+    a.server.jobs.enqueue('deliver', 'outbox')
+    await shareWith('bob@b.test', 'view', THIRD)
+    await settle()
+    assert.equal(outbox(a), 0)
+    const shareId = [...(await bobs()).albums.keys()][0]!
+    assert.ok(shareId, 'accepted at once, as Alice was before')
+
+    assert.equal((await a.json<FederationSettings>('PUT', api.federationSettings, { enabled: false })).enabled, false)
+    assert.equal((await a.server.app.request(federation.wellKnown)).status, 404)
+    assert.equal((await a.server.app.request(federation.keys)).status, 404)
+    assert.equal((await a.request('POST', api.albumPeople(THIRD), { address: 'zed@b.test', access: 'view' })).status, 409)
+    const grant = (b.server.db.prepare('SELECT grant_id FROM remote_share WHERE id = ?').get(shareId) as { grant_id: string }).grant_id
+    assert.equal((await b.server.federation.request(`https://a.test${federation.feed(grant)}`, 'GET')).status, 404, 'signed or not')
+    b.server.jobs.enqueue('pull', shareId)
+    await settle()
+    assert.equal((await bobs()).albums.size, 1, 'a server turned off takes nothing from the servers it shares with')
+
+    await a.request('DELETE', api.albumPerson(THIRD, (await aliceAlbum(THIRD)).sharedWith![0]!.id))
+    await settle()
+    assert.equal(outbox(a), 1, 'what it has to tell them waits')
+    assert.equal((await bobs()).albums.size, 1)
+
+    assert.equal((await a.json<FederationSettings>('PUT', api.federationSettings, { enabled: true })).enabled, true)
+    await settle()
+    assert.equal(outbox(a), 0)
+    assert.equal((await bobs()).albums.size, 0, 'and goes once it is on again')
+  })
+
+  it('blocks a whole server for an admin: what is shared either way ends without a word to it, and nothing more is heard from it', async () => {
+    await shareWith('bob@b.test', 'add', THIRD)
+    await as(b, bob, () => send(b, { type: 'CreateAlbum', opId: opId(), albumId: BOBS, name: 'Bob’s' }))
+    await as(b, bob, () => b.json('POST', api.albumPeople(BOBS), { address: 'alice@a.test', access: 'view' }))
+    await settle()
+    const shareId = [...(await bobs()).albums.keys()][0]!
+    assert.deepEqual((await a.json<FederationSettings>('GET', api.federationSettings)).servers, [{ host: 'b.test', sharedTo: 1, sharedFrom: 1, blockedAt: null }])
+    assert.equal((await a.json<AlbumList>('GET', api.albums)).invites?.[0]?.server, 'b.test')
+
+    await a.json('POST', api.users, { name: 'Dana', password: 'fourth horse' })
+    const dana = await signIn(a, 'Dana', 'fourth horse')
+    assert.equal((await as(a, dana, () => a.request('POST', api.blockedServers, { server: 'b.test' }))).status, 403, 'admins only')
+    assert.equal((await a.request('POST', api.blockedServers, { server: 'a.test' })).status, 400, 'never this server')
+    const blocked = await a.json<FederationSettings>('POST', api.blockedServers, { server: 'bob@B.test' })
+    assert.deepEqual(blocked.servers.map((x) => [x.host, x.sharedTo, x.sharedFrom, x.blockedAt !== null]), [['b.test', 0, 0, true]])
+    assert.equal((await aliceAlbum(THIRD)).sharedWith, undefined)
+    assert.deepEqual((await a.json<AlbumList>('GET', api.albums)).invites, [])
+    assert.equal(outbox(a, 'https://b.test'), 0, 'nothing is sent to it')
+
+    // Its server is told there is nothing here for it, by Imagery, and lets the album go.
+    b.server.jobs.enqueue('pull', shareId)
+    await settle()
+    assert.equal((await bobs()).albums.size, 0)
+
+    const alice = (await as(b, bob, () => b.json<AlbumDetail>('GET', api.album(BOBS)))).album.sharedWith![0]!.id
+    await as(b, bob, () => b.request('DELETE', api.albumPerson(BOBS, alice)))
+    await as(b, bob, () => b.json('POST', api.albumPeople(BOBS), { address: 'alice@a.test', access: 'view' }))
+    await settle()
+    assert.deepEqual((await a.json<AlbumList>('GET', api.albums)).invites, [], 'nothing more reaches its accounts')
+    assert.equal(outbox(b, 'https://a.test'), 0, 'and its server stops asking')
+    assert.equal((await a.request('POST', api.albumPeople(THIRD), { address: 'bob@b.test', access: 'view' })).status, 403)
+    assert.equal((await a.request('POST', api.albumPeople(THIRD), { address: 'zed@photos.b.test', access: 'view' })).status, 403, 'nor anything under it')
+
+    assert.deepEqual((await a.json<FederationSettings>('DELETE', `${api.blockedServers}/b.test`)).servers, [])
+    await shareWith('bob@b.test', 'view', THIRD)
+    await settle()
+    assert.equal((await bobs()).albums.size, 1, 'let in again, it is shared with as before')
+  })
+
+  it('blocks the server an invitation came from, when an admin declines it so', async () => {
+    await a.json('POST', api.users, { name: 'Erin', password: 'fifth horse' })
+    const erin = await signIn(a, 'Erin', 'fifth horse')
+    await as(a, erin, () => send(a, { type: 'CreateAlbum', opId: opId(), albumId: ERINS, name: 'Erin’s' }))
+    await as(a, erin, () => a.json('POST', api.albumPeople(ERINS), { address: 'alice@b.test', access: 'view' }))
+    await as(a, erin, () => a.json('POST', api.albumPeople(ERINS), { address: 'bob@b.test', access: 'view' }))
+    await settle()
+    const invite = (await b.json<AlbumList>('GET', api.albums)).invites![0]!
+    assert.equal(invite.server, 'a.test')
+    const bobsInvite = (await as(b, bob, () => b.json<AlbumList>('GET', api.albums))).invites!.find((i) => i.owner.name === 'Erin')!
+    assert.equal((await as(b, bob, () => b.request('POST', `${api.invite(bobsInvite.id)}/decline`, { blockServer: true }))).status, 403, 'admins only')
+
+    assert.equal((await b.request('POST', `${api.invite(invite.id)}/decline`, { blockServer: true })).status, 204)
+    const settings = await b.json<FederationSettings>('GET', api.federationSettings)
+    assert.deepEqual(settings.servers.filter((x) => x.blockedAt !== null).map((x) => x.host), ['a.test'])
+    const { albums, invites } = await bobs()
+    assert.equal(albums.size, 0, 'everything from it goes, for every account')
+    assert.equal(invites.size, 0)
+    await b.request('DELETE', `${api.blockedServers}/a.test`)
+  })
+
+  it('takes only so much from people elsewhere, and never the room kept for the owner', async () => {
+    await a.request('DELETE', api.albumPerson(THIRD, (await aliceAlbum(THIRD)).sharedWith![0]!.id))
+    await shareWith('bob@b.test', 'add', THIRD)
+    await settle()
+    const shareId = [...(await bobs()).albums.keys()][0]!
+    const grant = (b.server.db.prepare('SELECT grant_id FROM remote_share WHERE id = ?').get(shareId) as { grant_id: string }).grant_id
+    const tooLarge = await b.server.federation.request(`https://a.test${federation.uploads(grant)}`, 'POST', {
+      files: [{ role: 'original', name: 'huge.mov', size: 5 * 1024 ** 3, checksum: mine.checksum }],
+    })
+    assert.equal(tooLarge.status, 413)
+
+    // His own photo, under the id his rebuilt server gave it.
+    const own = [...(await bobs()).assets.values()].find((x) => x.checksum === mine.checksum && !x.shared)!
+    a.server.config.keepFreeBytes = Number.MAX_SAFE_INTEGER
+    assert.deepEqual(await statuses(b, bob, { type: 'AddToAlbum', opId: opId(), albumId: shareId, assetIds: [own.id] }), ['applied'])
+    await settle()
+    assert.equal((await aliceAlbum(THIRD)).assetIds.length, 1, 'not while the owner’s disk is nearly full')
+    assert.deepEqual(unsentContributions(b.server.db), [shareId], 'and kept to send again')
+    delete a.server.config.keepFreeBytes
+    b.server.jobs.enqueue('contribute', shareId)
+    await settle()
+    assert.equal((await aliceAlbum(THIRD)).assetIds.length, 2)
+  })
+
+  // What Bob's server sends Alice's for the next hour waits too.
+  it('asks a server that sends too many invitations in an hour to wait', async () => {
+    let res: Response | null = null
+    const statuses: number[] = []
+    for (let i = 0; i <= 60 && res?.status !== 429; i++) {
+      await res?.body?.cancel()
+      res = await b.server.federation.request(`https://a.test${federation.invites}`, 'POST', {})
+      statuses.push(res.status)
+    }
+    assert.equal(res!.status, 429)
+    assert.ok(Number(res!.headers.get('retry-after')) > 0)
+    assert.deepEqual(new Set(statuses.slice(0, -1)), new Set([400]), 'each one before it checked and read')
+  })
+
+  // After everything else Alice's server sends: Bob's server finds a new key within a minute, and a
+  // request signed with it before then waits for the outbox to send it again.
+  it('replaces its key at once for an admin, listing only the new one', async () => {
+    const keys = async () => ((await (await a.server.app.request(federation.keys)).json()) as KeySet).keys.map((k) => k.kid)
+    const [before] = await keys()
+    const made = (await a.json<FederationSettings>('GET', api.federationSettings)).keyCreatedAt!
+    const after = await a.json<FederationSettings>('POST', api.federationKey)
+    assert.ok(after.keyCreatedAt! >= made)
+    const now = await keys()
+    assert.equal(now.length, 1)
+    assert.notEqual(now[0], before)
+    assert.equal(now[0], `https://a.test#${a.server.federation.key.id}`, 'and signs with it')
+    const dana = await signIn(a, 'Dana', 'fourth horse')
+    assert.equal((await as(a, dana, () => a.request('POST', api.federationKey))).status, 403, 'admins only')
+  })
+
 })

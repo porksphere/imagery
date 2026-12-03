@@ -232,7 +232,9 @@ someone on the same server, as a family shares one between two phones.
   setting and a link's own override come later too.
 - **Rate limits** per address: ten wrong link passwords in a quarter of an hour, or thirty secrets
   that open nothing, and that address waits (`limits.ts`; signing in has the same limit). Uploads
-  stop before the owner's storage runs out (not yet).
+  stop before the owner's storage runs out: a guest's, or one from another server, that would leave
+  the library's disk with less than 10 GB or a twentieth of it free, whichever is less, is refused
+  until there is room (507, `checkDiskRoom`; `IMAGERY_KEEP_FREE_BYTES` sets the room kept).
 - **Hosted:** anonymous uploads would make the hosted service a host of content from unknown
   people, with the legal duties that brings (takedowns, reporting obligations). So collect links on
   hosted instances require a verified email. Self-hosters choose for themselves.
@@ -346,7 +348,7 @@ sequenceDiagram
 - **Abuse.** Federation is invite-only. There is no follow and no public directory, so a server
   only hears from servers its own users have shared with. Admins can block a server or turn
   federation off. Requests from each remote server are rate-limited, and contributions are capped
-  per grant.
+  per person and per server.
 
 ### On the subscribing server
 
@@ -432,6 +434,26 @@ alice@…" label.
   them through its feed. Each takes the album, its photos and what was kept of them off this server,
   and on the album's server what that person added leaves the album, as on one server, and goes to
   the trash where it was kept only for the album.
+- **Limits:** someone on another server adds at most 5,000 photos and 50 GB to each album, and
+  everyone on one server 250 GB across every album here, 4 GB a file (`REMOTE_CONTRIBUTION_LIMITS`
+  in `federation/home.ts`): more than a link's guest, since each was invited by name. Past them a
+  photo is refused for good (413). One that would leave the library's disk nearly full is refused
+  for now (507), as a guest's is, and sent again. A server sending more than sixty invitations in an
+  hour is asked to wait (429), which its outbox does: each is a row here and a line on someone's
+  screen.
+- **Turning it off** (Settings → Other servers, `PUT /api/server/federation`, on by default): the
+  server answers no other server, as one with no public address doesn't (`.well-known`, its keys
+  and every signed request are 404), sends and reads nothing, and shares with no address elsewhere.
+  Nothing is dropped on either side: other servers keep what they have, since Imagery isn't what
+  answers there, and keep trying; turned on again, what waited is sent and every album read.
+- **Blocking a server** (Settings → Other servers, or Decline and Block on an invitation, where an
+  admin can block its server too; `POST /api/server/federation/blocked`), by host, its subdomains
+  with it. What is shared with people there ends as if each were taken out, what they added leaving
+  with them; the albums and invitations from there leave every account; what waited to be sent there
+  is not sent. It is told nothing: what it asks from then on is answered as if nothing were here,
+  before its keys are fetched, so its server drops the albums as it would albums gone and stops
+  asking. It can't be shared with or looked up. Let in again, nothing comes back by itself. The list
+  is a setting the database holds, as the public address is.
 - **The folder keeps it all,** so either database can be rebuilt (docs/LIBRARY.md): an album file
   names the people elsewhere it is shared with, by the grant they hold, and
   `.imagery/remote/<account>.json` the albums from elsewhere an account holds, what it added to
@@ -442,8 +464,8 @@ alice@…" label.
   The account's server rebuilt reads each album again from the start, under ids of its own. A key
   lost with the database is a new one, which the album's server finds within a minute, and the
   public address is entered again, since it is a setting the database holds.
-- **Not yet:** blocking a whole server, turning federation off, a limit per remote server (storage
-  for contributions included), redeeming a link from another server, and partner sharing across
+- **Not yet:** telling someone why the album's server refused a photo of theirs (it leaves the
+  album here without a word), redeeming a link from another server, and partner sharing across
   servers.
 
 ## "Some other kind of account"

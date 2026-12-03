@@ -2,7 +2,7 @@ import { join } from 'node:path'
 import type { KeyObject } from 'node:crypto'
 import { type Address, FEDERATION_VERSION, federation, type KeySet, ServerKey, WellKnown } from '@imagery/contracts'
 import { HttpError } from '../auth.ts'
-import { type Db, getState } from '../db.ts'
+import { type Db, getState, setState } from '../db.ts'
 import { addressDomain, handleOf } from '../people.ts'
 import { KeyRing, publicKeyOf, SignatureError, type Signer, type SigningKey, signRequest, verifyRequest } from './signatures.ts'
 
@@ -25,6 +25,24 @@ const DISCOVERY_TTL_MS = 10 * 60_000
 const TIMEOUT_MS = 20_000
 /** A part of an upload is 16 MB, which a home connection may take minutes to send. */
 const SENDING_TIMEOUT_MS = 10 * 60_000
+
+/** The host name a server's address, an address's domain or a typed host names, without its port. */
+export function hostOf(server: string): string | null {
+  const bare = server.trim().toLowerCase().replace(/^.*@/, '')
+  try {
+    return new URL(/^[a-z][a-z0-9+.-]*:\/\//.test(bare) ? bare : `https://${bare}`).hostname || null
+  } catch {
+    return null
+  }
+}
+
+/** Whether a host is one of the blocked ones, or under one. */
+export function blockedBy(db: Db, server: string): string | null {
+  const host = hostOf(server)
+  if (!host) return null
+  const blocks = db.prepare('SELECT host FROM blocked_server').all() as { host: string }[]
+  return blocks.find((b) => host === b.host || host.endsWith(`.${b.host}`))?.host ?? null
+}
 
 /**
  * This server as other servers know it (docs/SHARING.md → Between servers): its public address, its
@@ -74,6 +92,28 @@ export class Federation {
     return getState(this.#db, 'public_url')
   }
 
+  /**
+   * Whether this server shares with other servers at all. An admin can turn it off: then it answers
+   * none of them, as a server with no public address doesn't, and sends them nothing, and nothing
+   * shared is lost, so turned on again everything picks up where it was.
+   */
+  enabled(): boolean {
+    return getState(this.#db, 'federation_off') === null
+  }
+
+  setEnabled(on: boolean): void {
+    setState(this.#db, 'federation_off', on ? null : '1')
+  }
+
+  #refuseIfOff(): void {
+    if (!this.enabled()) throw new HttpError(409, 'sharing with other servers is turned off on this server')
+  }
+
+  #refuseIfBlocked(server: string): void {
+    const block = blockedBy(this.#db, server)
+    if (block) throw new HttpError(403, `${block} is blocked on this server`)
+  }
+
   #ownServer(): string {
     const server = this.server()
     if (!server) throw new HttpError(409, 'set this server’s public address first, under Settings → Sharing')
@@ -87,7 +127,7 @@ export class Federation {
   /** What `/.well-known/imagery` answers: this server, and the account asked for where there is one. */
   wellKnown(user?: string): WellKnown | null {
     const server = this.server()
-    if (!server) return null
+    if (!server || !this.enabled()) return null
     const answer: WellKnown = { server, instance: this.instance(), jwksUri: `${server}${federation.keys}`, federation: FEDERATION_VERSION }
     if (user === undefined) return answer
     const account = this.localAccount(user)
@@ -98,7 +138,7 @@ export class Federation {
   /** The keys this server signs with, as other servers check them. */
   keySet(): KeySet | null {
     const server = this.server()
-    return server ? { keys: this.#keyRing.published(server) } : null
+    return server && this.enabled() ? { keys: this.#keyRing.published(server) } : null
   }
 
   /** The account here a handle names, matched as addresses are, without case. */
@@ -116,11 +156,16 @@ export class Federation {
 
   /** Finds someone on another server through their domain. */
   async discover(address: Address): Promise<Discovered> {
-    const cached = this.#discovered.get(address)
-    if (cached && Date.now() - cached.at < DISCOVERY_TTL_MS) return cached.person
     const at = address.lastIndexOf('@')
     const handle = address.slice(0, at)
     const domain = address.slice(at + 1)
+    this.#refuseIfOff()
+    this.#refuseIfBlocked(domain)
+    const cached = this.#discovered.get(address)
+    if (cached && Date.now() - cached.at < DISCOVERY_TTL_MS) {
+      this.#refuseIfBlocked(cached.person.server)
+      return cached.person
+    }
     let res: Response
     try {
       res = await this.#fetch(`https://${domain}${federation.wellKnown}?user=${encodeURIComponent(handle)}`, {
@@ -135,6 +180,7 @@ export class Federation {
     if (!parsed.success || !parsed.data.user) throw new HttpError(404, `${domain} doesn’t answer for Imagery`)
     const known = parsed.data
     const person: Discovered = { address, name: known.user!.name, server: known.server.replace(/\/+$/, ''), instance: known.instance }
+    this.#refuseIfBlocked(person.server)
     this.#discovered.set(address, { at: Date.now(), person })
     return person
   }
@@ -196,6 +242,8 @@ export class Federation {
    */
   async request(url: string, method: string, body?: unknown, headers: Record<string, string> = {}): Promise<Response> {
     const server = this.#ownServer()
+    this.#refuseIfOff()
+    this.#refuseIfBlocked(url)
     const raw = body instanceof Uint8Array
     const bytes = body === undefined ? null : raw ? body : new TextEncoder().encode(JSON.stringify(body))
     const abort = new AbortController()
@@ -216,13 +264,18 @@ export class Federation {
     }
   }
 
-  /** Checks a request another server signed, addressed to this server's public address. */
+  /**
+   * Checks a request another server signed, addressed to this server's public address. A blocked
+   * server is told there is nothing here for it, before its keys are fetched: then it drops what it
+   * was shown of this server's albums, as it would for an album gone.
+   */
   async verify(request: Request, body: Uint8Array): Promise<Verified> {
     const server = this.#ownServer()
     const url = new URL(request.url)
     let instance = ''
     try {
       const signer = await verifyRequest({ method: request.method, uri: `${server}${url.pathname}${url.search}`, headers: request.headers, body }, async (from, keyid) => {
+        if (blockedBy(this.#db, from)) throw new HttpError(404, 'not found')
         const found = await this.#serverKeys(from, keyid)
         instance = found?.instance ?? ''
         return found?.key ?? null

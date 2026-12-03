@@ -12,6 +12,7 @@ import {
   api,
   ApplyOpsRequest,
   AuthStatus,
+  BlockServerRequest,
   ChangePassword,
   CreateLinkRequest,
   DeclineInviteRequest,
@@ -20,6 +21,7 @@ import {
   FederatedPing,
   FederatedRevoked,
   type FederationSettings,
+  FederationSwitch,
   federation,
   type FeedEvent,
   CreateUploadRequest,
@@ -51,6 +53,7 @@ import { openapi } from '@imagery/contracts/openapi'
 import { Limiter, clientAddress } from './limits.ts'
 import { applyOps } from './ops.ts'
 import {
+  checkDiskRoom,
   checkLinkPassword,
   checkRoom,
   contributionsDir,
@@ -77,6 +80,7 @@ import { accountUploader, type Uploader } from './uploads.ts'
 import {
   acceptGrant,
   assetForGrant,
+  checkRemoteRoom,
   grantFeedFrom,
   grantFor,
   isRemoteMember,
@@ -88,6 +92,7 @@ import {
   takeBack,
 } from './federation/home.ts'
 import {
+  acceptedShares,
   acceptInvite,
   declineInvite,
   importRemoteFiles,
@@ -101,7 +106,9 @@ import {
   saveRemote,
   type RemoteMediaKind,
   remoteShares,
+  unsentContributions,
 } from './federation/member.ts'
+import { blockServer, knownServers, unblockServer } from './federation/servers.ts'
 import type { Server } from './server.ts'
 import { toAbs } from './library/paths.ts'
 
@@ -297,9 +304,32 @@ export function createApp(server: Server): Hono<Env> {
     return c.json({ publicUrl: publicUrl(db) })
   })
 
-  const federationSettings = (): FederationSettings => ({ keyCreatedAt: fed.keyCreatedAt() })
+  const federationSettings = (): FederationSettings => ({ enabled: fed.enabled(), keyCreatedAt: fed.keyCreatedAt(), servers: knownServers(db) })
 
   app.get(api.federationSettings, authed, admin, (c) => c.json(federationSettings()))
+
+  app.put(api.federationSettings, authed, admin, async (c) => {
+    const { enabled } = FederationSwitch.parse(await c.req.json())
+    const was = fed.enabled()
+    fed.setEnabled(enabled)
+    // On again: what waited while it was off goes now, rather than on the timers.
+    if (enabled && !was) {
+      enqueue('deliver', 'outbox')
+      for (const id of acceptedShares(db)) enqueue('pull', id)
+      for (const id of unsentContributions(db)) enqueue('contribute', id)
+    }
+    return c.json(federationSettings())
+  })
+
+  app.post(api.blockedServers, authed, admin, async (c) => {
+    blockServer(fed, db, library, config.dataDir, BlockServerRequest.parse(await c.req.json()).server, enqueue)
+    return c.json(federationSettings())
+  })
+
+  app.delete(`${api.blockedServers}/:host`, authed, admin, (c) => {
+    unblockServer(db, c.req.param('host'))
+    return c.json(federationSettings())
+  })
 
   app.post(api.federationKey, authed, admin, (c) => {
     if (!fed.server()) throw new HttpError(409, 'this server has no public address, so no other server knows its key')
@@ -394,8 +424,11 @@ export function createApp(server: Server): Hono<Env> {
   })
 
   app.post(`${api.invite(':id')}/decline`, authed, async (c) => {
-    const { block } = DeclineInviteRequest.parse(await c.req.json().catch(() => ({})))
-    declineInvite(db, viewerOf(db, c.get('user')), c.req.param('id')!, block)
+    const user = c.get('user')
+    const { block, blockServer: wholeServer } = DeclineInviteRequest.parse(await c.req.json().catch(() => ({})))
+    if (wholeServer && !user.isAdmin) throw new HttpError(403, 'only an admin can block a server')
+    const from = declineInvite(db, viewerOf(db, user), c.req.param('id')!, block)
+    if (wholeServer) blockServer(fed, db, library, config.dataDir, from, enqueue)
     return c.body(null, 204)
   })
 
@@ -533,7 +566,11 @@ export function createApp(server: Server): Hono<Env> {
   // A signature checked can mean a key fetched from wherever it claims to be from: an address that
   // keeps sending ones that don't check out waits, as wrong passwords do.
   const badSignatures = new Limiter(30, 15 * 60_000)
+  // Each invitation is a row and a line on someone's screen: a server sending more than this in an
+  // hour is asked to wait, which its outbox does.
+  const invitesFrom = new Limiter(60, 60 * 60_000)
   const signed = async (c: Context) => {
+    if (!fed.enabled()) throw new HttpError(404, 'not found')
     const address = clientAddress(c)
     slowDown(c, badSignatures, address)
     const body = new Uint8Array(await c.req.arrayBuffer())
@@ -548,6 +585,8 @@ export function createApp(server: Server): Hono<Env> {
 
   app.post(federation.invites, async (c) => {
     const { signer, json } = await signed(c)
+    slowDown(c, invitesFrom, signer.server)
+    invitesFrom.fail(signer.server)
     await receiveInvite(fed, db, signer, FederatedInvite.parse(json()))
     return c.body(null, 202)
   })
@@ -595,7 +634,12 @@ export function createApp(server: Server): Hono<Env> {
   // Someone who may add to the album sends a photo of theirs, as an account uploads to its own server.
   app.post(federation.uploads(':id'), async (c) => {
     const { signer, json } = await signed(c)
-    return c.json(uploads.create(remoteUploader(db, signer, c.req.param('id')!), CreateUploadRequest.parse(json())))
+    const body = CreateUploadRequest.parse(json())
+    const sizes = body.files.map((f) => f.size)
+    await checkDiskRoom(config, sizes)
+    const uploader = remoteUploader(db, signer, c.req.param('id')!)
+    checkRemoteRoom(db, signer, uploader, sizes)
+    return c.json(uploads.create(uploader, body))
   })
 
   app.put(`${federation.uploads(':id')}/:uploadId/files/:file/parts/:part`, async (c) => {
@@ -734,7 +778,9 @@ export function createApp(server: Server): Hono<Env> {
     const link = share(c)
     const guest = shareGuest(c, link)
     const body = CreateUploadRequest.parse(await c.req.json())
-    checkRoom(db, link, guest, body.files.map((f) => f.size))
+    const sizes = body.files.map((f) => f.size)
+    await checkDiskRoom(config, sizes)
+    checkRoom(db, link, guest, sizes)
     return c.json(uploads.create(guestUploader(link, guest), body))
   })
 

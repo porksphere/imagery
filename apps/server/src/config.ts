@@ -23,6 +23,12 @@ export interface Config {
   placesUrl: string | null
   /** A list of places to use until one has been downloaded (the image builds one in), or null. */
   placesFile: string | null
+  /**
+   * Room on the library's disk that uploads from outside its accounts (a link's guests, people on
+   * other servers) must leave, for the accounts' own photos. Unset, 10 GB or a twentieth of the
+   * disk, whichever is less.
+   */
+  keepFreeBytes?: number
   /** How requests to other servers are made; tests route them to servers in the same process. */
   fetch?: (url: string, init: RequestInit) => Promise<Response>
 }
@@ -65,5 +71,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     workers: int(env.IMAGERY_WORKERS, 2),
     placesUrl: env.IMAGERY_PLACES_URL === undefined ? PLACES_URL : env.IMAGERY_PLACES_URL || null,
     placesFile: env.IMAGERY_PLACES_FILE ? resolve(env.IMAGERY_PLACES_FILE) : builtInPlaces(),
+    ...(env.IMAGERY_KEEP_FREE_BYTES ? { keepFreeBytes: int(env.IMAGERY_KEEP_FREE_BYTES, 0) } : {}),
   }
 }
