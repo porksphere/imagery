@@ -1,10 +1,10 @@
 import { type ApplyOpsResponse, type AssetOp, isAlbumOp, type Op, type User } from '@imagery/contracts'
 import { applyAlbumOp } from './albums.ts'
-import { ownLibrary, visibleLibraries } from './auth.ts'
 import { type Db, recordChange } from './db.ts'
 import type { JobKind } from './jobs.ts'
 import type { Library } from './library/library.ts'
 import { formatPending, parsePending, type SidecarField } from './media/sidecar.ts'
+import { viewerOf } from './people.ts'
 
 /**
  * Applies changes sent from a device or the web. The database takes each at once and the photo's
@@ -19,8 +19,8 @@ export function applyOps(
   ops: Op[],
   enqueue: (kind: JobKind, assetId: string) => void,
 ): ApplyOpsResponse {
-  const library = ownLibrary(db, user)
-  const visible = visibleLibraries(db, user)
+  const viewer = viewerOf(db, user)
+  const library = viewer.own
   return db.transaction(() => {
     const results: ApplyOpsResponse['results'] = []
     for (const op of ops) {
@@ -28,7 +28,7 @@ export function applyOps(
         results.push({ opId: op.opId, status: 'duplicate' })
         continue
       }
-      const error = isAlbumOp(op) ? applyAlbumOp(db, library, visible, user.id, op) : apply(db, folder, library, op)
+      const error = isAlbumOp(op) ? applyAlbumOp(db, viewer, op) : apply(db, folder, library, op)
       db.prepare('INSERT INTO op_log (op_id, user_id, status, error, applied_at) VALUES (?, ?, ?, ?, ?)').run(
         op.opId,
         user.id,

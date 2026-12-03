@@ -1,8 +1,9 @@
 # Sharing: on one server, between servers, and with people who have no account
 
 Status: links are built (2026-12-02): view links and links that let people add photos, with
-passwords, expiry and links to a few photos, on the server and the web. Sharing between accounts on
-one server, the app joining by link and federation are not built yet. It extends
+passwords, expiry and links to a few photos, on the server, the web and the app, which also joins
+by link. Sharing an album between accounts on one server is built on the server (2026-12-03); the
+web and the app come next. Federation is not built yet. It extends
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What people want to do
@@ -69,10 +70,10 @@ the link shows, as Google Photos does: not among your albums, not in the feed, n
 folder (without its link it is nothing). The Sharing page lists it, with every other link, and
 naming it makes it one of your albums. Turning off its last link removes it; the photos stay.
 
-### As built
+### Links, as built
 
 - **Tables:** `share_grant` (a link's `token`, kept as it is so its owner can copy the link again,
-  or a `user_id` for sharing on one server later; `access` `view` or `add`; download, location,
+  or a `user_id` for sharing on one server (below); `access` `view` or `add`; download, location,
   password hash, expiry, `revoked_at`) and `guest` (a name and a token hash, per link).
   `album.hidden` marks an album made for a link. `album_asset.added_by_guest` says which guest
   added a photo.
@@ -108,6 +109,39 @@ naming it makes it one of your albums. Turning off its last link removes it; the
   Photos added from the camera roll go up through the same part uploads, one at a time, hashed by
   the platform (`File.digest`), a Live Photo with its video under its still's name.
 - **Not yet:** approval before guests' photos appear, a verified email, and notifying the owner.
+
+### On one server, as built
+
+- **A grant per person:** a `share_grant` row with a `user_id`, at most one per album and person,
+  with `access` `view` or `add`. It is deleted when it ends, not revoked: what they added leaves
+  with them, so nothing is left for it to name.
+- **The owner:** `GET /api/people` lists the other accounts (each with its address,
+  `name@<public host>`, where the server has a public address); `PUT
+  /api/albums/:id/people/:userId` shares the album or changes what someone may do; `DELETE` takes
+  them out. The same `DELETE` with your own id leaves an album shared with you.
+- **What they may do:** look, and download originals. With `add`, also add photos they see as their
+  own (their library, `Shared/`) and take out the ones they added. Renaming, deleting, the cover,
+  taking out someone else's photos and sharing stay with the owner (decided 9).
+- **Their photos stay theirs.** A photo someone adds stays in their own folder; the album lists it
+  by path. It leaves the album when they leave it or are taken out, and stays in their library.
+- **The feed carries a shared album to everyone it is shared with.** A change is recorded for every
+  library that sees the entity (`audienceOf` in `db.ts`: an album's owner and people, and for a
+  photo everyone who sees it through an album), and each reader's feed sends the entity as that
+  reader is shown it (`people.ts`). An album shared with you has `owner` and `access`; your own
+  has `sharedWith`; both have `addedBy` for photos someone other than the owner added. Someone
+  else's photo comes `shared` and `albumOnly`, so it stays out of Photos, the map and search
+  (decided 10), and a phone never counts it as backed up; it carries none of its owner's own marks
+  (favorite, archive, rating) and only its file name, not its folder. Its date, place and
+  description come with it: the person is on your own server, trusted from the start (decided 11).
+  A photo in its owner's trash is gone from everyone else's view until it comes back.
+- **Lists:** `GET /api/albums` adds `shared`, the albums shared with you with their owner's name,
+  and a count of `people` on each of yours. `GET /api/albums/:id` answers for both.
+- **Save to Library:** `POST /api/assets/:id/save` copies a photo you see through an album, with a
+  Live Photo's video, into your own library, filed by the date it was taken as an upload is. A
+  photo you already have answers with yours (`already`).
+- **In the folder:** the album file names its people by folder (`"people"`, docs/LIBRARY.md), so a
+  rebuilt database shares the album again. Someone whose account isn't made yet when the album is
+  read back is kept, with the photos they had added, until it is (`album_person_pending`).
 
 ## Five ways in
 
@@ -300,7 +334,8 @@ federation ships later.
 ## Phasing
 
 1. **Grants and identities in the first schema.** Same-server sharing and partner sharing are built
-   on them. (Grants built; sharing between accounts next.)
+   on them. (Grants built; sharing an album between accounts built on the server, the web and the
+   app next; partner sharing after.)
 2. **View links** in the browser. (Built.)
 3. **Collect links:** uploads from a browser, with caps, approval, and removal of your own uploads.
    (Built, but approval.)
@@ -334,6 +369,10 @@ server is offline, a revocation, a version mismatch.
    removing others' photos, its cover, inviting others) stays with its owner alone.
 10. **Albums shared with you stay out of your Photos (2026-12-03),** with Save to Library to copy a
     photo into your own. Partner sharing may put a partner's photos in your timeline, by choice.
+11. **Trust is per person (2026-12-03).** Accounts on your own server are trusted from the start: what
+    they share appears in Shared With You. Someone on another server is asked about once (Accept,
+    Decline, Block); accepted, their later shares appear without asking. A person or a whole server
+    can be blocked.
 
 ## Sources
 

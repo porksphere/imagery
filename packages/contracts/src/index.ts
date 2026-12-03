@@ -55,8 +55,29 @@ export const AssetV1 = z.object({
    * Absent from a server older than share links.
    */
   albumOnly: z.boolean().optional(),
+  /**
+   * Someone else's photo, seen through an album shared between you: never counted as backed up, and
+   * shown with none of its owner's own marks (favorite, rating, archive, folder).
+   */
+  shared: z.boolean().optional(),
 })
 export type AssetV1 = z.infer<typeof AssetV1>
+
+/** Someone an album can be shared with: an account on this server, for now (docs/SHARING.md). */
+export const Person = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** `name@domain` at the server's public address; null where the server has none. */
+  address: z.string().nullable(),
+})
+export type Person = z.infer<typeof Person>
+
+/** What a person an album is shared with may do: look, or look and add photos. */
+export const PersonAccess = z.enum(['view', 'add'])
+export type PersonAccess = z.infer<typeof PersonAccess>
+
+export const AlbumMember = Person.extend({ access: PersonAccess })
+export type AlbumMember = z.infer<typeof AlbumMember>
 
 /** An album of Imagery's own (docs/LIBRARY.md: a readable file under `.imagery/albums`). */
 export const AlbumV1 = z.object({
@@ -69,6 +90,14 @@ export const AlbumV1 = z.object({
   coverId: z.string().nullable(),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
+  /** Whose album it is, on an album someone shared with you; absent on your own. */
+  owner: Person.optional(),
+  /** What you may do in an album someone shared with you; absent on your own. */
+  access: PersonAccess.optional(),
+  /** Who your album is shared with; absent on someone else's. */
+  sharedWith: z.array(AlbumMember).optional(),
+  /** Who added a photo, by its id, where that was someone other than the album's owner. */
+  addedBy: z.record(z.string(), z.string()).optional(),
 })
 export type AlbumV1 = z.infer<typeof AlbumV1>
 
@@ -254,10 +283,18 @@ export const AlbumSummary = z.object({
   count: z.number().int(),
   coverId: z.string().nullable(),
   updatedAt: z.number().int(),
+  /** Whose it is, on an album shared with you. */
+  owner: z.string().optional(),
+  /** How many people your album is shared with. */
+  people: z.number().int().optional(),
 })
 export type AlbumSummary = z.infer<typeof AlbumSummary>
 
-export const AlbumList = z.object({ albums: z.array(AlbumSummary) })
+export const AlbumList = z.object({
+  albums: z.array(AlbumSummary),
+  /** Albums other accounts on the server have shared with you. Absent from an older server. */
+  shared: z.array(AlbumSummary).optional(),
+})
 export type AlbumList = z.infer<typeof AlbumList>
 
 /** What a search found: the photos, newest first, and the albums whose names match. */
@@ -304,6 +341,16 @@ export const PlacesCheckResult = z.object({
   renamed: z.number().int(),
 })
 export type PlacesCheckResult = z.infer<typeof PlacesCheckResult>
+
+export const PersonList = z.object({ people: z.array(Person) })
+export type PersonList = z.infer<typeof PersonList>
+
+export const SharePersonRequest = z.object({ access: PersonAccess })
+export type SharePersonRequest = z.infer<typeof SharePersonRequest>
+
+/** A photo saved from a shared album into your library: the copy that is yours. */
+export const SavedAsset = z.object({ assetId: z.string(), already: z.boolean() })
+export type SavedAsset = z.infer<typeof SavedAsset>
 
 /** An account as an admin sees it on the Settings page. */
 export const Account = User.extend({
@@ -501,4 +548,7 @@ export const api = {
   trash: '/api/library/trash',
   albums: '/api/albums',
   album: (id: string) => `/api/albums/${id}`,
+  albumPerson: (id: string, userId: string) => `/api/albums/${id}/people/${userId}`,
+  people: '/api/people',
+  saveAsset: (id: string) => `/api/assets/${id}/save`,
 } as const

@@ -1,6 +1,6 @@
 import type { AssetKind, AssetV1, DatePrecision, FeedEvent, MapPoints, TimelineBucket, TimelineBuckets } from '@imagery/contracts'
 import { type Db, getState, onChange, setState } from './db.ts'
-import { loadAlbum } from './albums.ts'
+import { albumFor, assetFor, type Viewer } from './people.ts'
 
 interface AssetJoinRow {
   id: string
@@ -113,9 +113,10 @@ export async function waitForFeed(db: Db, libraries: string[], after: number, ms
 
 /**
  * The change feed from a cursor. Each change row names an entity; the feed sends the entity as it is
- * now, so a page that changed one asset ten times sends it once.
+ * now, as this reader is shown it, so a page that changed one asset ten times sends it once.
  */
-export async function* feed(db: Db, libraries: string[], after: number): AsyncGenerator<FeedEvent> {
+export async function* feed(db: Db, viewer: Viewer, after: number): AsyncGenerator<FeedEvent> {
+  const libraries = viewer.libraries
   if (after > 0 && after < feedFloor(db)) {
     yield { type: 'ResetRequiredV1' }
     return
@@ -129,7 +130,6 @@ export async function* feed(db: Db, libraries: string[], after: number): AsyncGe
   const page = db.prepare(
     `SELECT seq, entity, entity_id, op FROM change_log WHERE seq > ? AND library_id IN (${marks}) ORDER BY seq LIMIT ${FEED_PAGE}`,
   )
-  const visible = new Set(libraries)
   for (;;) {
     const rows = page.all(cursor, ...libraries) as { seq: number; entity: string; entity_id: string; op: string }[]
     if (rows.length === 0) break
@@ -138,14 +138,16 @@ export async function* feed(db: Db, libraries: string[], after: number): AsyncGe
     for (const r of rows) {
       if (last.get(r.entity_id) !== r.seq) continue
       if (r.entity === 'album') {
-        const album = r.op === 'delete' ? null : loadAlbum(db, r.entity_id)
-        if (album && visible.has(album.libraryId)) yield { type: 'AlbumV1', data: album }
+        const album = r.op === 'delete' ? null : albumFor(db, viewer, r.entity_id)
+        if (album) yield { type: 'AlbumV1', data: album }
         else yield { type: 'AlbumDeleteV1', data: { id: r.entity_id } }
         continue
       }
       const asset = r.op === 'delete' ? null : loadAsset(db, r.entity_id)
-      if (asset && asset.ready && visible.has(asset.libraryId)) yield { type: 'AssetV1', data: toAssetV1(asset) }
-      else if (!asset || !visible.has(asset.libraryId)) yield { type: 'AssetDeleteV1', data: { id: r.entity_id } }
+      const shown = asset && assetFor(db, viewer, asset)
+      if (shown) yield { type: 'AssetV1', data: shown }
+      // One of the reader's own still being read is sent once it has been; anything else they no longer see.
+      else if (!asset || !libraries.includes(asset.libraryId)) yield { type: 'AssetDeleteV1', data: { id: r.entity_id } }
     }
     cursor = rows[rows.length - 1]!.seq
     yield { type: 'CursorV1', cursor: String(cursor), done: false }

@@ -299,6 +299,43 @@ const migrations: string[] = [
   UPDATE album_asset SET added_by_name = (SELECT name FROM guest WHERE guest.id = album_asset.added_by_guest)
   WHERE added_by_guest IS NOT NULL;
   `,
+  `
+  -- An album shared with an account on this server: one grant per person, deleted (not revoked) when
+  -- it ends, since what they added leaves with them.
+  CREATE UNIQUE INDEX share_grant_person ON share_grant (album_id, user_id) WHERE user_id IS NOT NULL;
+  CREATE INDEX share_grant_user ON share_grant (user_id) WHERE user_id IS NOT NULL;
+
+  -- Someone an album file names whose account isn't on this server yet: a database rebuilt from the
+  -- folder makes accounts after it reads the albums. The grant is made when the account is.
+  CREATE TABLE album_person_pending (
+    album_id TEXT NOT NULL REFERENCES album(id) ON DELETE CASCADE,
+    folder TEXT NOT NULL COLLATE NOCASE,
+    access TEXT NOT NULL CHECK (access IN ('view', 'add')),
+    -- The photos the file lists from that account's folder, as JSON paths, found once it is scanned.
+    photos TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (album_id, folder)
+  );
+
+  -- A photo gone for good leaves its albums, and everyone the album is shared with hears of both.
+  DROP TRIGGER album_asset_gone;
+  CREATE TRIGGER album_asset_gone AFTER DELETE ON album_asset
+  WHEN NOT EXISTS (SELECT 1 FROM asset WHERE id = OLD.asset_id)
+    AND EXISTS (SELECT 1 FROM album WHERE id = OLD.album_id AND deleted_at IS NULL)
+  BEGIN
+    UPDATE album SET updated_at = CAST(unixepoch('subsec') * 1000 AS INTEGER) WHERE id = OLD.album_id;
+    INSERT INTO change_log (library_id, entity, entity_id, op, at)
+      SELECT lib, 'album', OLD.album_id, 'upsert', CAST(unixepoch('subsec') * 1000 AS INTEGER) FROM (
+        SELECT library_id AS lib FROM album WHERE id = OLD.album_id
+        UNION SELECT l.id FROM share_grant g JOIN library l ON l.owner_id = g.user_id WHERE g.album_id = OLD.album_id AND g.token IS NULL);
+    INSERT INTO change_log (library_id, entity, entity_id, op, at)
+      SELECT lib, 'asset', OLD.asset_id, 'delete', CAST(unixepoch('subsec') * 1000 AS INTEGER) FROM (
+        SELECT library_id AS lib FROM album WHERE id = OLD.album_id
+        UNION SELECT l.id FROM share_grant g JOIN library l ON l.owner_id = g.user_id WHERE g.album_id = OLD.album_id AND g.token IS NULL);
+    INSERT OR IGNORE INTO job (kind, asset_id, state, generation, attempts, run_after) VALUES ('album', OLD.album_id, 'queued', 0, 0, 0);
+    UPDATE job SET generation = generation + 1, state = CASE WHEN state = 'running' THEN 'running' ELSE 'queued' END
+      WHERE kind = 'album' AND asset_id = OLD.album_id;
+  END;
+  `,
 ]
 
 export function openDb(file: string): Db {
@@ -331,18 +368,58 @@ export function setState(db: Db, key: string, value: string | null): void {
   else db.prepare('INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, value)
 }
 
+const statements = new WeakMap<Db, Map<string, Database.Statement>>()
+
+function cached(db: Db, sql: string): Database.Statement {
+  let map = statements.get(db)
+  if (!map) {
+    map = new Map()
+    statements.set(db, map)
+  }
+  let statement = map.get(sql)
+  if (!statement) {
+    statement = db.prepare(sql)
+    map.set(sql, statement)
+  }
+  return statement
+}
+
+const ALBUM_AUDIENCE = `
+  SELECT library_id AS lib FROM album WHERE id = ?
+  UNION SELECT l.id FROM share_grant g JOIN library l ON l.owner_id = g.user_id WHERE g.album_id = ? AND g.token IS NULL`
+
+const ASSET_AUDIENCE = `
+  SELECT al.library_id AS lib FROM album_asset m JOIN album al ON al.id = m.album_id WHERE m.asset_id = ?
+  UNION SELECT l.id FROM album_asset m JOIN share_grant g ON g.album_id = m.album_id AND g.token IS NULL
+    JOIN library l ON l.owner_id = g.user_id WHERE m.asset_id = ?`
+
+/**
+ * The libraries whose feeds carry an entity besides its own: an album goes to everyone it is shared
+ * with, and a photo to everyone who sees it through an album (docs/SHARING.md). Each reader's feed
+ * then decides what that reader is shown of it.
+ */
+export function audienceOf(db: Db, entity: string, id: string): string[] {
+  const sql = entity === 'album' ? ALBUM_AUDIENCE : ASSET_AUDIENCE
+  return (cached(db, sql).all(id, id) as { lib: string }[]).map((r) => r.lib)
+}
+
 export function recordChange(db: Db, libraryId: string, entityId: string, op: 'upsert' | 'delete', entity = 'asset'): void {
-  db.prepare('INSERT INTO change_log (library_id, entity, entity_id, op, at) VALUES (?, ?, ?, ?, ?)').run(
-    libraryId,
-    entity,
-    entityId,
-    op,
-    Date.now(),
-  )
+  recordChangeFor(db, [libraryId, ...audienceOf(db, entity, entityId)], entityId, op, entity)
+}
+
+/** Records a change for exactly these libraries: for a change that has already taken a reader out of the audience. */
+export function recordChangeFor(db: Db, libraryIds: Iterable<string>, entityId: string, op: 'upsert' | 'delete', entity = 'asset'): void {
+  const insert = cached(db, 'INSERT INTO change_log (library_id, entity, entity_id, op, at) VALUES (?, ?, ?, ?, ?)')
+  const at = Date.now()
+  let recorded = false
+  for (const libraryId of new Set(libraryIds)) {
+    insert.run(libraryId, entity, entityId, op, at)
+    recorded = true
+  }
   const listeners = changeListeners.get(db)
   // Told once the write around this one has committed: the transaction is synchronous, and a
   // microtask runs only once it has returned (or thrown, and a listener finds nothing new).
-  if (listeners?.size) queueMicrotask(() => listeners.forEach((listener) => listener()))
+  if (recorded && listeners?.size) queueMicrotask(() => listeners.forEach((listener) => listener()))
 }
 
 const changeListeners = new WeakMap<Db, Set<() => void>>()

@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { CreateLinkRequest, PlaceV1, SharedAsset, ShareGuest, ShareLink, ShareLinkList, ShareView, UpdateLinkRequest, User } from '@imagery/contracts'
 import { hashPassword, HttpError, ownLibrary, verifyPassword, visibleLibraries } from './auth.ts'
-import { type Db, getState, recordChange, setState } from './db.ts'
+import { audienceOf, type Db, getState, recordChange, recordChangeFor, setState } from './db.ts'
 import { sha256, uuidv7 } from './ids.ts'
 import type { JobKind } from './jobs.ts'
 import type { Library } from './library/library.ts'
@@ -424,8 +424,10 @@ export function linkShows(db: Db, link: OpenLink, assetId: string): boolean {
  */
 export function removeOwn(db: Db, folder: Library, link: OpenLink, guest: ShareGuest, assetId: string, enqueue: (kind: JobKind, id: string) => void): void {
   db.transaction(() => {
+    const audience = audienceOf(db, 'album', link.album.id)
     const removed = db.prepare('DELETE FROM album_asset WHERE album_id = ? AND asset_id = ? AND added_by_guest = ?').run(link.album.id, assetId, guest.id)
     if (removed.changes === 0) throw new HttpError(403, 'only a photo you added can be removed')
+    recordChangeFor(db, audience, assetId, 'upsert')
     db.prepare('UPDATE album SET cover_id = CASE WHEN cover_id = ? THEN NULL ELSE cover_id END, updated_at = ? WHERE id = ?').run(assetId, Date.now(), link.album.id)
     recordChange(db, link.album.library_id, link.album.id, 'upsert', 'album')
     enqueue('album', link.album.id)

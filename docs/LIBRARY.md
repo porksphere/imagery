@@ -179,9 +179,15 @@ made-up day.
     "photos": ["Alice/2026/2026-11/IMG_1234.HEIC", "Alice/2026/2026-11/IMG_1240.HEIC"] }
   ```
 
+  An album shared with other accounts on the server also names them by folder, `"people":
+  [{ "account": "Bob", "access": "add" }]`, and lists what they added by its path in their own
+  folder, where it stays (docs/SHARING.md → On one server).
+
   Imagery rewrites it when the album changes and when a photo in it moves, renames it with the
   album, and removes it when the album is deleted. A photo in the trash is left out of the file
-  until it comes back. A database rebuilt from the folder takes its albums back from these files;
+  until it comes back. A database rebuilt from the folder takes its albums back from these files,
+  and their people with them (someone whose account isn't made yet is kept in the file, with what
+  they added, until it is);
   an album the database already has is the database's, and a file nobody's album claims is never
   written over. Two albums with one name get `Lisbon 2026 (2).json`. Folders appear in the app as
   their own section, and any folder can become an album.

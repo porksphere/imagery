@@ -22,6 +22,7 @@ import {
   NewPassword,
   type ServerInfo,
   ServerSettings,
+  SharePersonRequest,
   type Session,
   UnlockShareRequest,
   UpdateLinkRequest,
@@ -29,6 +30,7 @@ import {
   type User,
 } from '@imagery/contracts'
 import { albumDetail, listAlbums } from './albums.ts'
+import { claimPending, people, seesAsset, sharePerson, unsharePerson, viewerOf } from './people.ts'
 import { renamePlaces } from './places.ts'
 import { search } from './search.ts'
 import { FEED_WAIT_MAX_S, feed, listAssets, loadAsset, mapPoints, timelineBucket, timelineBuckets, toAssetV1, waitForFeed } from './assets.ts'
@@ -200,7 +202,7 @@ export function createApp(server: Server): Hono<Env> {
   app.post(api.users, authed, admin, async (c) => {
     const body = Credentials.parse(await c.req.json())
     const user = createUser(db, library.root, body.name, body.password, false)
-    void library.scanTree(user.folder)
+    void library.scanTree(user.folder).then(() => claimPending(db, user, enqueue))
     return c.json(user, 201)
   })
 
@@ -254,9 +256,9 @@ export function createApp(server: Server): Hono<Env> {
   app.get(api.feed, authed, async (c) => {
     const after = z.coerce.number().int().nonnegative().parse(c.req.query('cursor') ?? '0')
     const wait = z.coerce.number().int().min(0).max(FEED_WAIT_MAX_S).parse(c.req.query('wait') ?? '0')
-    const libraries = visibleLibraries(db, c.get('user'))
-    await waitForFeed(db, libraries, after, wait * 1000, c.req.raw.signal)
-    const events = feed(db, libraries, after)
+    const viewer = viewerOf(db, c.get('user'))
+    await waitForFeed(db, viewer.libraries, after, wait * 1000, c.req.raw.signal)
+    const events = feed(db, viewer, after)
     const encoder = new TextEncoder()
     const stream = new ReadableStream<Uint8Array>({
       async pull(controller) {
@@ -280,28 +282,46 @@ export function createApp(server: Server): Hono<Env> {
 
   app.get(api.archive, authed, (c) => c.json({ assets: listAssets(db, visibleLibraries(db, c.get('user')), 'archive') }))
   app.get(api.search, authed, (c) => {
-    const user = c.get('user')
-    return c.json(search(db, visibleLibraries(db, user), ownLibrary(db, user), c.req.query('q') ?? ''))
+    return c.json(search(db, viewerOf(db, c.get('user')), c.req.query('q') ?? ''))
   })
   app.get(api.map, authed, (c) => c.json(mapPoints(db, visibleLibraries(db, c.get('user')))))
   app.get(api.trash, authed, (c) => c.json({ assets: listAssets(db, visibleLibraries(db, c.get('user')), 'trash') }))
 
-  app.get(api.albums, authed, (c) => c.json(listAlbums(db, ownLibrary(db, c.get('user')))))
+  app.get(api.albums, authed, (c) => c.json(listAlbums(db, viewerOf(db, c.get('user')))))
 
   app.get(`${api.albums}/:id`, authed, (c) => {
-    const user = c.get('user')
-    const detail = albumDetail(db, ownLibrary(db, user), visibleLibraries(db, user), c.req.param('id'))
+    const detail = albumDetail(db, viewerOf(db, c.get('user')), c.req.param('id'))
     if (!detail) throw new HttpError(404, 'no such album')
     return c.json(detail)
+  })
+
+  app.get(api.people, authed, (c) => c.json({ people: people(db, c.get('user')) }))
+
+  app.put(`${api.albums}/:id/people/:userId`, authed, async (c) => {
+    const { access } = SharePersonRequest.parse(await c.req.json())
+    return c.json(sharePerson(db, c.get('user'), c.req.param('id'), c.req.param('userId'), access, enqueue))
+  })
+
+  app.delete(`${api.albums}/:id/people/:userId`, authed, (c) => {
+    unsharePerson(db, c.get('user'), c.req.param('id'), c.req.param('userId'), enqueue)
+    return c.body(null, 204)
+  })
+
+  app.post('/api/assets/:id/save', authed, async (c) => {
+    const user = c.get('user')
+    const asset = visibleAsset(user, c.req.param('id'))
+    if (seesAsset(db, viewerOf(db, user), asset) === 'own') return c.json({ assetId: asset.id, already: true })
+    return c.json(await uploads.saveCopy(user, asset.id))
   })
 
   app.get(`${api.buckets}/:month{[0-9]{4}-[0-9]{2}}`, authed, (c) =>
     c.json(timelineBucket(db, visibleLibraries(db, c.get('user')), c.req.param('month'))),
   )
 
+  /** A photo the account sees, its own or through an album shared between them. */
   const visibleAsset = (user: User, id: string) => {
     const asset = loadAsset(db, id)
-    if (!asset || !visibleLibraries(db, user).includes(asset.libraryId)) throw new HttpError(404, 'no such asset')
+    if (!asset || !seesAsset(db, viewerOf(db, user), asset)) throw new HttpError(404, 'no such asset')
     return asset
   }
 

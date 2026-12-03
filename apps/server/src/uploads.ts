@@ -1,11 +1,11 @@
 import { constants, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { copyFile, open, rename, rm, stat } from 'node:fs/promises'
-import { extname, join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 import type { ExifTool } from 'exiftool-vendored'
 import type { CreateUploadRequest, UploadCheckResponse, UploadCheckStatus, User } from '@imagery/contracts'
 import { HttpError, ownLibrary } from './auth.ts'
 import type { Config } from './config.ts'
-import { type Db, recordChange } from './db.ts'
+import { audienceOf, type Db, recordChange, recordChangeFor } from './db.ts'
 import { uuidv7 } from './ids.ts'
 import type { JobKind } from './jobs.ts'
 import { sha256File } from './library/hash.ts'
@@ -113,6 +113,8 @@ export class Uploads {
         library_id: string
       }
       recordChange(this.#db, album.library_id, guest.albumId, 'upsert', 'album')
+      // Already in the owner's library, so nothing else tells those the album is shared with of it.
+      recordChangeFor(this.#db, audienceOf(this.#db, 'album', guest.albumId), assetId, 'upsert')
       this.#enqueue('album', guest.albumId)
     })()
   }
@@ -204,6 +206,59 @@ export class Uploads {
     if (uploader.guest) this.#join(uploader.guest, assetId)
     this.#discard(uploadId)
     return assetId
+  }
+
+  /**
+   * Copies someone else's photo, and a Live Photo's video, into the account's own library, filed by
+   * the date it was taken as an upload is: Save to Library on an album shared with them. A photo they
+   * already have is theirs already.
+   */
+  async saveCopy(user: User, assetId: string): Promise<{ assetId: string; already: boolean }> {
+    const libraryId = ownLibrary(this.#db, user)
+    const library = this.#library.libraries().find((l) => l.id === libraryId)!
+    const source = this.#db.prepare('SELECT checksum, taken_local, taken_offset, taken_precision FROM asset WHERE id = ?').get(assetId) as {
+      checksum: string
+      taken_local: string
+      taken_offset: number | null
+      taken_precision: TakenDate['precision']
+    }
+    const have = this.status(libraryId, source.checksum)
+    if (have.status === 'present' && have.assetId) return { assetId: have.assetId, already: true }
+    const files = this.#db
+      .prepare("SELECT role, path FROM asset_file WHERE asset_id = ? AND role IN ('original', 'paired_video') ORDER BY role != 'original'")
+      .all(assetId) as { role: 'original' | 'paired_video'; path: string }[]
+    const original = files[0]
+    if (original?.role !== 'original') throw new HttpError(404, 'the photo has no original')
+    const date: TakenDate = { local: source.taken_local, offset: source.taken_offset, precision: source.taken_precision, source: 'device' }
+    const target = renderTemplate(this.#library.template(), { account: library.folder, local: date.local, filename: basename(original.path) }).dir
+    mkdirSync(toAbs(this.#library.root, target), { recursive: true })
+
+    const id = uuidv7()
+    const staged: string[] = []
+    const request: CreateUploadRequest = { files: [] }
+    try {
+      for (const [index, f] of files.entries()) {
+        const partial = toAbs(this.#library.root, joinRel(target, `.${id}.${index}.imagery-partial`))
+        await copyFile(toAbs(this.#library.root, f.path), partial)
+        staged.push(partial)
+        request.files.push({ role: f.role, name: basename(f.path), size: (await stat(partial)).size, checksum: await sha256File(partial) })
+      }
+    } catch (err) {
+      for (const path of staged) rmSync(path, { force: true })
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw new HttpError(404, 'the file is missing from the library folder')
+      throw err
+    }
+    // Read again after the copy: the same photo may have arrived meanwhile.
+    const arrived = this.status(libraryId, request.files[0]!.checksum)
+    if (arrived.status === 'present' && arrived.assetId) {
+      for (const path of staged) rmSync(path, { force: true })
+      return { assetId: arrived.assetId, already: true }
+    }
+    if (date.offset !== null) {
+      request.takenAt = Date.parse(`${date.local}Z`) - date.offset * 60_000
+      request.takenOffset = date.offset
+    }
+    return { assetId: this.#place(library, target, request, staged, date), already: false }
   }
 
   /** Everything here is synchronous, so the scanner can't see the files between the rename and the insert. */

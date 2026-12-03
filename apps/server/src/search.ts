@@ -3,6 +3,7 @@ import { listAlbums } from './albums.ts'
 import { loadAsset } from './assets.ts'
 import type { Db } from './db.ts'
 import { baseOf } from './library/paths.ts'
+import type { Viewer } from './people.ts'
 
 /** The newest this many come back whole; the count says how many more there were. */
 const LIMIT = 1000
@@ -57,7 +58,8 @@ function testFor(word: string): Test {
  * 2024", "june videos", "iphone 15", "IMG_1234". The photos are the timeline's (not archived, not in
  * the trash), newest first.
  */
-export function search(db: Db, libraries: string[], ownLibrary: string, query: string): SearchResults {
+export function search(db: Db, viewer: Viewer, query: string): SearchResults {
+  const libraries = viewer.libraries
   const words = fold(query).split(/[\s,]+/).filter(Boolean)
   if (words.length === 0 || libraries.length === 0) return { assets: [], total: 0, albums: [] }
   const tests = words.map(testFor)
@@ -88,6 +90,6 @@ export function search(db: Db, libraries: string[], ownLibrary: string, query: s
     }
   }
   const whole = fold(query.trim())
-  const albums = listAlbums(db, ownLibrary).albums.filter((a) => fold(a.name).includes(whole))
+  const albums = listAlbums(db, viewer).albums.filter((a) => fold(a.name).includes(whole))
   return { assets, total: matched.length, albums }
 }
