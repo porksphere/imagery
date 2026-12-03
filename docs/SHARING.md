@@ -29,7 +29,7 @@ album, or a library for partner sharing):
 grant
   scope_id         album or library
   grantee          local user | remote user (bob@photos.bob.net) | guest | anyone with the link
-  can              a set of: view, contribute, comment, manage
+  can              view, or add (view and add photos); editing stays with the owner
   token_hash       for link grants and guests
   password_hash, expires_at, upload_cap, needs_approval
   revoked_at
@@ -53,8 +53,9 @@ lets a contributor remove their own items.
 
 A link either lets people **view** the album, or lets them **add photos** too. Someone who adds
 photos can remove, and later caption, only what they added. Renaming the album, removing anyone
-else's photos or changing its cover stay with the owner, and later with named people (an account
-on the server, someone on another server), never with a link, since anyone can forward one.
+else's photos, changing its cover and inviting others stay with the owner alone. Named people (an
+account on the server, someone on another server) get the same two choices as a link, view or add
+(decided 2026-12-03).
 
 Each link also says whether the page offers the originals to download (videos stream from their
 original either way, so this is no lock on a video), whether it says where the photos were taken
@@ -251,8 +252,9 @@ sequenceDiagram
   The alternative, leaving them on Bob's server and pointing at them, makes the album depend on every
   contributor's server being up. Home servers sleep, lose power and sit on slow upload links. The
   cost is storage on the owner's side, which the grant's caps bound.
-- **Save to my library.** Bob can copy an album photo into his own library, as Google Photos'
-  "Save" does. His server fetches the original and adds it like any upload, so it stays his if the
+- **Save to my library.** An album shared with Bob stays out of his Photos, map and search, as
+  guests' photos stay out of the owner's (decided 2026-12-03); he can copy a photo into his own
+  library, as Google Photos' "Save" does. His server fetches the original and adds it like any upload, so it stays his if the
   album goes away.
 - **Comments and likes** live on the album's server and arrive through the feed.
 - **Revoking and leaving.** A revoked grant stops working at once on Alice's side, and Bob's server
@@ -328,6 +330,10 @@ server is offline, a revocation, a version mismatch.
 8. **Addresses are per family on the hosted service (2026-12-03):** `sam@rivera.imagery.<domain>`,
    the same family name Connect gives a home server, rather than one global namespace where common
    names go fast. An address is found through its domain's `.well-known`, so it outlives a move.
+9. **Named people get view or add, as links do (2026-12-03).** Editing an album (renaming it,
+   removing others' photos, its cover, inviting others) stays with its owner alone.
+10. **Albums shared with you stay out of your Photos (2026-12-03),** with Save to Library to copy a
+    photo into your own. Partner sharing may put a partner's photos in your timeline, by choice.
 
 ## Sources
 
