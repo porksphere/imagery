@@ -12,10 +12,12 @@ import {
   federation,
   type FeedEvent,
   type InviteV1,
+  type KeySet,
   type Op,
   type SavedAsset,
   type Session,
   type TimelineBuckets,
+  type WellKnown,
 } from '@imagery/contracts'
 import { acceptedShares } from '../src/federation/member.ts'
 import { sendLater } from '../src/federation/outbox.ts'
@@ -125,11 +127,16 @@ describe('an album shared with someone on another server', () => {
     await b?.close()
   })
 
-  it('answers for the server and its accounts at the domain', async () => {
-    const known = (await (await a.server.app.request(`${federation.wellKnown}?user=carol`)).json()) as { server: string; user: { address: string } }
+  it('answers for the server and its accounts at the domain, and publishes its keys as a key set', async () => {
+    const known = (await (await a.server.app.request(`${federation.wellKnown}?user=carol`)).json()) as WellKnown
     assert.equal(known.server, 'https://a.test')
-    assert.equal(known.user.address, 'carol@a.test')
+    assert.equal(known.user?.address, 'carol@a.test')
+    assert.equal(known.jwksUri, `https://a.test${federation.keys}`)
     assert.equal((await a.server.app.request(`${federation.wellKnown}?user=nobody`)).status, 404)
+    const { keys } = (await (await a.server.app.request(federation.keys)).json()) as KeySet
+    assert.equal(keys.length, 1)
+    assert.match(keys[0]!.kid, /^https:\/\/a\.test#/)
+    assert.deepEqual([keys[0]!.kty, keys[0]!.crv, keys[0]!.alg], ['OKP', 'Ed25519', 'Ed25519'])
   })
 
   it('refuses a request no server signed, and an address no server answers for', async () => {

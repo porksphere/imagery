@@ -513,6 +513,12 @@ export function createApp(server: Server): Hono<Env> {
     return c.json(answer, 200, { 'cache-control': 'public, max-age=300', 'access-control-allow-origin': '*' })
   })
 
+  app.get(federation.keys, (c) => {
+    const keys = fed.keySet()
+    if (!keys) throw new HttpError(404, 'this server has no public address')
+    return c.json(keys, 200, { 'cache-control': 'public, max-age=300' })
+  })
+
   // A signature checked can mean a key fetched from wherever it claims to be from: an address that
   // keeps sending ones that don't check out waits, as wrong passwords do.
   const badSignatures = new Limiter(30, 15 * 60_000)

@@ -98,11 +98,12 @@ const routes: Route[] = [
   {
     method: 'get',
     path: c.federation.wellKnown,
-    summary: "This server's address, library id and keys, for other servers; with ?user= an account's name and address",
+    summary: "This server's address, library id and where its keys are, for other servers; with ?user= an account's name and address",
     response: c.WellKnown,
     public: true,
     query: { user: 'The part of an address before the @' },
   },
+  { method: 'get', path: c.federation.keys, summary: "The keys this server signs with, as a JWK Set", response: c.KeySet, public: true },
   { method: 'post', path: c.federation.invites, summary: 'Between servers, signed: an album shared with an account here', request: c.FederatedInvite, status: 202, public: true },
   { method: 'post', path: c.federation.pings, summary: "Between servers, signed: these grants' albums changed", request: c.FederatedPing, status: 202, public: true },
   { method: 'post', path: c.federation.revoked, summary: 'Between servers, signed: the album’s owner took the account out', request: c.FederatedRevoked, status: 204, public: true },

@@ -615,16 +615,28 @@ export type LibraryStatus = z.infer<typeof LibraryStatus>
  */
 export const FEDERATION_VERSION = 1
 
-/** An Ed25519 public key, as a JWK. */
-export const ServerKey = z.object({ kid: z.string(), kty: z.literal('OKP'), crv: z.literal('Ed25519'), x: z.string() })
+/** An Ed25519 public key, as a JWK. Its `kid` is `<server>#<id>`, the key id a signature names. */
+export const ServerKey = z.object({
+  kid: z.string(),
+  kty: z.literal('OKP'),
+  crv: z.literal('Ed25519'),
+  x: z.string(),
+  alg: z.literal('Ed25519').optional(),
+  use: z.literal('sig').optional(),
+})
 export type ServerKey = z.infer<typeof ServerKey>
+
+/** A server's keys as a JWK Set (RFC 7517), as Open Cloud Mesh publishes them. */
+export const KeySet = z.object({ keys: z.array(ServerKey) })
+export type KeySet = z.infer<typeof KeySet>
 
 export const WellKnown = z.object({
   /** The server's own address, which every request between servers goes to and is signed by. */
   server: z.string().url(),
   /** The library's id: the same server, whatever key it signs with. */
   instance: z.string(),
-  keys: z.array(ServerKey).min(1),
+  /** Where the server's key set is, at the server's own address. */
+  jwksUri: z.string().url(),
   federation: z.number().int(),
   /** The account asked for with `?user=`. */
   user: z.object({ name: z.string(), address: z.string() }).optional(),
@@ -671,6 +683,7 @@ export type FederatedUploaded = z.infer<typeof FederatedUploaded>
 /** Paths between servers, under the server address `.well-known` answers with. */
 export const federation = {
   wellKnown: '/.well-known/imagery',
+  keys: '/federation/v1/keys',
   invites: '/federation/v1/invites',
   pings: '/federation/v1/pings',
   revoked: '/federation/v1/revoked',

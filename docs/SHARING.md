@@ -304,9 +304,10 @@ sequenceDiagram
   reach it. Connect gives a home server a public address, which makes federation one of Connect's
   selling points.
 - **Server identity.** Every request between servers is signed with the instance's Ed25519 key
-  (the key pair every server makes on first start), using HTTP Message Signatures (RFC 9421). Keys
-  come from `.well-known`, are cached, and are rotated by listing the old key and the new one
-  together for a while.
+  (the key pair every server makes on first start), using HTTP Message Signatures (RFC 9421) as
+  Open Cloud Mesh profiles them (decided 12). Keys are published as a key set that `.well-known`
+  points to, are cached, and are rotated by listing the old key and the new one together for a
+  while.
 - **Two ways in, one result.** Alice can invite a handle: her server sends a signed `AlbumInvite`,
   and Bob's server shows it to Bob. Or Alice sends a link, Bob opens it in his app, and his server
   redeems it. Either way Alice's server ends up holding a grant for `bob@photos.bob.net`, bound to
@@ -361,12 +362,15 @@ alice@…" label.
   (`federation-key.json`). `GET /.well-known/imagery` answers with all three, and with `?user=bob`
   the account's name and address too. A server with no public address answers nothing and shares
   with no one elsewhere. Addresses take the host of the public address, port included.
-- **Signatures:** every request between servers is signed (RFC 9421, `federation/signatures.ts`):
-  the method, the target URI as the sender addressed it, and the body's Content-Digest, with a key
-  id of `<server>#<kid>`. The receiver fetches that server's `.well-known` for the key (kept an
-  hour, fetched again for a key it hasn't seen), only over https, and takes the request's target
-  from its own public address, never from a proxy in front. A signature more than five minutes off
-  is refused, and an address that keeps sending signatures that don't check out waits.
+- **Signatures:** every request between servers is signed (RFC 9421, `federation/signatures.ts`),
+  as Open Cloud Mesh's profile has it: the method, the target URI as the sender addressed it, and
+  the body's Content-Digest and length, with a creation time, `alg="ed25519"` and `tag="imagery"`.
+  The key id is `<server>#<id>`, the `kid` of a key in that server's key set: a JWK Set at
+  `GET /federation/v1/keys`, which its `.well-known` names as `jwksUri`. The receiver fetches both
+  (kept an hour, fetched again for a key it hasn't seen), only over https and only at the server's
+  own address, and takes the request's target from its own public address, never from a proxy in
+  front. A signature more than five minutes off is refused, and an address that keeps sending
+  signatures that don't check out waits.
 - **Sharing:** the share field takes an address (`POST /api/albums/:id/people`). One on this server
   is an account here. Any other is found through its domain's `.well-known`, kept as a
   `remote_person` (name, server, library id), and given a `remote_grant`, invited until their
@@ -499,6 +503,12 @@ server is offline, a revocation, a version mismatch.
     they share appears in Shared With You. Someone on another server is asked about once (Accept,
     Decline, Block); accepted, their later shares appear without asking. A person or a whole server
     can be blocked.
+12. **Imagery keeps its own protocol between servers, signed as Open Cloud Mesh signs
+    (2026-12-03).** OCM, the IETF draft Nextcloud and ownCloud's servers share files by, hands a
+    share off to a WebDAV folder; an album's feed, the copies kept while its server sleeps, and who
+    added each photo are past that hand-off, and no photo app shares albums over it. Its signing
+    profile is close to ours, though, so ours follows it: a key set at `jwksUri`, a key id that is
+    the key's `kid`, the body's length signed, and a tag. A bridge to OCM later then costs little.
 
 ## Sources
 
@@ -506,3 +516,4 @@ server is offline, a revocation, a version mismatch.
   [shared albums (v1.106 docs, on who can delete uploads)](https://v1.106.1.archive.immich.app/docs/features/shared-albums)
 - Ente: [public links](https://help.ente.io/photos/features/sharing-and-collaboration/public-links),
   [collect photos](https://help.ente.io/photos/features/collect)
+- Open Cloud Mesh: [the draft (signatures, discovery, `jwksUri`)](https://github.com/cs3org/OCM-API/blob/develop/IETF-OCM.md)

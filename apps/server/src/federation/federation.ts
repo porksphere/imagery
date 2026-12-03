@@ -1,10 +1,10 @@
 import { join } from 'node:path'
 import type { KeyObject } from 'node:crypto'
-import { type Address, FEDERATION_VERSION, federation, WellKnown } from '@imagery/contracts'
+import { type Address, FEDERATION_VERSION, federation, type KeySet, ServerKey, WellKnown } from '@imagery/contracts'
 import { HttpError } from '../auth.ts'
 import { type Db, getState } from '../db.ts'
 import { addressDomain, handleOf } from '../people.ts'
-import { loadSigningKey, publicKeyOf, SignatureError, type Signer, type SigningKey, signRequest, verifyRequest } from './signatures.ts'
+import { loadSigningKey, publicKeyOf, publishedKey, SignatureError, type Signer, type SigningKey, signRequest, verifyRequest } from './signatures.ts'
 
 /** Someone on another server, as their domain's `.well-known` answered for them. */
 export interface Discovered {
@@ -68,11 +68,17 @@ export class Federation {
   wellKnown(user?: string): WellKnown | null {
     const server = this.server()
     if (!server) return null
-    const answer: WellKnown = { server, instance: this.instance(), keys: [this.key.publicKey], federation: FEDERATION_VERSION }
+    const answer: WellKnown = { server, instance: this.instance(), jwksUri: `${server}${federation.keys}`, federation: FEDERATION_VERSION }
     if (user === undefined) return answer
     const account = this.localAccount(user)
     if (!account) return null
     return { ...answer, user: { name: account.name, address: `${handleOf(account.name)}@${addressDomain(this.#db)}` } }
+  }
+
+  /** The keys this server signs with, as other servers check them. */
+  keySet(): KeySet | null {
+    const server = this.server()
+    return server ? { keys: [publishedKey(server, this.key)] } : null
   }
 
   /** The account here a handle names, matched as addresses are, without case. */
@@ -108,7 +114,6 @@ export class Federation {
     const parsed = WellKnown.safeParse(res.ok ? await res.json().catch(() => null) : null)
     if (!parsed.success || !parsed.data.user) throw new HttpError(404, `${domain} doesn’t answer for Imagery`)
     const known = parsed.data
-    this.#remember(known)
     const person: Discovered = { address, name: known.user!.name, server: known.server.replace(/\/+$/, ''), instance: known.instance }
     this.#discovered.set(address, { at: Date.now(), person })
     return person
@@ -123,34 +128,45 @@ export class Federation {
     try {
       const res = await this.#fetch(`${server}${federation.wellKnown}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) })
       const parsed = WellKnown.safeParse(res.ok ? await res.json() : null)
-      if (!parsed.success || parsed.data.server.replace(/\/+$/, '') !== server) return false
-      this.#remember(parsed.data)
-      return true
+      return parsed.success && parsed.data.server.replace(/\/+$/, '') === server
     } catch {
       return false
     }
   }
 
-  #remember(known: WellKnown): void {
-    const server = known.server.replace(/\/+$/, '')
-    this.#keys.set(server, { at: Date.now(), instance: known.instance, keys: new Map(known.keys.map((k) => [k.kid, publicKeyOf(k)])) })
+  /**
+   * A server's keys, found through its `.well-known`: a server answers for itself only, so one that
+   * names another address as its own is not it, and its key set is at its own address, holding keys
+   * under its own name.
+   */
+  async #fetchKeys(server: string): Promise<void> {
+    const get = async (url: string) => {
+      const res = await this.#fetch(url, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) })
+      return res.ok ? ((await res.json()) as unknown) : null
+    }
+    const known = WellKnown.safeParse(await get(`${server}${federation.wellKnown}`))
+    if (!known.success || known.data.server.replace(/\/+$/, '') !== server || new URL(known.data.jwksUri).origin !== new URL(server).origin) return
+    const set = (await get(known.data.jwksUri)) as { keys?: unknown } | null
+    const keys = new Map<string, KeyObject>()
+    for (const k of Array.isArray(set?.keys) ? set.keys : []) {
+      const key = ServerKey.safeParse(k)
+      if (key.success && key.data.kid.startsWith(`${server}#`)) keys.set(key.data.kid, publicKeyOf(key.data))
+    }
+    this.#keys.set(server, { at: Date.now(), instance: known.data.instance, keys })
   }
 
-  async #serverKeys(server: string, kid: string): Promise<{ instance: string; key: KeyObject } | null> {
+  async #serverKeys(server: string, keyid: string): Promise<{ instance: string; key: KeyObject } | null> {
     let known = this.#keys.get(server)
-    const stale = !known || Date.now() - known.at > KEYS_TTL_MS || (!known.keys.has(kid) && Date.now() - known.at > KEYS_REFETCH_MS)
+    const stale = !known || Date.now() - known.at > KEYS_TTL_MS || (!known.keys.has(keyid) && Date.now() - known.at > KEYS_REFETCH_MS)
     if (stale) {
       try {
-        const res = await this.#fetch(`${server}${federation.wellKnown}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) })
-        const parsed = WellKnown.safeParse(res.ok ? await res.json() : null)
-        // A server answers for itself only: one that names another address as its own is not it.
-        if (parsed.success && parsed.data.server.replace(/\/+$/, '') === server) this.#remember(parsed.data)
+        await this.#fetchKeys(server)
       } catch {
         // Keep what was known; a key never fetched leaves the request unverified.
       }
       known = this.#keys.get(server)
     }
-    const key = known?.keys.get(kid)
+    const key = known?.keys.get(keyid)
     return known && key ? { instance: known.instance, key } : null
   }
 
@@ -186,8 +202,8 @@ export class Federation {
     const url = new URL(request.url)
     let instance = ''
     try {
-      const signer = await verifyRequest({ method: request.method, uri: `${server}${url.pathname}${url.search}`, headers: request.headers, body }, async (from, kid) => {
-        const found = await this.#serverKeys(from, kid)
+      const signer = await verifyRequest({ method: request.method, uri: `${server}${url.pathname}${url.search}`, headers: request.headers, body }, async (from, keyid) => {
+        const found = await this.#serverKeys(from, keyid)
         instance = found?.instance ?? ''
         return found?.key ?? null
       })
