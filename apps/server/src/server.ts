@@ -13,7 +13,7 @@ import { Processing } from './media/processing.ts'
 import { Uploads } from './uploads.ts'
 import { Federation } from './federation/federation.ts'
 import { ping } from './federation/home.ts'
-import { acceptedShares, contribute, pull, unsentContributions } from './federation/member.ts'
+import { acceptedShares, contribute, pull, unsentContributions, writeRemoteFile } from './federation/member.ts'
 import { deliver, outboxDue } from './federation/outbox.ts'
 
 /** How often an accepted album on another server is read without a ping: a ping can be lost. */
@@ -51,6 +51,7 @@ export function createServer(config: Config): Server {
       sidecar: processing.sidecar,
       album: async (albumId) => writeAlbumFile(db, config.libraryRoot, albumId),
       partners: async (libraryId) => writePartnersFile(db, config.libraryRoot, libraryId),
+      remote: async (libraryId) => writeRemoteFile(db, config.libraryRoot, libraryId),
       ping: (grantId) => ping(federation, db, grantId),
       pull: (shareId) => pull(federation, db, config.dataDir, shareId),
       contribute: (shareId) => contribute(federation, db, config.libraryRoot, shareId, () => enqueue('pull', shareId)),

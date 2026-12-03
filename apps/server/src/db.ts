@@ -469,7 +469,54 @@ const migrations: string[] = [
     PRIMARY KEY (share_id, asset_id)
   );
   `,
+  `
+  -- The folder's record of sharing between servers, written by jobs after the change commits: an
+  -- album's file names the people on other servers it is shared with ('album'), and an account's
+  -- file its albums from other servers, what it added to them, and whom it accepted or blocked
+  -- ('remote'). Triggers, since every path that changes these rows must be followed.
+  CREATE TRIGGER remote_grant_added AFTER INSERT ON remote_grant BEGIN ${queueFromTrigger('album', 'SELECT NEW.album_id AS id')} END;
+  CREATE TRIGGER remote_grant_changed AFTER UPDATE OF access, accepted_at ON remote_grant
+  BEGIN ${queueFromTrigger('album', 'SELECT NEW.album_id AS id')} END;
+  CREATE TRIGGER remote_grant_gone AFTER DELETE ON remote_grant BEGIN ${queueFromTrigger('album', 'SELECT OLD.album_id AS id')} END;
+
+  CREATE TRIGGER remote_share_added AFTER INSERT ON remote_share
+  BEGIN ${queueFromTrigger('remote', 'SELECT id FROM library WHERE owner_id = NEW.user_id')} END;
+  CREATE TRIGGER remote_share_changed AFTER UPDATE OF name, access, accepted_at ON remote_share
+  WHEN OLD.name IS NOT NEW.name OR OLD.access IS NOT NEW.access OR OLD.accepted_at IS NOT NEW.accepted_at
+  BEGIN ${queueFromTrigger('remote', 'SELECT id FROM library WHERE owner_id = NEW.user_id')} END;
+  CREATE TRIGGER remote_share_gone AFTER DELETE ON remote_share
+  BEGIN ${queueFromTrigger('remote', 'SELECT id FROM library WHERE owner_id = OLD.user_id')} END;
+
+  CREATE TRIGGER remote_contribution_added AFTER INSERT ON remote_contribution
+  BEGIN ${queueFromTrigger('remote', 'SELECT l.id FROM library l JOIN remote_share s ON s.user_id = l.owner_id WHERE s.id = NEW.share_id')} END;
+  CREATE TRIGGER remote_contribution_changed AFTER UPDATE OF origin_id ON remote_contribution
+  BEGIN ${queueFromTrigger('remote', 'SELECT l.id FROM library l JOIN remote_share s ON s.user_id = l.owner_id WHERE s.id = NEW.share_id')} END;
+  CREATE TRIGGER remote_contribution_gone AFTER DELETE ON remote_contribution
+  BEGIN ${queueFromTrigger('remote', 'SELECT l.id FROM library l JOIN remote_share s ON s.user_id = l.owner_id WHERE s.id = OLD.share_id')} END;
+
+  CREATE TRIGGER remote_contact_added AFTER INSERT ON remote_contact
+  BEGIN ${queueFromTrigger('remote', 'SELECT id FROM library WHERE owner_id = NEW.user_id')} END;
+  CREATE TRIGGER remote_contact_changed AFTER UPDATE OF state ON remote_contact
+  BEGIN ${queueFromTrigger('remote', 'SELECT id FROM library WHERE owner_id = NEW.user_id')} END;
+  CREATE TRIGGER remote_contact_gone AFTER DELETE ON remote_contact
+  BEGIN ${queueFromTrigger('remote', 'SELECT id FROM library WHERE owner_id = OLD.user_id')} END;
+  `,
 ]
+
+/**
+ * A trigger's statements queueing a job for each id the query gives, as `queueJob` does. Not with
+ * OR IGNORE: an upsert that fires the trigger imposes its own conflict handling on the trigger's
+ * statements, and the duplicate then aborts it.
+ */
+function queueFromTrigger(kind: string, ids: string): string {
+  return `
+    INSERT INTO job (kind, asset_id, state, generation, attempts, run_after)
+      SELECT '${kind}', q.id, 'queued', 0, 0, 0 FROM (${ids}) q
+      WHERE q.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM job j WHERE j.kind = '${kind}' AND j.asset_id = q.id);
+    UPDATE job SET generation = generation + 1, state = CASE WHEN state = 'running' THEN 'running' ELSE 'queued' END,
+      attempts = CASE WHEN state = 'running' THEN attempts ELSE 0 END, error = NULL
+      WHERE kind = '${kind}' AND asset_id IN (SELECT id FROM (${ids}));`
+}
 
 export function openDb(file: string): Db {
   const db = new Database(file)

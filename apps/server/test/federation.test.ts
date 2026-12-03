@@ -17,6 +17,7 @@ import {
   type Session,
   type TimelineBuckets,
 } from '@imagery/contracts'
+import { acceptedShares } from '../src/federation/member.ts'
 import type { Server } from '../src/server.ts'
 import { type Harness, harness, makePhoto, outside } from './helpers.ts'
 
@@ -24,6 +25,7 @@ let next = 0
 const opId = () => `op-${Date.now()}-${next++}`
 const ALBUM = '01900000-0000-7000-8000-00000000f001'
 const SECOND = '01900000-0000-7000-8000-00000000f002'
+const THIRD = '01900000-0000-7000-8000-00000000f003'
 
 /** Two servers in one process, each reaching the other by its public address. */
 describe('an album shared with someone on another server', () => {
@@ -335,5 +337,47 @@ describe('an album shared with someone on another server', () => {
     assert.deepEqual((await as(b, bob, () => b.json<AlbumList>('GET', api.albums))).invites, [])
     const events: FeedEvent[] = (await as(b, bob, () => b.feed())).events
     assert.equal(events.filter((e) => e.type === 'InviteV1').length, 0)
+  })
+
+  it('keeps what is shared between the servers through a rebuild of either database', async () => {
+    await send(a, { type: 'CreateAlbum', opId: opId(), albumId: THIRD, name: 'Porto' }, { type: 'AddToAlbum', opId: opId(), albumId: THIRD, assetIds: [p2] })
+    await shareWith('bob@b.test', 'add', THIRD)
+    await settle()
+    const shareId = [...(await bobs()).albums.keys()][0]!
+    assert.deepEqual(await statuses(b, bob, { type: 'AddToAlbum', opId: opId(), albumId: shareId, assetIds: [mine.id] }), ['applied'])
+    await settle()
+    assert.equal((await aliceAlbum(THIRD)).assetIds.length, 2)
+
+    // Bob's server first: once his account is made again, his albums from afar come back from his folder.
+    await b.rebuild()
+    await b.json('PUT', api.serverSettings, { publicUrl: 'https://b.test' })
+    await b.json('POST', api.users, { name: 'Bob', password: 'another horse' })
+    bob = await signIn(b, 'Bob', 'another horse')
+    await b.settle()
+    // Then Alice's, which reads its album's people on other servers back from the album's file.
+    await a.rebuild()
+    await a.json('PUT', api.serverSettings, { publicUrl: 'https://a.test' })
+    for (const id of acceptedShares(b.server.db)) b.server.jobs.enqueue('pull', id)
+    await settle()
+
+    const there = await aliceAlbum(THIRD)
+    assert.deepEqual(there.sharedWith?.map((p) => [p.address, p.access, p.pending ?? false]), [['bob@b.test', 'add', false]])
+    assert.deepEqual(Object.values(there.addedBy ?? {}), ['Bob'])
+    const after = await bobs()
+    assert.equal(after.albums.size, 1)
+    const [id, album] = [...after.albums.entries()][0]!
+    const own = [...after.assets.values()].find((x) => x.checksum === mine.checksum && !x.shared)!
+    assert.deepEqual(album.assetIds.map((x) => after.assets.get(x)?.path.split('/').pop()), ['p2.jpg', 'b1.jpg'])
+    assert.equal(album.assetIds.at(-1), own.id, 'still the account’s own photo')
+    assert.equal(album.access, 'add')
+    assert.equal(
+      (b.server.db.prepare("SELECT count(*) AS n FROM remote_contact WHERE state = 'blocked'").get() as { n: number }).n,
+      1,
+      'someone blocked stays blocked',
+    )
+
+    assert.deepEqual(await statuses(b, bob, { type: 'RemoveFromAlbum', opId: opId(), albumId: id, assetIds: [own.id] }), ['applied'])
+    await settle()
+    assert.equal((await aliceAlbum(THIRD)).assetIds.length, 1, 'what he added is still his to take out')
   })
 })

@@ -1,8 +1,8 @@
 import { type Address, type AlbumV1, type AssetV1, type FederatedInvite, federation, type FeedEvent, type PersonAccess, type User } from '@imagery/contracts'
 import { loadAlbum } from '../albums.ts'
-import { loadAsset } from '../assets.ts'
+import { changeFeed, loadAsset } from '../assets.ts'
 import { HttpError } from '../auth.ts'
-import { audienceOf, type Db, grantFeed, recordChange, recordChangeFor } from '../db.ts'
+import { audienceOf, type Db, getState, grantFeed, recordChange, recordChangeFor, setState } from '../db.ts'
 import { uuidv7 } from '../ids.ts'
 import type { JobKind } from '../jobs.ts'
 import type { Library } from '../library/library.ts'
@@ -269,6 +269,27 @@ export function grantEvent(db: Db, grant: GrantRow, entity: string, id: string, 
   if (!asset) return { type: 'AssetDeleteV1', data: { id } }
   const { ready: _, ...shown } = asset
   return { type: 'AssetV1', data: asShared(shown) }
+}
+
+/**
+ * A grant's feed from its server's cursor, `<epoch>:<seq>`. The epoch is this database's: a cursor
+ * from before the database was rebuilt from the folder counts in a change log that is gone, so that
+ * server starts again from the beginning.
+ */
+export async function* grantFeedFrom(db: Db, grant: GrantRow, cursor: string): AsyncGenerator<FeedEvent> {
+  let epoch = getState(db, 'feed_epoch')
+  if (!epoch) {
+    epoch = uuidv7()
+    setState(db, 'feed_epoch', epoch)
+  }
+  const at = /^([0-9a-f-]+):(\d+)$/.exec(cursor)
+  if (cursor !== '0' && at?.[1] !== epoch) {
+    yield { type: 'ResetRequiredV1' }
+    return
+  }
+  for await (const event of changeFeed(db, [grantFeed(grant.id)], at ? Number(at[2]) : 0, (entity, id, op) => grantEvent(db, grant, entity, id, op))) {
+    yield event.type === 'CursorV1' ? { ...event, cursor: `${epoch}:${event.cursor}` } : event
+  }
 }
 
 /** The 'ping' job: tells a grant's server its album changed. Lost, it costs a pull at that server's next look. */

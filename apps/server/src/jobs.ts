@@ -1,12 +1,13 @@
 import { type Db, queueJob } from './db.ts'
 
 /**
- * What a job does, to the asset its id names; an 'album' job's id is an album's, a 'partners' job's a
- * library's. Between servers: a 'ping' tells a grant's server its album changed, a 'pull' reads a
+ * What a job does, to the asset its id names; an 'album' job's id is an album's, and a 'partners' or
+ * a 'remote' job's (an account's albums from other servers, written to the folder) a library's.
+ * Between servers: a 'ping' tells a grant's server its album changed, a 'pull' reads a
  * remote_share's album from its server, a 'contribute' sends it the photos the account added, and
  * 'deliver' sends the outbox.
  */
-export type JobKind = 'metadata' | 'derivatives' | 'sidecar' | 'album' | 'partners' | 'ping' | 'pull' | 'contribute' | 'deliver'
+export type JobKind = 'metadata' | 'derivatives' | 'sidecar' | 'album' | 'partners' | 'remote' | 'ping' | 'pull' | 'contribute' | 'deliver'
 export type JobHandler = (assetId: string) => Promise<void>
 
 interface Claimed {

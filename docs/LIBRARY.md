@@ -181,7 +181,12 @@ made-up day.
 
   An album shared with other accounts on the server also names them by folder, `"people":
   [{ "account": "Bob", "access": "add" }]`, and lists what they added by its path in their own
-  folder, where it stays (docs/SHARING.md → On one server).
+  folder, where it stays (docs/SHARING.md → On one server). Someone on another server is named by
+  address, with their server, its library's id and the grant they hold, `"remote": [{ "address":
+  "bob@b.example", "name": "Bob", "server": "https://b.example", "instance": "0190…", "access":
+  "add", "grant": "0190…", "accepted": "2026-11-28T10:00:00.000Z" }]` (`accepted` is `null` while
+  invited), so a rebuilt database keeps the grant that server already holds (docs/SHARING.md →
+  Between servers).
 
   Imagery rewrites it when the album changes and when a photo in it moves, renames it with the
   album, and removes it when the album is deleted. A photo in the trash is left out of the file
@@ -203,6 +208,24 @@ made-up day.
   libraries Alice has in her own Photos. Imagery rewrites it when either changes and removes it when
   both are empty. A rebuilt database takes the sharing back from it, keeping an account not made yet
   in the file until it is.
+- **Albums from other servers** (docs/SHARING.md → Between servers) are a file per account,
+  `.imagery/remote/Bob.json`: each album shared with Bob from elsewhere, by its owner and the grant
+  they gave, whether Bob accepted, and the photos of Bob's own he added to it, by path, with the id
+  the album's server gave each; and the people elsewhere Bob has accepted or blocked.
+
+  ```json
+  { "imagery": "remote", "version": 1,
+    "shares": [{ "owner": { "address": "alice@a.example", "name": "Alice", "server": "https://a.example",
+      "instance": "0190…" }, "grant": "0190…", "name": "Porto", "access": "add",
+      "accepted": "2026-11-28T10:00:00.000Z",
+      "added": [{ "photo": "Bob/2026/2026-11/IMG_2001.HEIC", "origin": "0190…" }] }],
+    "contacts": [{ "address": "spam@c.example", "name": "Spam", "server": "https://c.example",
+      "instance": "0190…", "state": "blocked" }] }
+  ```
+
+  Imagery rewrites it when any of that changes and removes it when it is empty. A rebuilt database
+  takes it back and reads each accepted album again from the start; the album's photos themselves
+  are the other server's, and only the small copies kept of them are lost.
 
 ## Writing changes into the photos (off by default)
 

@@ -418,9 +418,19 @@ alice@…" label.
   them through its feed. Each takes the album, its photos and what was kept of them off this server,
   and on the album's server what that person added leaves the album, as on one server, and goes to
   the trash where it was kept only for the album.
-- **Not yet:** the folder's record of grants and shares (a rebuilt database forgets them), blocking
-  a whole server, turning federation off, a limit per remote server (storage for contributions
-  included), redeeming a link from another server, and partner sharing across servers.
+- **The folder keeps it all,** so either database can be rebuilt (docs/LIBRARY.md): an album file
+  names the people elsewhere it is shared with, by the grant they hold, and
+  `.imagery/remote/<account>.json` the albums from elsewhere an account holds, what it added to
+  them, and who it has accepted or blocked. The album's server rebuilt keeps the same grants, and
+  what was added from afar is matched to the person again by the name it was added under; its photos
+  get new ids, so a grant's feed carries an epoch of its own (`<epoch>:<seq>`) and a server reading
+  with a cursor from before the rebuild is told to start over, and matches what it added by checksum.
+  The account's server rebuilt reads each album again from the start, under ids of its own. A key
+  lost with the database is a new one, which the album's server finds within a minute, and the
+  public address is entered again, since it is a setting the database holds.
+- **Not yet:** blocking a whole server, turning federation off, a limit per remote server (storage
+  for contributions included), redeeming a link from another server, and partner sharing across
+  servers.
 
 ## "Some other kind of account"
 
@@ -449,8 +459,8 @@ federation ships later.
 4. **The app joins by link** with no server (guests in device-only mode). (Built.)
 5. **Between servers:** discovery, signatures, invites and link redemption, pull with pings, the
    media cache, contributions copied in. (Built on the server: discovery, signatures, invitations,
-   pull with pings, the media cache, contributions, Save to Library, leaving and revoking. Next: the
-   folder's record, the web and the app, then redeeming a link.)
+   pull with pings, the media cache, contributions, Save to Library, leaving and revoking, and the
+   folder's record of all of it. Next: the web and the app, then redeeming a link.)
 6. **Later:** partner sharing across servers, verified-email guests, publishing public albums to the
    fediverse.
 

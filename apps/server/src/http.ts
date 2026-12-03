@@ -44,7 +44,7 @@ import { importPartnersFiles, leavePartner, listPartners, partnerPhotos, photosO
 import { claimPending, people, seesAsset, sharePerson, unsharePerson, viewerOf } from './people.ts'
 import { renamePlaces } from './places.ts'
 import { search } from './search.ts'
-import { changeFeed, FEED_WAIT_MAX_S, feed, listAssets, loadAsset, mapPoints, timelineBucket, timelineBuckets, toAssetV1, waitForFeed } from './assets.ts'
+import { FEED_WAIT_MAX_S, feed, listAssets, loadAsset, mapPoints, timelineBucket, timelineBuckets, toAssetV1, waitForFeed } from './assets.ts'
 import { checkPassword, createSession, createUser, endSession, HttpError, listAccounts, login, ownLibrary, sessionUser, setPassword, userCount, visibleLibraries } from './auth.ts'
 import { openapi } from '@imagery/contracts/openapi'
 import { Limiter, clientAddress } from './limits.ts'
@@ -76,7 +76,7 @@ import { accountUploader, type Uploader } from './uploads.ts'
 import {
   acceptGrant,
   assetForGrant,
-  grantEvent,
+  grantFeedFrom,
   grantFor,
   isRemoteMember,
   leaveGrant,
@@ -89,6 +89,7 @@ import {
 import {
   acceptInvite,
   declineInvite,
+  importRemoteFiles,
   isRemoteShare,
   leaveShare,
   receiveInvite,
@@ -100,7 +101,6 @@ import {
   type RemoteMediaKind,
   remoteShares,
 } from './federation/member.ts'
-import { grantFeed } from './db.ts'
 import type { Server } from './server.ts'
 import { toAbs } from './library/paths.ts'
 
@@ -244,6 +244,7 @@ export function createApp(server: Server): Hono<Env> {
     void library.scanTree(user.folder).then(() => {
       claimPending(db, user, enqueue)
       importPartnersFiles(db, library.root, library.libraries())
+      importRemoteFiles(db, library.root, library.libraries())
     })
     return c.json(user, 201)
   })
@@ -557,9 +558,7 @@ export function createApp(server: Server): Hono<Env> {
 
   app.get(federation.feed(':id'), async (c) => {
     const { signer } = await signed(c)
-    const grant = grantFor(db, signer, c.req.param('id')!)
-    const after = z.coerce.number().int().nonnegative().parse(c.req.query('cursor') ?? '0')
-    return jsonLines(c, changeFeed(db, [grantFeed(grant.id)], after, (entity, id, op) => grantEvent(db, grant, entity, id, op)))
+    return jsonLines(c, grantFeedFrom(db, grantFor(db, signer, c.req.param('id')!), c.req.query('cursor') ?? '0'))
   })
 
   app.get(federation.asset(':id', ':assetId', ':kind{thumbnail|preview|original|paired-video}' as 'original'), async (c) => {

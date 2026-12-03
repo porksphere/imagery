@@ -1,7 +1,8 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import type { AlbumDetail, AlbumList, AlbumOp, AlbumV1, AssetV1, PersonAccess } from '@imagery/contracts'
 import { loadAsset } from './assets.ts'
-import { audienceOf, type Db, recordChange, recordChangeFor } from './db.ts'
+import { audienceOf, type Db, recordChangeFor } from './db.ts'
+import { rememberPerson } from './federation/home.ts'
 import { type AlbumRole, albumFor, assetFor, sharedAlbums, type Viewer } from './people.ts'
 import type { LibraryRow } from './library/library.ts'
 import { joinRel, META_DIR, sanitizeName, toAbs } from './library/paths.ts'
@@ -35,6 +36,19 @@ interface AlbumFile {
   photos: string[]
   /** The accounts on this server it is shared with, by their folder. */
   people?: { account: string; access: PersonAccess }[]
+  /** People on other servers it is shared with, as their domain answered for them, and their grant. */
+  remote?: RemoteMember[]
+}
+
+interface RemoteMember {
+  address: string
+  name: string
+  server: string
+  instance: string
+  access: PersonAccess
+  grant: string
+  /** When their server accepted, or null while invited. */
+  accepted: string | null
 }
 
 function row(db: Db, id: string): AlbumRow | undefined {
@@ -196,6 +210,14 @@ export function writeAlbumFile(db: Db, root: string, id: string): void {
     photos: string
   }[]
   const people = [...granted, ...pending.map(({ account, access }) => ({ account, access }))]
+  const remote = (
+    db
+      .prepare(
+        `SELECT p.address, p.name, p.server, p.instance, r.access, r.id AS grant_id, r.accepted_at FROM remote_grant r
+         JOIN remote_person p ON p.id = r.person_id WHERE r.album_id = ? ORDER BY r.created_at, r.rowid`,
+      )
+      .all(id) as (Omit<RemoteMember, 'grant' | 'accepted'> & { grant_id: string; accepted_at: number | null })[]
+  ).map(({ grant_id, accepted_at, ...r }) => ({ ...r, grant: grant_id, accepted: accepted_at === null ? null : new Date(accepted_at).toISOString() }))
   const file: AlbumFile = {
     imagery: 'album',
     version: 1,
@@ -205,6 +227,7 @@ export function writeAlbumFile(db: Db, root: string, id: string): void {
     cover: members.find((m) => m.asset_id === album.cover_id)?.path ?? null,
     photos: [...members.map((m) => m.path), ...pending.flatMap((p) => JSON.parse(p.photos) as string[])],
     ...(people.length && { people }),
+    ...(remote.length && { remote }),
   }
   const abs = toAbs(root, rel)
   const temp = `${abs}.${process.pid}.tmp`
@@ -230,6 +253,15 @@ function parseAlbumFile(text: string): AlbumFile | null {
       people: (Array.isArray(data.people) ? data.people : []).filter(
         (p): p is { account: string; access: PersonAccess } =>
           typeof p === 'object' && p !== null && typeof p.account === 'string' && (p.access === 'view' || p.access === 'add'),
+      ),
+      remote: (Array.isArray(data.remote) ? data.remote : []).filter(
+        (r): r is RemoteMember =>
+          typeof r === 'object' &&
+          r !== null &&
+          ['address', 'name', 'server', 'instance', 'grant'].every((k) => typeof (r as unknown as Record<string, unknown>)[k] === 'string') &&
+          /^https:\/\//.test(r.server) &&
+          (r.access === 'view' || r.access === 'add') &&
+          (r.accepted === null || typeof r.accepted === 'string'),
       ),
     }
   } catch {
@@ -307,8 +339,23 @@ export function importAlbumFiles(db: Db, root: string, libraries: LibraryRow[]):
         for (const w of waiting) wait.run(file.id, w.account, w.access, JSON.stringify(w.photos))
         const cover = file.cover ? (find.get(file.cover) as { asset_id: string } | undefined) : undefined
         if (cover) db.prepare('UPDATE album SET cover_id = ? WHERE id = ?').run(cover.asset_id, file.id)
-        recordChange(db, library.id, file.id, 'upsert', 'album')
+        // Their grant keeps its id, so their server goes on reading the album with it, from the start
+        // (`grantFeedFrom`); what they added, in a folder named for them, is theirs to take out again.
+        for (const r of owner ? (file.remote ?? []) : []) {
+          const personId = rememberPerson(db, { address: r.address.toLowerCase(), name: r.name, server: r.server, instance: r.instance })
+          const accepted = r.accepted === null ? null : Date.parse(r.accepted) || now
+          db.prepare(
+            'INSERT OR IGNORE INTO remote_grant (id, album_id, person_id, access, accepted_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          ).run(r.grant, file.id, personId, r.access, accepted, owner, now)
+          db.prepare('UPDATE album_asset SET added_by_remote = ?, added_by_name = ? WHERE album_id = ? AND added_by_remote IS NULL AND added_by_name = ?').run(
+            personId,
+            r.name,
+            file.id,
+            sanitizeName(r.address.toLowerCase(), 'Someone'),
+          )
+        }
         const audience = audienceOf(db, 'album', file.id)
+        recordChangeFor(db, audience, file.id, 'upsert', 'album')
         if (audience.length > 1) {
           for (const m of db.prepare('SELECT asset_id FROM album_asset WHERE album_id = ?').all(file.id) as { asset_id: string }[]) {
             recordChangeFor(db, audience, m.asset_id, 'upsert')

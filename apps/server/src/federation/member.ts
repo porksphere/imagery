@@ -1,4 +1,4 @@
-import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { open, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
@@ -22,11 +22,12 @@ import {
 import { extname, isMedia } from '@imagery/contracts/files'
 import { loadAsset } from '../assets.ts'
 import { HttpError } from '../auth.ts'
-import { type Db, recordChangeFor } from '../db.ts'
+import { type Db, queueJob, recordChangeFor } from '../db.ts'
 import { uuidv7 } from '../ids.ts'
 import type { JobKind } from '../jobs.ts'
 import { sha256File } from '../library/hash.ts'
-import { toAbs } from '../library/paths.ts'
+import type { LibraryRow } from '../library/library.ts'
+import { joinRel, META_DIR, sanitizeName, toAbs } from '../library/paths.ts'
 import { assetFor, type Viewer } from '../people.ts'
 import type { Uploads } from '../uploads.ts'
 import type { Federation, Verified } from './federation.ts'
@@ -242,6 +243,12 @@ function apply(db: Db, shareId: string, events: FeedEvent[]): { again: boolean; 
           if ((JSON.parse(was.data) as AssetV1).updatedAt !== event.data.updatedAt) stale.push(id)
           db.prepare('UPDATE remote_asset SET data = ? WHERE id = ?').run(data, id)
         } else db.prepare('INSERT INTO remote_asset (id, share_id, origin_id, data) VALUES (?, ?, ?, ?)').run(id, shareId, event.data.id, data)
+        // A rebuilt database there gives its photos new ids: a photo the account added is still the
+        // one with its bytes.
+        db.prepare(
+          `UPDATE remote_contribution SET origin_id = ? WHERE share_id = ? AND origin_id IS NOT NULL AND origin_id != ?
+           AND asset_id IN (SELECT id FROM asset WHERE library_id = ? AND checksum = ?)`,
+        ).run(event.data.id, shareId, event.data.id, lib[0], event.data.checksum)
         recordChangeFor(db, lib, id, 'upsert', 'remote_asset')
         changed = true
       } else if (event.type === 'AssetDeleteV1') {
@@ -671,4 +678,143 @@ export async function saveRemote(fed: Federation, db: Db, uploads: Uploads, user
     files,
     fromAfar: true,
   })
+}
+
+/** Where an account's albums from other servers are kept in the folder, a file per account. */
+export const REMOTE_DIR = `${META_DIR}/remote`
+
+interface RemotePersonEntry {
+  address: string
+  name: string
+  server: string
+  instance: string
+}
+
+/** The file an account's albums from other servers are kept in, enough to read them again after a rebuild. */
+interface RemoteFile {
+  imagery: 'remote'
+  version: 1
+  shares: {
+    owner: RemotePersonEntry
+    grant: string
+    name: string
+    access: PersonAccess
+    /** When the account accepted, or null while it is an invitation. */
+    accepted: string | null
+    /** The account's own photos it added, by path, and the album's server's id for each once it has it. */
+    added: { photo: string; origin: string | null }[]
+  }[]
+  contacts: (RemotePersonEntry & { state: 'accepted' | 'blocked' })[]
+}
+
+const remoteFilePath = (root: string, folder: string) => toAbs(root, joinRel(REMOTE_DIR, `${sanitizeName(folder, 'library')}.json`))
+
+/** The 'remote' job: writes an account's file as the database has it now, or removes it when there is nothing in it. */
+export function writeRemoteFile(db: Db, root: string, libraryId: string): void {
+  const library = db.prepare('SELECT folder, owner_id FROM library WHERE id = ?').get(libraryId) as { folder: string; owner_id: string | null } | undefined
+  if (!library?.owner_id) return
+  const added = db.prepare(
+    `SELECT f.path AS photo, c.origin_id AS origin FROM remote_contribution c JOIN asset_file f ON f.asset_id = c.asset_id AND f.role = 'original'
+     WHERE c.share_id = ? ORDER BY c.added_at, c.rowid`,
+  )
+  const shares = (db.prepare(`${SHARE} WHERE s.user_id = ? ORDER BY s.created_at, s.rowid`).all(library.owner_id) as ShareRow[]).map((share) => ({
+    owner: { address: share.address, name: share.owner_name, server: share.server, instance: share.instance },
+    grant: share.grant_id,
+    name: share.name,
+    access: share.access,
+    accepted: share.accepted_at === null ? null : new Date(share.accepted_at).toISOString(),
+    added: added.all(share.id) as { photo: string; origin: string | null }[],
+  }))
+  const contacts = db
+    .prepare(
+      `SELECT p.address, p.name, p.server, p.instance, c.state FROM remote_contact c JOIN remote_person p ON p.id = c.person_id
+       WHERE c.user_id = ? ORDER BY p.address`,
+    )
+    .all(library.owner_id) as RemoteFile['contacts']
+  const abs = remoteFilePath(root, library.folder)
+  if (!shares.length && !contacts.length) {
+    rmSync(abs, { force: true })
+    return
+  }
+  mkdirSync(toAbs(root, REMOTE_DIR), { recursive: true })
+  const file: RemoteFile = { imagery: 'remote', version: 1, shares, contacts }
+  const temp = `${abs}.${process.pid}.tmp`
+  writeFileSync(temp, `${JSON.stringify(file, null, 2)}\n`)
+  renameSync(temp, abs)
+}
+
+function readRemoteFile(abs: string): RemoteFile | null {
+  const text = (v: unknown): v is string => typeof v === 'string'
+  const person = (p: unknown): p is RemotePersonEntry => {
+    const r = p as Record<string, unknown> | null
+    return typeof r === 'object' && r !== null && text(r.address) && text(r.name) && text(r.server) && /^https:\/\//.test(r.server) && text(r.instance)
+  }
+  const access = (a: unknown): a is PersonAccess => a === 'view' || a === 'add'
+  try {
+    const data = JSON.parse(readFileSync(abs, 'utf8')) as Partial<RemoteFile>
+    if (data.imagery !== 'remote') return null
+    return {
+      imagery: 'remote',
+      version: 1,
+      shares: (Array.isArray(data.shares) ? data.shares : [])
+        .filter((s) => typeof s === 'object' && s !== null && person(s.owner) && text(s.grant) && text(s.name) && access(s.access))
+        .map((s) => ({
+          ...s,
+          accepted: text(s.accepted) ? s.accepted : null,
+          added: (Array.isArray(s.added) ? s.added : []).filter((a) => typeof a === 'object' && a !== null && text(a.photo)).map((a) => ({ photo: a.photo, origin: text(a.origin) ? a.origin : null })),
+        })),
+      contacts: (Array.isArray(data.contacts) ? data.contacts : []).filter((c) => person(c) && (c.state === 'accepted' || c.state === 'blocked')),
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Reads the accounts' albums from other servers back from the folder, for a database rebuilt from it:
+ * run after a scan, and again when an account is made. Only adds, and never while the account's file
+ * is about to be written: a share the database lacks then is one just left. Each album is read again
+ * from its server from the start.
+ */
+export function importRemoteFiles(db: Db, root: string, libraries: LibraryRow[]): void {
+  let names: string[]
+  try {
+    names = readdirSync(toAbs(root, REMOTE_DIR)).filter((n) => n.toLowerCase().endsWith('.json'))
+  } catch {
+    return
+  }
+  const ownerOf = db.prepare('SELECT owner_id FROM library WHERE id = ?')
+  for (const name of names) {
+    const library = libraries.find((l) => sanitizeName(l.folder, 'library').toLowerCase() === name.slice(0, -'.json'.length).toLowerCase())
+    const owner = library && (ownerOf.get(library.id) as { owner_id: string | null } | undefined)?.owner_id
+    if (!library || !owner || db.prepare("SELECT 1 FROM job WHERE kind = 'remote' AND asset_id = ?").get(library.id)) continue
+    const file = readRemoteFile(toAbs(root, joinRel(REMOTE_DIR, name)))
+    if (!file) continue
+    db.transaction(() => {
+      const lib = [library.id]
+      for (const c of file.contacts) {
+        const personId = rememberPerson(db, { ...c, address: c.address.toLowerCase() })
+        db.prepare('INSERT OR IGNORE INTO remote_contact (user_id, person_id, state) VALUES (?, ?, ?)').run(owner, personId, c.state)
+      }
+      const photo = db.prepare(
+        "SELECT a.id FROM asset_file f JOIN asset a ON a.id = f.asset_id WHERE f.path = ? AND f.role = 'original' AND a.library_id = ?",
+      )
+      for (const share of file.shares) {
+        const personId = rememberPerson(db, { ...share.owner, address: share.owner.address.toLowerCase() })
+        if (db.prepare('SELECT 1 FROM remote_share WHERE owner_id = ? AND grant_id = ?').get(personId, share.grant)) continue
+        const id = uuidv7()
+        const now = Date.now()
+        const accepted = share.accepted === null ? null : Date.parse(share.accepted) || now
+        db.prepare(
+          'INSERT INTO remote_share (id, user_id, owner_id, grant_id, name, access, accepted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ).run(id, owner, personId, share.grant, share.name, share.access, accepted, now, now)
+        for (const [i, a] of share.added.entries()) {
+          const asset = photo.get(a.photo, library.id) as { id: string } | undefined
+          if (asset) db.prepare('INSERT OR IGNORE INTO remote_contribution (share_id, asset_id, origin_id, added_at) VALUES (?, ?, ?, ?)').run(id, asset.id, a.origin, now + i)
+        }
+        recordChangeFor(db, lib, id, 'upsert', accepted === null ? 'invite' : 'remote_share')
+        if (accepted !== null) queueJob(db, 'pull', id)
+      }
+    })()
+  }
 }
