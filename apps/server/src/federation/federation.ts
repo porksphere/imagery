@@ -114,6 +114,23 @@ export class Federation {
     return person
   }
 
+  /**
+   * Whether Imagery answers at a server's address, asked afresh. A refusal that would drop an album
+   * or a request for good is taken as that server's word only then, never a proxy's in front of it
+   * or a page put up while it is away.
+   */
+  async answersAt(server: string): Promise<boolean> {
+    try {
+      const res = await this.#fetch(`${server}${federation.wellKnown}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) })
+      const parsed = WellKnown.safeParse(res.ok ? await res.json() : null)
+      if (!parsed.success || parsed.data.server.replace(/\/+$/, '') !== server) return false
+      this.#remember(parsed.data)
+      return true
+    } catch {
+      return false
+    }
+  }
+
   #remember(known: WellKnown): void {
     const server = known.server.replace(/\/+$/, '')
     this.#keys.set(server, { at: Date.now(), instance: known.instance, keys: new Map(known.keys.map((k) => [k.kid, publicKeyOf(k)])) })

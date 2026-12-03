@@ -269,7 +269,8 @@ function apply(db: Db, shareId: string, events: FeedEvent[]): { again: boolean; 
 
 /**
  * The 'pull' job: reads a share's album from its server, from the cursor, exactly as a phone reads
- * its own feed. A server that no longer knows the grant took the album away.
+ * its own feed. A server that no longer knows the grant took the album away, if it is Imagery that
+ * says so.
  */
 export async function pull(fed: Federation, db: Db, dataDir: string, shareId: string): Promise<void> {
   for (let round = 0; round < 3; round++) {
@@ -278,6 +279,7 @@ export async function pull(fed: Federation, db: Db, dataDir: string, shareId: st
     const res = await fed.request(`${share.server}${federation.feed(share.grant_id)}?cursor=${encodeURIComponent(share.cursor)}`, 'GET')
     if (res.status === 404 || res.status === 410) {
       await res.body?.cancel()
+      if (!(await fed.answersAt(share.server))) throw new Error(`${share.server} answered ${res.status}, but not as Imagery`)
       db.transaction(() => {
         const fresh = loadShare(db, shareId)
         if (fresh) drop(db, fresh)
@@ -601,7 +603,7 @@ export async function contribute(fed: Federation, db: Db, root: string, shareId:
       const res = await fed.request(`${share.server}${path}`, method, body)
       if (res.ok) return res
       await res.body?.cancel()
-      if (final(res.status)) return null
+      if (final(res.status) && (await fed.answersAt(share.server))) return null
       throw new Error(`${share.server} answered ${res.status}`)
     }
     const created = await ask(federation.uploads(share.grant_id), 'POST', request)

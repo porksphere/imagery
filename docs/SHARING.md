@@ -374,7 +374,12 @@ alice@…" label.
   then; `PUT` and `DELETE /api/albums/:id/people/:id` change what they may do or take them out.
   `GET /api/people` gives the account its own address (`you`), to hand to people elsewhere.
 - **Requests that must arrive** (an invitation, an answer, a leave, a revocation) go through an
-  `outbox`, sent by the `deliver` job and tried again for days, since a home server may be asleep.
+  `outbox`, sent by the `deliver` job and tried again for two weeks, since a home server may be
+  asleep or away for a holiday.
+- **A refusal is Imagery's only if Imagery says so.** An answer that would drop something for good
+  (a grant's feed that is gone, a request refused, a photo refused) is taken once the server's
+  `.well-known` still answers for it; a page a proxy puts up in its place, or one put up while it is
+  away, leaves the album and the request as they were, to be tried again.
 - **The invitation** (`POST /federation/v1/invites`) must come from the server the sender's own
   domain names, from the same library. It becomes a `remote_share`, and the account's devices get an
   `InviteV1`; `GET /api/albums` lists them under `invites`. **Accept**, **Decline** and

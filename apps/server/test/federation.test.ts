@@ -18,6 +18,7 @@ import {
   type TimelineBuckets,
 } from '@imagery/contracts'
 import { acceptedShares } from '../src/federation/member.ts'
+import { sendLater } from '../src/federation/outbox.ts'
 import type { Server } from '../src/server.ts'
 import { type Harness, harness, makePhoto, outside } from './helpers.ts'
 
@@ -30,7 +31,12 @@ const THIRD = '01900000-0000-7000-8000-00000000f003'
 /** Two servers in one process, each reaching the other by its public address. */
 describe('an album shared with someone on another server', () => {
   const servers = new Map<string, () => Server>()
+  /** What answers instead of a server while a test puts something in front of it. */
+  let inFront: ((url: URL) => Response | 'unreachable' | undefined) | null = null
   const fetch = async (url: string, init: RequestInit) => {
+    const instead = inFront?.(new URL(url))
+    if (instead === 'unreachable') throw new TypeError('fetch failed')
+    if (instead) return instead
     const target = servers.get(new URL(url).host)
     if (!target) throw new TypeError('fetch failed')
     return target().app.request(url, init)
@@ -379,5 +385,51 @@ describe('an album shared with someone on another server', () => {
     assert.deepEqual(await statuses(b, bob, { type: 'RemoveFromAlbum', opId: opId(), albumId: id, assetIds: [own.id] }), ['applied'])
     await settle()
     assert.equal((await aliceAlbum(THIRD)).assetIds.length, 1, 'what he added is still his to take out')
+  })
+
+  it('sends a request again for two weeks, and gives it up sooner only when Imagery refuses it', async () => {
+    const db = b.server.db
+    const DAY = 24 * 60 * 60_000
+    const path = '/federation/v1/nowhere'
+    const waiting = () => db.prepare('SELECT count(*) AS n FROM outbox WHERE path = ?').get(path) as { n: number }
+    const tryAgain = async (age: number) => {
+      db.prepare('UPDATE outbox SET created_at = ?, next_at = 0 WHERE path = ?').run(Date.now() - age, path)
+      b.server.jobs.enqueue('deliver', 'outbox')
+      await b.server.jobs.drain()
+    }
+    db.transaction(() => sendLater(db, 'https://a.test', 'POST', path, {}))()
+    inFront = (url) => (url.host === 'a.test' ? 'unreachable' : undefined)
+    await b.server.jobs.drain()
+    assert.equal(waiting().n, 1)
+    await tryAgain(13 * DAY)
+    assert.equal(waiting().n, 1, 'still sent after thirteen days')
+    await tryAgain(15 * DAY)
+    assert.equal(waiting().n, 0, 'given up after two weeks')
+
+    db.transaction(() => sendLater(db, 'https://a.test', 'POST', path, {}))()
+    inFront = (url) => (url.host === 'a.test' ? new Response('<h1>Not Found</h1>', { status: 404, headers: { 'content-type': 'text/html' } }) : undefined)
+    await b.server.jobs.drain()
+    assert.equal(waiting().n, 1, 'a page in front of the server is not its answer')
+    inFront = null
+    await tryAgain(0)
+    assert.equal(waiting().n, 0, 'Imagery’s own refusal ends it')
+  })
+
+  it('keeps an album while something else answers for its server, and lets it go once Imagery says it is gone', async () => {
+    const shareId = [...(await bobs()).albums.keys()][0]!
+    inFront = (url) => (url.host === 'a.test' ? new Response('<h1>Not Found</h1>', { status: 404, headers: { 'content-type': 'text/html' } }) : undefined)
+    b.server.jobs.enqueue('pull', shareId)
+    await settle()
+    assert.equal((await bobs()).albums.size, 1, 'a page in front of the server takes nothing away')
+
+    // The owner takes Bob out while his server can't hear it, so only the album's feed can tell.
+    inFront = (url) => (url.host === 'b.test' && url.pathname === federation.revoked ? 'unreachable' : undefined)
+    await a.request('DELETE', api.albumPerson(THIRD, (await aliceAlbum(THIRD)).sharedWith![0]!.id))
+    await settle()
+    assert.equal((await bobs()).albums.size, 1)
+    b.server.jobs.enqueue('pull', shareId)
+    await settle()
+    assert.equal((await bobs()).albums.size, 0)
+    inFront = null
   })
 })
