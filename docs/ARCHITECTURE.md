@@ -735,9 +735,11 @@ services:
 
 ### What gets sold
 
-1. **Managed instance:** your own Imagery, run for you. Sign in with an email; the app looks up your
-   instance, so nobody types a URL.
-2. **Connect** for self-hosters: `you.imagery.<domain>`, TLS, and a relay for networks that can't
+1. **Managed instance:** your own Imagery, run for you, one per family, each person an account on
+   it. Sign in with an email; the app looks up your instance, so nobody types a URL. Its people are
+   `sam@<family>.imagery.<domain>` ([SHARING.md](SHARING.md) → Between servers).
+2. **Connect** for self-hosters: `<family>.imagery.<domain>`, the same family name a hosted plan
+   has, so a family moves between the two keeping its addresses; TLS, and a relay for networks that can't
    port-forward. The home server holds an outbound tunnel and the relay routes by SNI without ending
    TLS, so it can't read traffic. The home server gets its certificate through ACME DNS-01, with
    the control plane writing the DNS record.

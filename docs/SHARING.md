@@ -204,11 +204,31 @@ sequenceDiagram
   B->>A: part uploads (signed), added_by bob@photos.bob.net
 ```
 
-- **Addresses and discovery.** A user is `name@domain`.
-  `GET https://<domain>/.well-known/imagery` returns the instance id, its public keys, and the API
-  and federation versions it speaks. A server with no public address can't federate. It can still
-  hand out links to anyone who can reach it. Connect gives a home server a public address, which
-  makes federation one of Connect's selling points.
+- **Addresses and discovery.** A user is `name@domain`, shaped like an email address on purpose.
+  The domain says where to ask, not where the server is:
+  `GET https://<domain>/.well-known/imagery?user=<name>` returns the server, its instance id and
+  public keys, and the API and federation versions it speaks. Albums are known by their owner's
+  address and their id, never by a server's URL, so a library that moves keeps its address and
+  its shares: only the answer changes.
+
+  | Where the account lives | Address |
+  |---|---|
+  | Hosted, a family's plan | `sam@rivera.imagery.<domain>`, one name per family |
+  | At home, with Connect | `sam@rivera.imagery.<domain>`, the same family name |
+  | At home, the family's own domain | `sam@rivera.family`, which answers with `photos.rivera.family` |
+  | At home, the server's own name | `sam@photos.rivera.family` |
+  | At home, no public address | None: sharing on the server, and links for everyone else |
+
+  A family's name is the same hosted and with Connect, so a family that moves between the two, in
+  either direction, keeps every address. Names are lowercase letters, digits, dots and hyphens,
+  compared without case, with names like `admin` kept back. The share field takes an address or an
+  email: one whose domain doesn't answer is an email, sent an invitation with a link where the
+  server can send mail. An email is never itself an address, since `gmail.com` can't answer for
+  Imagery and a central directory of emails could be probed for who uses it.
+
+  A server with no public address can't federate. It can still hand out links to anyone who can
+  reach it. Connect gives a home server a public address, which makes federation one of Connect's
+  selling points.
 - **Server identity.** Every request between servers is signed with the instance's Ed25519 key
   (the key pair every server makes on first start), using HTTP Message Signatures (RFC 9421). Keys
   come from `.well-known`, are cached, and are rotated by listing the old key and the new one
@@ -305,6 +325,9 @@ server is offline, a revocation, a version mismatch.
    made a real album by naming it.
 7. **Links are made from the server's public address,** set in Settings by an admin, so a link
    made at home works outside it.
+8. **Addresses are per family on the hosted service (2026-12-03):** `sam@rivera.imagery.<domain>`,
+   the same family name Connect gives a home server, rather than one global namespace where common
+   names go fast. An address is found through its domain's `.well-known`, so it outlives a move.
 
 ## Sources
 
