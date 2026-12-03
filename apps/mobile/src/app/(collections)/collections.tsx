@@ -1,3 +1,4 @@
+import type { InviteV1 } from '@imagery/contracts'
 import { router, Stack } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import { type ReactNode, useEffect } from 'react'
@@ -12,6 +13,7 @@ import { promptNewAlbum, type ServerAlbum, useServerAlbums, useSharedAlbums } fr
 import { linkCover, refreshLinks, useLinks } from '@/lib/share-links'
 import { type Partner, partnerTitle, usePartners } from '@/lib/partners'
 import { forgetOwnLinks, type JoinedLink, linkMedia, refreshLink, useJoinedLinks } from '@/lib/joined-links'
+import { answerInvite, refreshInvites, useInvites } from '@/lib/invites'
 
 const SPACING = 10
 /** How much of the next card shows past the screen's edge, as in Photos, so a row reads as one that scrolls. */
@@ -65,6 +67,20 @@ function ServerAlbumTile({ album, size }: { album: ServerAlbum; size: number }) 
   )
 }
 
+/** An album someone on another server wants to share: nothing of it shows until it is accepted. */
+function InviteTile({ invite, size }: { invite: InviteV1; size: number }) {
+  return (
+    <AlbumCard
+      title={invite.name}
+      subtitle={`From ${invite.owner.name}`}
+      cover={undefined}
+      empty="envelope"
+      size={size}
+      onPress={() => answerInvite(invite, (id, name) => open({ kind: 'serverAlbum', id }, name))}
+    />
+  )
+}
+
 function PartnerTile({ partner, size }: { partner: Partner; size: number }) {
   const scope: Scope = { kind: 'partner', id: partner.libraryId }
   const { assets } = useAssets(scope)
@@ -109,11 +125,15 @@ function CollectionsBody() {
   const account = useAccount()
   const own = useServerAlbums()
   const shared = useSharedAlbums()
+  const invites = useInvites()
   const libraries = usePartners().theirs
   const places = useMapPoints()
   const joined = useJoinedLinks()
   useEffect(() => {
-    if (account) void refreshLinks().then(forgetOwnLinks, () => {})
+    if (account) {
+      void refreshLinks().then(forgetOwnLinks, () => {})
+      void refreshInvites().catch(() => {})
+    }
     for (const link of joined) void refreshLink(link.token).catch(() => {})
     // Each link's album is read once as Collections opens, not on every change to the list.
   }, [])
@@ -139,8 +159,9 @@ function CollectionsBody() {
           ))}
         </Section>
       )}
-      {((account && (shared.length > 0 || libraries.length > 0)) || joined.length > 0) && (
+      {((account && (shared.length > 0 || libraries.length > 0 || invites.length > 0)) || joined.length > 0) && (
         <Section title="Shared With You" side={side}>
+          {account && invites.map((invite) => <InviteTile key={invite.id} invite={invite} size={size} />)}
           {account &&
             libraries.map((partner) => (
               <PartnerTile key={partner.id} partner={partner} size={size} />

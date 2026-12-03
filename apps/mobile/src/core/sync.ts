@@ -1,4 +1,4 @@
-import type { AlbumV1, AssetV1, FeedEvent, PartnerV1 } from '@imagery/contracts'
+import type { AlbumV1, AssetV1, FeedEvent, InviteV1, PartnerV1 } from '@imagery/contracts'
 import { AppState } from 'react-native'
 import { loadAccount, onAccountChange, serverClient } from './account'
 import { database, dims, getValue, setValue } from './db'
@@ -78,7 +78,7 @@ export async function syncFeed(server: ServerClient, wait = 0): Promise<boolean>
     if (event.type === 'ResetRequiredV1') {
       const db = database()
       db.withTransactionSync(() => {
-        db.execSync('DELETE FROM remote_asset; DELETE FROM remote_checksum; DELETE FROM album; DELETE FROM album_asset; DELETE FROM partner;')
+        db.execSync('DELETE FROM remote_asset; DELETE FROM remote_checksum; DELETE FROM album; DELETE FROM album_asset; DELETE FROM partner; DELETE FROM invite;')
         setValue('feed.cursor', '0')
       })
       remoteChanged()
@@ -111,6 +111,8 @@ function apply(events: FeedEvent[], cursor: string) {
         db.runSync('DELETE FROM album_pending WHERE album_id = ?', event.data.id)
       } else if (event.type === 'PartnerV1') savePartner(event.data)
       else if (event.type === 'PartnerDeleteV1') db.runSync('DELETE FROM partner WHERE id = ?', event.data.id)
+      else if (event.type === 'InviteV1') saveInvite(event.data)
+      else if (event.type === 'InviteDeleteV1') db.runSync('DELETE FROM invite WHERE id = ?', event.data.id)
     }
     // Only forward: a read that set out earlier can come back after one that set out later.
     setValue('feed.cursor', String(Math.max(Number(getValue('feed.cursor') ?? '0'), Number(cursor))))
@@ -141,6 +143,18 @@ export function savePartner(partner: PartnerV1): void {
     JSON.stringify(partner.person),
     partner.since,
     partner.inPhotos ? 1 : 0,
+  )
+}
+
+/** An album someone on another server wants to share, until it is answered. */
+export function saveInvite(invite: InviteV1): void {
+  database().runSync(
+    'INSERT OR REPLACE INTO invite (id, name, owner, access, created_at) VALUES (?, ?, ?, ?, ?)',
+    invite.id,
+    invite.name,
+    JSON.stringify(invite.owner),
+    invite.access,
+    invite.createdAt,
   )
 }
 

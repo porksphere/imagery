@@ -2,9 +2,9 @@ import type { AlbumMember, Person, PersonAccess } from '@imagery/contracts'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import { type ReactNode, useEffect, useState } from 'react'
-import { ActionSheetIOS, ActivityIndicator, PlatformColor, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ActionSheetIOS, ActivityIndicator, Alert, PlatformColor, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { serverClient } from '@/core/account'
-import { confirmLeaveAlbum, confirmUnsharePerson, sharePerson, useServerAlbum } from '@/lib/server-albums'
+import { confirmLeaveAlbum, confirmUnsharePerson, shareAddress, sharePerson, useServerAlbum } from '@/lib/server-albums'
 
 const ACCESS: { value: PersonAccess; title: string }[] = [
   { value: 'view', title: 'Can View' },
@@ -23,7 +23,7 @@ function Section({ title, footer, children }: { title?: string; footer?: string;
   )
 }
 
-function PersonRow({ person, value, last, onPress }: { person: Person; value?: string; last?: boolean; onPress?: () => void }) {
+function PersonRow({ person, value, note, last, onPress }: { person: Person; value?: string; note?: string; last?: boolean; onPress?: () => void }) {
   return (
     <Pressable
       style={({ pressed }) => [styles.row, !last && styles.separated, pressed && onPress && styles.pressed]}
@@ -36,9 +36,9 @@ function PersonRow({ person, value, last, onPress }: { person: Person; value?: s
         <Text style={styles.label} numberOfLines={1}>
           {person.name}
         </Text>
-        {person.address && (
+        {(person.address || note) && (
           <Text style={styles.detail} numberOfLines={1}>
-            {person.address}
+            {[person.address, note].filter(Boolean).join(' · ')}
           </Text>
         )}
       </View>
@@ -49,14 +49,15 @@ function PersonRow({ person, value, last, onPress }: { person: Person; value?: s
 }
 
 /**
- * The people an album is shared with on the server, as Photos' shared album lists its people: for
- * the owner, each with what they may do, and Add Person; for anyone else, whose it is, what they
- * may do, and Leave Album.
+ * The people an album is shared with, here or on other servers, as Photos' shared album lists its
+ * people: for the owner, each with what they may do, and Add Person; for anyone else, whose it is,
+ * what they may do, and Leave Album.
  */
 export default function AlbumPeopleSheet() {
   const { id } = useLocalSearchParams<{ id: string }>()
   const album = useServerAlbum(id ?? null)
   const [everyone, setEveryone] = useState<Person[] | null>(null)
+  const [you, setYou] = useState<Person | null>(null)
   const [busy, setBusy] = useState(false)
   const owner = album !== null && album.access === null
 
@@ -64,7 +65,13 @@ export default function AlbumPeopleSheet() {
     if (!owner) return
     serverClient()
       ?.people()
-      .then(setEveryone, () => setEveryone([]))
+      .then(
+        ({ people, you }) => {
+          setEveryone(people)
+          setYou(you ?? null)
+        },
+        () => setEveryone([]),
+      )
   }, [owner])
 
   const share = async (person: Person, access: PersonAccess) => {
@@ -91,25 +98,56 @@ export default function AlbumPeopleSheet() {
     )
 
   const others = (everyone ?? []).filter((p) => !album?.people.some((m) => m.id === p.id))
-  const add = () =>
+  const elsewhere = you?.address != null
+  const askAccess = (name: string, chosen: (access: PersonAccess) => void) =>
     ActionSheetIOS.showActionSheetWithOptions(
-      { title: 'Share With', options: [...others.map((p) => p.name), 'Cancel'], cancelButtonIndex: others.length },
-      (index) => {
-        const person = others[index]
-        if (!person) return
-        ActionSheetIOS.showActionSheetWithOptions(
-          {
-            title: `What Can ${person.name} Do?`,
-            message: 'Either way they can look at the photos and save them to their own library.',
-            options: [...ACCESS.map((a) => a.title), 'Cancel'],
-            cancelButtonIndex: ACCESS.length,
-          },
-          (choice) => {
-            if (choice < ACCESS.length) void share(person, ACCESS[choice]!.value)
-          },
-        )
+      {
+        title: `What Can ${name} Do?`,
+        message: 'Either way they can look at the photos and save them to their own library.',
+        options: [...ACCESS.map((a) => a.title), 'Cancel'],
+        cancelButtonIndex: ACCESS.length,
+      },
+      (choice) => {
+        if (choice < ACCESS.length) chosen(ACCESS[choice]!.value)
       },
     )
+  const addByAddress = () =>
+    Alert.prompt(
+      'Someone on Another Server',
+      'Type their address, like name@photos.example.com. They see the album once they accept it.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Next',
+          onPress: (typed?: string) => {
+            const address = typed?.trim() ?? ''
+            if (!album || !address) return
+            if (!address.includes('@')) {
+              Alert.alert('That Isn’t an Address', 'An address looks like name@photos.example.com.')
+              return
+            }
+            askAccess(address, async (access) => {
+              setBusy(true)
+              await shareAddress(album.id, address, access)
+              setBusy(false)
+            })
+          },
+        },
+      ],
+      'plain-text',
+      '',
+      'email-address',
+    )
+  const add = () => {
+    if (others.length === 0) return addByAddress()
+    const options = [...others.map((p) => p.name), ...(elsewhere ? ['Someone on Another Server…'] : []), 'Cancel']
+    ActionSheetIOS.showActionSheetWithOptions({ title: 'Share With', options, cancelButtonIndex: options.length - 1 }, (index) => {
+      const person = others[index]
+      if (person) askAccess(person.name, (access) => void share(person, access))
+      else if (elsewhere && index === others.length) addByAddress()
+    })
+  }
+  const canAdd = others.length > 0 || elsewhere
 
   return (
     <>
@@ -124,15 +162,23 @@ export default function AlbumPeopleSheet() {
         )}
         {album && owner && (
           <Section
-            title="People on This Server"
+            title="People"
             footer={
-              everyone !== null && everyone.length === 0
-                ? "There's no one else on this server yet. An admin adds people on the web app's Server page."
-                : 'They find it under Shared With You. Can Add Photos also lets them add their own, and take out only those.'
+              everyone === null
+                ? undefined
+                : !canAdd
+                  ? "There's no one else on this server yet. An admin adds people on the web app's Server page, and sets the server's public address there to share with people on other servers."
+                  : `They find it under Shared With You; someone on another server accepts it first. Can Add Photos also lets them add their own, and take out only those.${you?.address ? ` Your address is ${you.address}.` : ''}`
             }
           >
             {album.people.map((member) => (
-              <PersonRow key={member.id} person={member} value={accessTitle(member.access)} onPress={() => change(member)} />
+              <PersonRow
+                key={member.id}
+                person={member}
+                value={accessTitle(member.access)}
+                note={member.pending ? 'Invited' : undefined}
+                onPress={() => change(member)}
+              />
             ))}
             {everyone === null ? (
               <View style={styles.row}>
@@ -142,16 +188,16 @@ export default function AlbumPeopleSheet() {
               <Pressable
                 style={({ pressed }) => [styles.row, pressed && styles.pressed]}
                 onPress={add}
-                disabled={others.length === 0 || busy}
+                disabled={!canAdd || busy}
                 accessibilityRole="button"
               >
                 <SymbolView
                   name="plus.circle.fill"
-                  tintColor={others.length === 0 ? PlatformColor('tertiaryLabel') : PlatformColor('systemGreen')}
+                  tintColor={canAdd ? PlatformColor('systemGreen') : PlatformColor('tertiaryLabel')}
                   size={22}
                   style={styles.plus}
                 />
-                <Text style={[styles.label, others.length === 0 ? styles.off : styles.link]}>Add Person…</Text>
+                <Text style={[styles.label, canAdd ? styles.link : styles.off]}>Add Person…</Text>
               </Pressable>
             )}
           </Section>

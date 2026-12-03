@@ -1,4 +1,5 @@
 import {
+  AlbumList,
   AlbumV1,
   api,
   ApplyOpsResponse,
@@ -10,10 +11,10 @@ import {
   CreateUploadResponse,
   type Credentials,
   FeedEvent,
+  type InviteV1,
   type Op,
   PartnerList,
   PartnerV1,
-  type Person,
   type PersonAccess,
   PersonList,
   SavedAsset,
@@ -129,9 +130,29 @@ export class ServerClient {
     await this.#request(api.link(id), { method: 'DELETE' })
   }
 
-  /** The other accounts on the server, the people an album can be shared with. */
-  async people(): Promise<Person[]> {
-    return PersonList.parse(await (await this.#request(api.people)).json()).people
+  /** The other accounts on the server, the people an album can be shared with, and the account itself with its address. */
+  async people(): Promise<PersonList> {
+    return PersonList.parse(await (await this.#request(api.people)).json())
+  }
+
+  /** Shares an album with someone by their address, on this server or on another. */
+  async shareAddress(albumId: string, address: string, access: PersonAccess): Promise<AlbumV1> {
+    return AlbumV1.parse(await (await this.#request(api.albumPeople(albumId), { json: { address, access } })).json())
+  }
+
+  /** The albums people on other servers want to share, waiting for an answer. */
+  async invites(): Promise<InviteV1[]> {
+    return AlbumList.parse(await (await this.#request(api.albums)).json()).invites ?? []
+  }
+
+  /** Accepts an album from someone on another server; it is then shared with the account like any other. */
+  async acceptInvite(id: string): Promise<AlbumV1> {
+    return AlbumV1.parse(await (await this.#request(`${api.invite(id)}/accept`, { method: 'POST' })).json())
+  }
+
+  /** Declines an album from someone on another server, and with `block` anything more from them. */
+  async declineInvite(id: string, block: boolean): Promise<void> {
+    await this.#request(`${api.invite(id)}/decline`, { json: { block } })
   }
 
   /** Shares an album with someone on the server, or changes what they may do in it. */

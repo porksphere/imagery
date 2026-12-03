@@ -73,12 +73,14 @@ export function MapCard({ latitude, longitude, size, onPress }: { latitude: numb
 }
 
 /** Album cards, as Photos' Albums row has them: the picture with the album's name over it, as the pinned cards do. */
-export function AlbumCard({ title, subtitle, cover, badge, size, onPress }: {
+export function AlbumCard({ title, subtitle, cover, badge, empty = 'photo.on.rectangle', size, onPress }: {
   title: string
   /** Under the name: whose it is, on an album someone shared. */
   subtitle?: string
   cover: string | undefined
   badge?: SFSymbol
+  /** What stands in the middle of a card with no picture. */
+  empty?: SFSymbol
   size: number
   onPress: () => void
 }) {
@@ -88,7 +90,7 @@ export function AlbumCard({ title, subtitle, cover, badge, size, onPress }: {
         {cover ? (
           <Image source={imageSource(cover)} style={StyleSheet.absoluteFill} contentFit="cover" />
         ) : (
-          <SymbolView name="photo.on.rectangle" tintColor={PlatformColor('tertiaryLabel')} size={32} style={styles.empty} />
+          <SymbolView name={empty} tintColor={PlatformColor('tertiaryLabel')} size={32} style={styles.empty} />
         )}
         {badge && <SymbolView name={badge} tintColor="white" size={16} style={styles.badge} />}
         <CardTitle title={title} subtitle={subtitle} />

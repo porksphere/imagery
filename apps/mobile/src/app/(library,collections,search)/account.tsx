@@ -8,6 +8,7 @@ import { askSince, confirmStopSharing, type Partner, setShowInLibrary, shareLibr
 import { diagnosticsReport } from '@/lib/diagnostics'
 import { checkPlacesNow, usePlacesStatus } from '@/lib/places'
 import * as Clipboard from 'expo-clipboard'
+import * as Haptics from 'expo-haptics'
 import { type BackupStatus, freeUpSpace, retryFailedBackups, setBackupEnabled, startBackup, useBackup } from '@/core/backup'
 
 function Section({ title, footer, children }: { title?: string; footer?: string; children: ReactNode }) {
@@ -72,6 +73,15 @@ export default function AccountScreen() {
   const [creating, setCreating] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // The address people on other servers share albums with this account at.
+  const [ownAddress, setOwnAddress] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!account) return
+    serverClient()
+      ?.people()
+      .then(({ you }) => setOwnAddress(you?.address ?? null), () => {})
+  }, [account])
 
   // A server with no accounts yet makes its first one from here, so the button says which it is.
   useEffect(() => {
@@ -113,7 +123,20 @@ export default function AccountScreen() {
           <>
             <Section title="Server">
               <Row label="Address" value={account.url.replace(/^https?:\/\//, '')} />
-              <Row label="Signed in as" value={account.user.name} last />
+              <Row label="Signed in as" value={account.user.name} last={!ownAddress} />
+              {ownAddress && (
+                <Pressable
+                  onPress={() => void Clipboard.setStringAsync(ownAddress).then(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success))}
+                  accessibilityRole="button"
+                  accessibilityHint="Copies your address"
+                >
+                  {({ pressed }) => (
+                    <View style={pressed && styles.pressed}>
+                      <Row label="Your Address" value={ownAddress} last />
+                    </View>
+                  )}
+                </Pressable>
+              )}
             </Section>
             <Section
               title="Backup"
@@ -233,7 +256,7 @@ function PartnerSharing() {
   useEffect(() => {
     serverClient()
       ?.people()
-      .then(setEveryone, () => setEveryone([]))
+      .then(({ people }) => setEveryone(people), () => setEveryone([]))
   }, [])
 
   if (everyone === null || (everyone.length === 0 && yours.length === 0 && theirs.length === 0)) return null

@@ -461,8 +461,8 @@ federation ships later.
 5. **Between servers:** discovery, signatures, invites and link redemption, pull with pings, the
    media cache, contributions copied in. (Built on the server: discovery, signatures, invitations,
    pull with pings, the media cache, contributions, Save to Library, leaving and revoking, and the
-   folder's record of all of it; on the web, sharing by address, invitations and albums from
-   elsewhere. Next: the app, then redeeming a link.)
+   folder's record of all of it; on the web and the app, sharing by address, invitations and
+   albums from elsewhere. Next: redeeming a link.)
 6. **Later:** partner sharing across servers, verified-email guests, publishing public albums to the
    fediverse.
 

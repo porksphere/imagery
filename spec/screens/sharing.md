@@ -40,10 +40,11 @@ shared albums are the reference for one shared with people.
   each card with the owner's name under the album's and a people badge, the badge also on your own
   albums you share. Add to Album lists those you may add to, as "Trip (Alice)".
 - **People** in an album's ⋯ menu ("Share with People…" on your own album shared with no one yet)
-  opens a sheet: the album's name; People on This Server, each with their address under their name
-  and what they may do, whose row's action sheet offers Can View, Can Add Photos and Stop Sharing
-  (confirmed, saying what leaves with them); and Add Person…, an action sheet of the server's
-  other accounts and then What Can Alice Do?. With no one else on the server it says so. On an
+  opens a sheet: the album's name; People, each with their address under their name and what they
+  may do, whose row's action sheet offers Can View, Can Add Photos and Stop Sharing (confirmed,
+  saying what leaves with them); and Add Person…, an action sheet of the server's other accounts
+  (and Someone on Another Server…, below) and then What Can Alice Do?. With no one else to share
+  with it says so. On an
   album shared with you, the sheet says who shared it and what you may do, with Leave Album at the
   bottom; the ⋯ menu has Leave Album too, in place of Share Link, Rename and Delete. Leaving is
   confirmed, says what leaves with you, and goes back to Collections.
@@ -83,7 +84,17 @@ Between servers).
 
 ### iOS
 
-- Not yet (`share-remote` in spec/parity.yaml).
+- **Collections → Shared With You** shows an invitation first, as a card with an envelope where the
+  cover goes, the album's name and "From Bob". Its action sheet says "Bob (bob@b.example.net) wants
+  to share “Lisbon weekend” with you" and what you could do there, with Accept (opens the album),
+  Decline, and Decline and Block (red, confirmed, naming the address).
+- **People → Add Person… → Someone on Another Server…** (the only way in where the server has no
+  one else) asks for the address in an alert, then What Can They Do?. Someone invited reads
+  "bob@b.example.net · Invited" until they accept, and an alert says the album shows for them once
+  they do; taking them out is Withdraw the Invitation. The sheet's footer gives your own address.
+- **The account sheet → Server** has Your Address under Signed in As, copied with a tap.
+- **An album from another server** is like any album shared with you, its sheet saying who shared it
+  with their address.
 
 ## Partners
 

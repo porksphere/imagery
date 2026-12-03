@@ -168,15 +168,36 @@ export async function sharePerson(albumId: string, person: Person, access: Perso
   }
 }
 
+/**
+ * Shares an album with someone by their address, here or on another server, and says when they are
+ * invited: someone elsewhere sees the album once they accept it.
+ */
+export async function shareAddress(albumId: string, address: string, access: PersonAccess): Promise<boolean> {
+  const server = serverClient()
+  if (!server) return false
+  const typed = address.trim().toLowerCase()
+  try {
+    const album = await server.shareAddress(albumId, typed, access)
+    saveAlbum(album)
+    timelineChanged()
+    const added = album.sharedWith?.find((m) => m.address === typed)
+    if (added?.pending) Alert.alert(`Invited ${added.name}`, `“${album.name}” shows for ${added.name} once they accept it.`)
+    return true
+  } catch (error) {
+    Alert.alert(`Couldn't Share with ${typed}`, error instanceof Error ? error.message : String(error))
+    return false
+  }
+}
+
 /** Stops sharing an album with someone, after asking: the photos they added leave it with them. */
 export function confirmUnsharePerson(album: ServerAlbum, person: AlbumMember): void {
   Alert.alert(
-    `Stop Sharing with ${person.name}?`,
-    person.access === 'add' ? `The photos ${person.name} added leave the album. They stay in ${person.name}'s library.` : undefined,
+    person.pending ? `Withdraw the Invitation to ${person.name}?` : `Stop Sharing with ${person.name}?`,
+    person.access === 'add' && !person.pending ? `The photos ${person.name} added leave the album. They stay in ${person.name}'s library.` : undefined,
     [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Stop Sharing',
+        text: person.pending ? 'Withdraw' : 'Stop Sharing',
         style: 'destructive',
         onPress: async () => {
           const server = serverClient()
