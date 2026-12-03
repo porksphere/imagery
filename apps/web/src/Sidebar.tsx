@@ -1,21 +1,28 @@
-import { Archive, Images, Library, Map as MapIcon, Plus, Settings, Share2, Trash2 } from 'lucide-react'
+import { Archive, Images, Library, Map as MapIcon, Plus, Settings, Share2, Trash2, UsersRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { createAlbum, refreshAlbums, useAlbums, useSharedAlbums } from './albums.ts'
 import { PromptDialog } from './Dialog.tsx'
+import { refreshPartners, usePartners } from './partners.ts'
 import { linkTo, navigate, type Route } from './router.ts'
 
 /**
  * The library's places, beside the grid as Google Photos' web has them: Photos, then Albums and the
- * account's albums under it, with a button for a new one. On a narrow window it is a drawer.
+ * account's albums under it, with a button for a new one, then what other accounts share with it:
+ * their libraries, then their albums. On a narrow window it is a drawer.
  */
 export function Sidebar({ route, open, onClose }: { route: Route; open: boolean; onClose: () => void }) {
   const albums = useAlbums()
   const shared = useSharedAlbums()
+  const libraries = usePartners()?.theirs
   const [naming, setNaming] = useState(false)
 
   useEffect(() => {
-    void refreshAlbums()
-    const timer = setInterval(() => void refreshAlbums(), 15_000)
+    const refresh = () => {
+      void refreshAlbums()
+      void refreshPartners().catch(() => {})
+    }
+    refresh()
+    const timer = setInterval(refresh, 15_000)
     return () => clearInterval(timer)
   }, [])
 
@@ -66,12 +73,19 @@ export function Sidebar({ route, open, onClose }: { route: Route; open: boolean;
             <span className="side-count">{a.count.toLocaleString()}</span>
           </a>
         ))}
-        {shared && shared.length > 0 && (
+        {((shared?.length ?? 0) > 0 || (libraries?.length ?? 0) > 0) && (
           <>
             <div className="side-heading">
               <span>Shared with you</span>
             </div>
-            {shared.map((a) => (
+            {libraries?.map((p) => (
+              <a key={p.id} {...item(`/partners/${p.person.id}`, route.kind === 'partner' && route.userId === p.person.id)} title={`${p.person.name}'s library`}>
+                <UsersRound size={18} />
+                <span className="side-name">{p.person.name}</span>
+                <span className="side-count">{p.count.toLocaleString()}</span>
+              </a>
+            ))}
+            {shared?.map((a) => (
               <a key={a.id} {...item(`/albums/${a.id}`, route.kind === 'album' && route.id === a.id)} title={`Shared by ${a.owner}`}>
                 <span className="side-name">{a.name}</span>
                 <span className="side-count">{a.count.toLocaleString()}</span>

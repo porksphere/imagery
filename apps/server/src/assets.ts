@@ -197,6 +197,18 @@ export function compactFeed(db: Db, deleteRetentionMs = DELETE_RETENTION_MS): { 
 
 const LISTED = 'a.deleted_at IS NULL AND a.ready = 1 AND a.archived = 0 AND a.album_only = 0'
 
+/** Whose each photo is, by its owner's name, where any isn't one of the viewer's own: for a list a partner's photos are in. */
+function sharedByOf(db: Db, scope: PhotoScope, rows: { library_id: string }[]): (string | null)[] | undefined {
+  if (rows.every((r) => scope.own.has(r.library_id))) return undefined
+  const names = new Map<string, string>()
+  const ownerName = db.prepare('SELECT u.name FROM library l JOIN user u ON u.id = l.owner_id WHERE l.id = ?')
+  return rows.map((r) => {
+    if (scope.own.has(r.library_id)) return null
+    if (!names.has(r.library_id)) names.set(r.library_id, (ownerName.get(r.library_id) as { name: string } | undefined)?.name ?? '')
+    return names.get(r.library_id)!
+  })
+}
+
 /** A favorite is the account's own mark: a partner's hearts are theirs, so the viewer sees them as plain photos. */
 const favoriteIn = (scope: PhotoScope, row: { library_id: string; favorite: number }) => row.favorite === 1 && scope.own.has(row.library_id)
 
@@ -245,7 +257,8 @@ export function mapPoints(db: Db, scope: PhotoScope): MapPoints {
     points.takenLocal.push(r.taken_local)
     points.favorites.push(favoriteIn(scope, r))
   }
-  return points
+  const sharedBy = sharedByOf(db, scope, rows)
+  return sharedBy ? { ...points, sharedBy } : points
 }
 
 /** What the timeline leaves out, for the web's Archive and Trash. */
@@ -318,5 +331,6 @@ export function timelineBucket(db: Db, scope: PhotoScope, month: string): Timeli
     bucket.versions.push(r.checksum.slice(0, 12))
     bucket.favorites.push(favoriteIn(scope, r))
   }
-  return bucket
+  const sharedBy = sharedByOf(db, scope, rows)
+  return sharedBy ? { ...bucket, sharedBy } : bucket
 }

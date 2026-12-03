@@ -1,4 +1,4 @@
-import type { Account, LibraryStatus, ServerInfo, User } from '@imagery/contracts'
+import type { Account, LibraryStatus, Person, ServerInfo, User } from '@imagery/contracts'
 import { KeyRound, RefreshCw, UserPlus } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import {
@@ -8,13 +8,16 @@ import {
   confirmMissing,
   createAccount,
   libraryStatus,
+  people as fetchPeople,
   saveServerSettings,
   scanNow,
   serverInfo,
   setAccountPassword,
 } from './api.ts'
 import { FormDialog } from './Dialog.tsx'
-import { formatBytes } from './format.ts'
+import { dayTitle, formatBytes } from './format.ts'
+import { refreshPartners, shareLibrary, showInPhotos, stopSeeing, stopSharingLibrary, usePartners } from './partners.ts'
+import { linkTo } from './router.ts'
 import { toast } from './toast.tsx'
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -124,6 +127,8 @@ export function SettingsPage({ user }: { user: User }) {
           </button>
         </div>
       </Section>
+
+      <PartnerSharing />
 
       {user.isAdmin && status && (
         <Section
@@ -295,6 +300,117 @@ export function SettingsPage({ user }: { user: User }) {
         />
       )}
     </div>
+  )
+}
+
+const failed = (what: string) => (err: unknown) => toast(`Couldn't ${what}: ${err instanceof Error ? err.message : String(err)}`)
+
+/**
+ * The account's whole library shared with people on this server, from a day on or all of it, and the
+ * libraries others share with it, each in Photos or only on its own page as the account chooses.
+ */
+function PartnerSharing() {
+  const partners = usePartners()
+  const [everyone, setEveryone] = useState<Person[] | null>(null)
+  const [adding, setAdding] = useState('')
+  const [from, setFrom] = useState<'all' | 'day'>('all')
+  const [day, setDay] = useState('')
+
+  useEffect(() => {
+    void fetchPeople().then(({ people }) => setEveryone(people))
+    void refreshPartners().catch(() => {})
+  }, [])
+
+  if (!partners || !everyone) return null
+  // The only account on the server has nobody here to share with.
+  if (everyone.length === 0 && partners.theirs.length === 0) return null
+  const others = everyone.filter((p) => !partners.yours.some((y) => y.person.id === p.id))
+  const since = from === 'day' ? day : null
+  return (
+    <>
+      <Section
+        title="Partner sharing"
+        footer="Your whole library, for someone on this server, as a family shares one: they see your photos from the day you choose, never your archive or your trash, and can't change anything. They choose whether your photos join their own."
+      >
+        {partners.yours.map((p) => (
+          <Row key={p.id} label={p.person.name}>
+            {p.since ? `Photos from ${dayTitle(p.since)}` : 'All photos'}
+            <span className="spacer" />
+            <button
+              className="quiet small"
+              onClick={() =>
+                stopSharingLibrary(p.person.id)
+                  .then(() => toast(`${p.person.name} no longer sees your library`))
+                  .catch(failed('stop sharing'))
+              }
+            >
+              Stop sharing
+            </button>
+          </Row>
+        ))}
+        {others.length > 0 && (
+          <form
+            className="settings-form partner-add"
+            onSubmit={(e) => {
+              e.preventDefault()
+              const person = others.find((p) => p.id === adding)
+              if (!person || (from === 'day' && !day)) return
+              shareLibrary(person.id, since)
+                .then(() => {
+                  toast(`${person.name} sees your library now`)
+                  setAdding('')
+                })
+                .catch(failed('share your library'))
+            }}
+          >
+            <select value={adding} onChange={(e) => setAdding(e.target.value)} aria-label="Person to share your library with">
+              <option value="">Share your library with…</option>
+              {others.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+            <select value={from} onChange={(e) => setFrom(e.target.value as 'all' | 'day')} aria-label="Which photos">
+              <option value="all">All photos</option>
+              <option value="day">Photos from a day on</option>
+            </select>
+            {from === 'day' && <input type="date" value={day} onChange={(e) => setDay(e.target.value)} aria-label="The first day" required />}
+            <button type="submit" className="primary" disabled={!adding || (from === 'day' && !day)}>
+              Share
+            </button>
+          </form>
+        )}
+      </Section>
+      {partners.theirs.length > 0 && (
+        <Section title="Libraries shared with you" footer="A library in your Photos shows beside your own photos, in the map and in search, with its own page in the sidebar either way.">
+          {partners.theirs.map((p) => (
+            <Row key={p.id} label={p.person.name}>
+              <a {...linkTo(`/partners/${p.person.id}`)}>{p.count === 1 ? '1 item' : `${p.count.toLocaleString()} items`}</a>
+              <span className="spacer" />
+              <label className="toggle">
+                <input
+                  type="checkbox"
+                  checked={p.inPhotos}
+                  onChange={(e) => void showInPhotos(p.person.id, e.target.checked).catch(failed('change it'))}
+                />
+                <span>Show in Photos</span>
+              </label>
+              <button
+                className="quiet small"
+                onClick={() =>
+                  stopSeeing(p.person.id)
+                    .then(() => toast(`${p.person.name}'s library is gone from yours`))
+                    .catch(failed('stop seeing it'))
+                }
+              >
+                Stop seeing
+              </button>
+            </Row>
+          ))}
+        </Section>
+      )}
+    </>
   )
 }
 

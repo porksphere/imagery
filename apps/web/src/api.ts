@@ -3,6 +3,8 @@ import {
   type AlbumDetail,
   type AlbumList,
   type AlbumV1,
+  type PartnerList,
+  type PartnerV1,
   type PersonAccess,
   type PersonList,
   type SavedAsset,
@@ -84,6 +86,13 @@ export const people = () => call<PersonList>('GET', api.people)
 export const sharePerson = (albumId: string, userId: string, access: PersonAccess) => call<AlbumV1>('PUT', api.albumPerson(albumId, userId), { access })
 export const unsharePerson = (albumId: string, userId: string) => call<void>('DELETE', api.albumPerson(albumId, userId))
 export const saveAsset = (id: string) => call<SavedAsset>('POST', api.saveAsset(id))
+export const partners = () => call<PartnerList>('GET', api.partners)
+export const sharePartner = (userId: string, since: string | null) => call<PartnerV1>('PUT', api.partner(userId), { since })
+export const unsharePartner = (userId: string) => call<void>('DELETE', api.partner(userId))
+export const setPartnerView = (userId: string, inPhotos: boolean) => call<PartnerV1>('PUT', api.partnerView(userId), { inPhotos })
+export const leavePartner = (userId: string) => call<void>('DELETE', api.partnerView(userId))
+export const partnerBuckets = (userId: string) => call<TimelineBuckets>('GET', api.partnerBuckets(userId))
+export const partnerBucket = (userId: string, month: string) => call<TimelineBucket>('GET', api.partnerBucket(userId, month))
 export const archived = () => call<AssetList>('GET', api.archive)
 export const trashed = () => call<AssetList>('GET', api.trash)
 export const mapPoints = () => call<MapPoints>('GET', api.map)

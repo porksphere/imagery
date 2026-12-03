@@ -1,12 +1,12 @@
 import type { AssetV1, SearchResults } from '@imagery/contracts'
 import { placeLine } from '@imagery/places'
-import { Archive, Images, Trash2 } from 'lucide-react'
+import { Archive, ImageDown, Images, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddToAlbum } from './AlbumPicker.tsx'
 import { change, newId, search, thumbnailUrl } from './api.ts'
 import { GAP, type GridItem, rowHeightFor, TileGrid, useWidth } from './Grid.tsx'
 import { justify } from './justify.ts'
-import { setArchived, setTrashed, useLibraryVersion } from './library.ts'
+import { saveToLibrary, setArchived, setTrashed, useLibraryVersion } from './library.ts'
 import { linkTo } from './router.ts'
 import { Viewer, type ViewerItem } from './Viewer.tsx'
 
@@ -82,6 +82,7 @@ export function SearchPage({ q }: { q: string }) {
   }
 
   const total = found?.total ?? 0
+  const theirs = open ? found?.assets.find((a) => a.id === open)?.shared === true : false
   return (
     <main className="album-page" ref={ref}>
       <div className="page-head">
@@ -130,17 +131,25 @@ export function SearchPage({ q }: { q: string }) {
           current={open}
           onNavigate={setOpen}
           onClose={() => setOpen(null)}
-          onFavorite={setFavorite}
+          onFavorite={theirs ? undefined : setFavorite}
+          subtitle={theirs ? 'Shared with you' : undefined}
           actions={
-            <>
-              <AddToAlbum assetIds={[open]} dark />
-              <button className="quiet icon on-dark" onClick={() => void leaveWith(open, () => setArchived([open], true))} aria-label="Archive" title="Archive">
-                <Archive size={20} />
+            theirs ? (
+              <button className="quiet icon labelled on-dark" onClick={() => void saveToLibrary([open])}>
+                <ImageDown size={20} />
+                <span>Save to library</span>
               </button>
-              <button className="quiet icon on-dark" onClick={() => void leaveWith(open, () => setTrashed([open], true))} aria-label="Delete" title="Delete">
-                <Trash2 size={20} />
-              </button>
-            </>
+            ) : (
+              <>
+                <AddToAlbum assetIds={[open]} dark />
+                <button className="quiet icon on-dark" onClick={() => void leaveWith(open, () => setArchived([open], true))} aria-label="Archive" title="Archive">
+                  <Archive size={20} />
+                </button>
+                <button className="quiet icon on-dark" onClick={() => void leaveWith(open, () => setTrashed([open], true))} aria-label="Delete" title="Delete">
+                  <Trash2 size={20} />
+                </button>
+              </>
+            )
           }
         />
       )}

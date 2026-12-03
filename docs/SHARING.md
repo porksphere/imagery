@@ -3,8 +3,8 @@
 Status: links are built (2026-12-02): view links and links that let people add photos, with
 passwords, expiry and links to a few photos, on the server, the web and the app, which also joins
 by link. Sharing an album between accounts on one server is built on the server, the web and the
-app (2026-12-03). Partner sharing on one server is built on the server (2026-12-03); the web and
-the app are next. Federation is not built yet. It extends
+app (2026-12-03). Partner sharing on one server is built on the server and the web (2026-12-03);
+the app is next. Federation is not built yet. It extends
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What people want to do
@@ -164,7 +164,9 @@ someone on the same server, as a family shares one between two phones.
   the photos come `albumOnly` and are listed by `GET /api/partners/:userId/buckets` and
   `…/buckets/:month`, the timeline's shape for one partner's library. With `inPhotos` on they join
   the partner's own timeline, map and search (`photosOf` in `partners.ts` is the one place that
-  scope is written). A phone never counts one as backed up.
+  scope is written). A month or the map holding a partner's photo says whose each is
+  (`sharedBy`), so a client offers Save to Library there instead of what only an owner can do. A
+  phone never counts one as backed up.
 - **The sharer:** `PUT /api/partners/:userId` shares the library or changes the day, `DELETE` stops.
   **The partner:** `PUT /api/partners/:userId/view` with `inPhotos`, `DELETE` to stop seeing it.
   `GET /api/partners` lists both sides, a library shared with you with its count and newest photo
@@ -370,7 +372,7 @@ federation ships later.
 
 1. **Grants and identities in the first schema.** Same-server sharing and partner sharing are built
    on them. (Built: sharing an album between accounts on the server, the web and the app; partner
-   sharing on the server, with the web and the app next.)
+   sharing on the server and the web, with the app next.)
 2. **View links** in the browser. (Built.)
 3. **Collect links:** uploads from a browser, with caps, approval, and removal of your own uploads.
    (Built, but approval.)

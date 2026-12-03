@@ -11,7 +11,11 @@ const monthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'n
 const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' })
 
+const plainDayFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+
 export const monthTitle = (month: string) => monthFormat.format(wall(`${month}-01T00:00:00`))
+/** "1 Jan 2024" for a day written 2024-01-01. */
+export const dayTitle = (day: string) => plainDayFormat.format(wall(`${day}T00:00:00`))
 export const takenTitle = (local: string) => `${dayFormat.format(wall(local))} · ${timeFormat.format(wall(local))}`
 
 export function duration(ms: number | null): string {

@@ -241,6 +241,8 @@ export const TimelineBucket = z.object({
   takenLocal: z.array(z.string()),
   versions: z.array(z.string()),
   favorites: z.array(z.boolean()),
+  /** Whose each photo is where it isn't yours (a partner's name, else null): only in a month that holds one. */
+  sharedBy: z.array(z.string().nullable()).optional(),
 })
 export type TimelineBucket = z.infer<typeof TimelineBucket>
 
@@ -297,6 +299,8 @@ export const MapPoints = z.object({
   durations: z.array(z.number().int().nullable()),
   takenLocal: z.array(z.string()),
   favorites: z.array(z.boolean()),
+  /** As a timeline month's: whose each photo is where it isn't yours, only when any isn't. */
+  sharedBy: z.array(z.string().nullable()).optional(),
 })
 export type MapPoints = z.infer<typeof MapPoints>
 

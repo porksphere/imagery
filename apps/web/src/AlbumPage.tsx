@@ -3,10 +3,11 @@ import { ChevronLeft, ImageDown, ImageUp, ListMinus, LogOut, Pencil, Share2, Tra
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddToAlbum } from './AlbumPicker.tsx'
 import { deleteAlbum, removeFromAlbum, removePerson, renameAlbum, setAlbumCover, useAlbumsVersion } from './albums.ts'
-import { album as fetchAlbum, ApiError, change, newId, saveAsset } from './api.ts'
+import { album as fetchAlbum, ApiError, change, newId } from './api.ts'
 import { ConfirmDialog, PromptDialog } from './Dialog.tsx'
 import { GAP, type GridItem, rowHeightFor, TileGrid, useSelection, useWidth } from './Grid.tsx'
 import { justify } from './justify.ts'
+import { saveToLibrary as save } from './library.ts'
 import { linkTo, navigate } from './router.ts'
 import { ShareDialog } from './ShareDialog.tsx'
 import { toast } from './toast.tsx'
@@ -106,16 +107,6 @@ export function AlbumPage({ id, userId }: { id: string; userId: string }) {
       toast(assetIds.length === 1 ? 'Removed from the album' : `Removed ${assetIds.length.toLocaleString()} from the album`)
     } catch (err) {
       toast(`Couldn't remove: ${err instanceof Error ? err.message : String(err)}`)
-    }
-  }
-
-  const save = async (assetIds: string[]) => {
-    try {
-      const saved = await Promise.all(assetIds.map((assetId) => saveAsset(assetId)))
-      const fresh = saved.filter((s) => !s.already).length
-      toast(fresh === 0 ? 'Already in your library' : fresh === 1 ? 'Saved to your library' : `Saved ${fresh.toLocaleString()} to your library`)
-    } catch (err) {
-      toast(`Couldn't save: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
 

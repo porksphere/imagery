@@ -1,7 +1,8 @@
 # Sharing
 
-An album shared with people on the same server, and links to an album, or to a few photos, that
-anyone can open, with or without an account (docs/SHARING.md). Google Photos is the reference for
+An album shared with people on the same server, a whole library shared with a partner there, and
+links to an album, or to a few photos, that anyone can open, with or without an account
+(docs/SHARING.md). Google Photos is the reference for
 what a link can do; on iOS, Apple Photos' Share button and share sheet are where it starts, and its
 shared albums are the reference for one shared with people.
 
@@ -52,6 +53,32 @@ shared albums are the reference for one shared with people.
 - **The viewer,** on someone else's photo: Save to Library where the heart is (dimmed once a copy is
   in your library) and in More, with Remove from Album where you may take it out, in place of the
   trash; Info says "Added by Bob" with Save to Library, or "In your library".
+
+## Partners
+
+Google Photos' partner sharing: your whole library shown to someone on the server.
+
+- **What they see:** your photos from the day you choose, or all of them; never your archive, your
+  trash, or what guests added through a link. They can look, play, download and Save to Library,
+  and change nothing. There is no accepting: someone on your own server is trusted.
+- **Where they see them:** on your library's own page, and in their Photos (with the map and search)
+  only if they turn on Show in Photos. A partner's photo never has your favorite.
+- **Stopping:** you Stop Sharing, or they Stop Seeing; either way your photos leave their Photos and
+  the page. What they saved stays theirs.
+
+### Web
+
+- **Settings → Partner Sharing:** each person you share with, "All photos" or "Photos from 3 May
+  2026", with Stop sharing; then Share Your Library With…, All Photos or Photos From a Day On (a
+  date), and Share. **Libraries Shared With You** below it: each person, their count linking to the
+  page, a Show in Photos checkbox and Stop seeing. Nothing shows to the only account on a server.
+- **The sidebar** lists each library shared with you first under Shared With You, a people icon,
+  the person's name and the count, at `/partners/<their id>`.
+- **A partner's page:** "Alice", with "4 items · Their library, shared with you from 3 May 2026",
+  Select, Show in Photos and Stop seeing (confirmed); the months as Photos lays them out. In the
+  viewer a partner's photo has Save to Library and no heart, and in Photos, the map and search it
+  says "Shared by Alice". Select in Photos offers Save to Library for partners' photos, and Share,
+  Add to Album, Archive and Delete for your own.
 
 ## Links
 

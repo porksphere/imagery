@@ -1,5 +1,6 @@
 import type { MapPoints } from '@imagery/contracts'
 import L from 'leaflet'
+import { ImageDown } from 'lucide-react'
 import 'leaflet.markercluster'
 import 'leaflet/dist/leaflet.css'
 import 'leaflet.markercluster/dist/MarkerCluster.css'
@@ -7,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { applyOps, mapPoints, newId, thumbnailUrl } from './api.ts'
 import { GAP, type GridItem, rowHeightFor, TileGrid, useWidth } from './Grid.tsx'
 import { justify } from './justify.ts'
-import { useLibraryVersion } from './library.ts'
+import { saveToLibrary, useLibraryVersion } from './library.ts'
 import { Viewer, type ViewerItem } from './Viewer.tsx'
 
 /** Beside the map, the photos in view, newest first; past this many the rest wait for a closer look. */
@@ -172,6 +173,8 @@ export function MapPage() {
     [load],
   )
 
+  const theirs = open && points?.sharedBy ? points.sharedBy[points.ids.indexOf(open)] : null
+
   return (
     <main className="map-page">
       <div className="map" ref={mapRef} />
@@ -211,7 +214,16 @@ export function MapPage() {
           current={open}
           onNavigate={setOpen}
           onClose={() => setOpen(null)}
-          onFavorite={setFavorite}
+          onFavorite={theirs ? undefined : setFavorite}
+          subtitle={theirs ? `Shared by ${theirs}` : undefined}
+          actions={
+            theirs ? (
+              <button className="quiet icon labelled on-dark" onClick={() => void saveToLibrary([open])}>
+                <ImageDown size={20} />
+                <span>Save to library</span>
+              </button>
+            ) : undefined
+          }
         />
       )}
     </main>

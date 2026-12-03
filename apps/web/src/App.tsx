@@ -11,6 +11,7 @@ import { SettingsPage } from './SettingsPage.tsx'
 import { SharePage } from './SharePage.tsx'
 import { SharingPage } from './SharingPage.tsx'
 import { ApiError, authStatus, logout, me } from './api.ts'
+import { usePartners } from './partners.ts'
 import { navigate, useRoute } from './router.ts'
 import { Sidebar } from './Sidebar.tsx'
 import { SignIn } from './SignIn.tsx'
@@ -18,6 +19,23 @@ import { StatusPill } from './StatusPill.tsx'
 import { Timeline } from './Timeline.tsx'
 import { Toasts } from './toast.tsx'
 import { DropTarget, UploadButton, UploadTray } from './Uploads.tsx'
+
+/** A partner's library shared with the account, once the sidebar has read who shares with it. */
+function PartnerPage({ userId, partners }: { userId: string; partners: ReturnType<typeof usePartners> }) {
+  if (!partners) return null
+  const partner = partners.theirs.find((p) => p.person.id === userId)
+  if (!partner) {
+    return (
+      <main className="timeline">
+        <div className="empty">
+          <h2>This library isn't shared with you</h2>
+          <p>Whoever shared it may have stopped.</p>
+        </div>
+      </main>
+    )
+  }
+  return <Timeline partner={partner} />
+}
 
 type Gate = { kind: 'loading' } | { kind: 'signed-out'; setupNeeded: boolean } | { kind: 'signed-in'; user: User }
 
@@ -27,6 +45,7 @@ export function App() {
   const [drawer, setDrawer] = useState(false)
   const albums = useAlbums()
   const shared = useSharedAlbums()
+  const partners = usePartners()
   // Photos dropped on an album go into it where this account may add to it.
   const open = route.kind === 'album' ? (albums?.find((a) => a.id === route.id) ?? shared?.find((a) => a.id === route.id && a.access === 'add')) : undefined
   const albumId = open?.id ?? null
@@ -100,6 +119,7 @@ export function App() {
           {route.kind === 'search' && <SearchPage q={route.q} />}
           {route.kind === 'settings' && <SettingsPage user={gate.user} />}
           {route.kind === 'sharing' && <SharingPage />}
+          {route.kind === 'partner' && <PartnerPage key={route.userId} userId={route.userId} partners={partners} />}
         </div>
       </div>
       <UploadTray />

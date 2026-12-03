@@ -1,13 +1,17 @@
-import type { TimelineBucket } from '@imagery/contracts'
-import { Archive, Share2, Trash2, X } from 'lucide-react'
+import type { PartnerLibrary, TimelineBucket } from '@imagery/contracts'
+import { Archive, ImageDown, LogOut, Share2, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddToAlbum } from './AlbumPicker.tsx'
-import { applyOps, bucket as fetchBucket, buckets as fetchBuckets, newId } from './api.ts'
-import { monthTitle } from './format.ts'
+import { applyOps, bucket, buckets, newId, partnerBucket, partnerBuckets } from './api.ts'
+import { ConfirmDialog } from './Dialog.tsx'
+import { dayTitle, monthTitle } from './format.ts'
 import { GAP, type GridItem, rowHeightFor, TileGrid, useSelection, useWidth } from './Grid.tsx'
 import { estimateHeight, justify } from './justify.ts'
-import { setArchived, setTrashed, useLibraryVersion } from './library.ts'
+import { saveToLibrary, setArchived, setTrashed, useLibraryVersion } from './library.ts'
+import { showInPhotos, stopSeeing } from './partners.ts'
+import { navigate } from './router.ts'
 import { ShareDialog } from './ShareDialog.tsx'
+import { toast } from './toast.tsx'
 import { Viewer, type ViewerItem } from './Viewer.tsx'
 
 /** A month's photos as the grid draws them. */
@@ -23,7 +27,14 @@ function gridItems(b: TimelineBucket): GridItem[] {
   }))
 }
 
-export function Timeline() {
+/**
+ * Photos, newest first by month; or, given a partner's library shared with the account, that
+ * library the same way. A partner's photo, in either, can be saved but not changed.
+ */
+export function Timeline({ partner }: { partner?: PartnerLibrary }) {
+  const partnerId = partner?.person.id
+  const fetchBuckets = useCallback(() => (partnerId ? partnerBuckets(partnerId) : buckets()), [partnerId])
+  const fetchBucket = useCallback((month: string) => (partnerId ? partnerBucket(partnerId, month) : bucket(month)), [partnerId])
   const ref = useRef<HTMLDivElement>(null)
   const width = useWidth(ref)
   const rowHeight = rowHeightFor(width)
@@ -33,6 +44,7 @@ export function Timeline() {
   const requested = useRef(new Set<string>())
   const selection = useSelection()
   const [sharing, setSharing] = useState<string[] | null>(null)
+  const [leaving, setLeaving] = useState(false)
   const version = useLibraryVersion()
 
   const refresh = useCallback(async () => {
@@ -49,7 +61,7 @@ export function Timeline() {
       }
       return next
     })
-  }, [])
+  }, [fetchBuckets])
 
   useEffect(() => {
     void refresh()
@@ -66,15 +78,18 @@ export function Timeline() {
         .then((b) => setLoaded((now) => ({ ...now, [month]: b })))
         .catch(() => {})
     }
-  }, [version, refresh])
+  }, [version, refresh, fetchBucket])
 
-  const load = useCallback((month: string) => {
-    if (requested.current.has(month)) return
-    requested.current.add(month)
-    fetchBucket(month)
-      .then((b) => setLoaded((current) => ({ ...current, [month]: b })))
-      .catch(() => requested.current.delete(month))
-  }, [])
+  const load = useCallback(
+    (month: string) => {
+      if (requested.current.has(month)) return
+      requested.current.add(month)
+      fetchBucket(month)
+        .then((b) => setLoaded((current) => ({ ...current, [month]: b })))
+        .catch(() => requested.current.delete(month))
+    },
+    [fetchBucket],
+  )
 
   const items = useMemo<ViewerItem[]>(() => {
     const out: ViewerItem[] = []
@@ -87,6 +102,13 @@ export function Timeline() {
     }
     return out
   }, [months, loaded])
+
+  /** Whose each photo on hand is, where it is someone else's. */
+  const sharedBy = useMemo(() => {
+    const out = new Map<string, string>()
+    for (const b of Object.values(loaded)) b.sharedBy?.forEach((name, i) => name !== null && out.set(b.ids[i]!, name))
+    return out
+  }, [loaded])
 
   const setFavorite = useCallback((id: string, value: boolean) => {
     const flip = (to: boolean) =>
@@ -108,6 +130,9 @@ export function Timeline() {
   }, [])
 
   const picked = useMemo(() => [...selection.selected], [selection.selected])
+  const pickedMine = picked.filter((id) => !sharedBy.has(id))
+  const pickedTheirs = picked.filter((id) => sharedBy.has(id))
+  const theirs = open ? sharedBy.get(open) : undefined
 
   // A photo archived or deleted from the viewer leaves Photos: the viewer goes on to the next.
   const leaveWith = async (id: string, act: () => Promise<boolean>) => {
@@ -126,26 +151,78 @@ export function Timeline() {
             </button>
             <h1>{picked.length === 0 ? 'Select photos' : `${picked.length.toLocaleString()} selected`}</h1>
             <span className="spacer" />
-            <button className="quiet icon labelled" disabled={picked.length === 0} onClick={() => setSharing(picked)}>
-              <Share2 size={20} />
-              <span>Share</span>
-            </button>
-            <AddToAlbum assetIds={picked} onDone={selection.end} />
-            <button
-              className="quiet icon labelled"
-              disabled={picked.length === 0}
-              onClick={async () => (await setArchived(picked, true)) && selection.end()}
-            >
-              <Archive size={20} />
-              <span>Archive</span>
-            </button>
-            <button
-              className="quiet icon labelled"
-              disabled={picked.length === 0}
-              onClick={async () => (await setTrashed(picked, true)) && selection.end()}
-            >
-              <Trash2 size={20} />
-              <span>Delete</span>
+            {pickedTheirs.length > 0 && (
+              <button
+                className="quiet icon labelled"
+                onClick={async () => {
+                  await saveToLibrary(pickedTheirs)
+                  selection.end()
+                }}
+              >
+                <ImageDown size={20} />
+                <span>Save to library</span>
+              </button>
+            )}
+            {!partner && (
+              <>
+                <button className="quiet icon labelled" disabled={pickedMine.length === 0} onClick={() => setSharing(pickedMine)}>
+                  <Share2 size={20} />
+                  <span>Share</span>
+                </button>
+                <AddToAlbum assetIds={pickedMine} onDone={selection.end} />
+                <button
+                  className="quiet icon labelled"
+                  disabled={pickedMine.length === 0}
+                  onClick={async () => (await setArchived(pickedMine, true)) && selection.end()}
+                >
+                  <Archive size={20} />
+                  <span>Archive</span>
+                </button>
+                <button
+                  className="quiet icon labelled"
+                  disabled={pickedMine.length === 0}
+                  onClick={async () => (await setTrashed(pickedMine, true)) && selection.end()}
+                >
+                  <Trash2 size={20} />
+                  <span>Delete</span>
+                </button>
+              </>
+            )}
+          </>
+        ) : partner ? (
+          <>
+            <div className="album-title">
+              <h1>{partner.person.name}</h1>
+              <span className="hint">
+                {partner.count === 1 ? '1 item' : `${partner.count.toLocaleString()} items`} · Their library, shared with you
+                {partner.since ? ` from ${dayTitle(partner.since)}` : ''}
+              </span>
+            </div>
+            <span className="spacer" />
+            {months && months.length > 0 && (
+              <button className="quiet" onClick={selection.start}>
+                Select
+              </button>
+            )}
+            <label className="toggle" title="Their photos in your Photos, beside your own">
+              <input
+                type="checkbox"
+                checked={partner.inPhotos}
+                onChange={async (e) => {
+                  const on = e.target.checked
+                  try {
+                    await showInPhotos(partner.person.id, on)
+                    toast(on ? `${partner.person.name}'s photos are in your Photos` : `${partner.person.name}'s photos are only here now`)
+                  } catch (err) {
+                    toast(`Couldn't change it: ${err instanceof Error ? err.message : String(err)}`)
+                  }
+                }}
+              />
+              <span>Show in Photos</span>
+            </label>
+            <button className="quiet icon labelled" onClick={() => setLeaving(true)}>
+              <LogOut size={18} />
+              <span>Stop seeing</span>
             </button>
           </>
         ) : (
@@ -163,7 +240,13 @@ export function Timeline() {
       {months?.length === 0 && (
         <div className="empty">
           <h2>No photos yet</h2>
-          <p>Upload photos from this computer or drop them on the page, put them in your folder in the library, or back up a phone, and they appear here.</p>
+          {partner ? (
+            <p>
+              {partner.person.name} has no photos{partner.since ? ` from ${dayTitle(partner.since)} on` : ''} yet. They appear here as {partner.person.name} adds them.
+            </p>
+          ) : (
+            <p>Upload photos from this computer or drop them on the page, put them in your folder in the library, or back up a phone, and they appear here.</p>
+          )}
         </div>
       )}
       {width > 0 &&
@@ -188,18 +271,38 @@ export function Timeline() {
           current={open}
           onNavigate={setOpen}
           onClose={() => setOpen(null)}
-          onFavorite={setFavorite}
+          onFavorite={theirs ? undefined : setFavorite}
+          subtitle={theirs && !partner ? `Shared by ${theirs}` : undefined}
           actions={
-            <>
-              <AddToAlbum assetIds={[open]} dark />
-              <button className="quiet icon on-dark" onClick={() => void leaveWith(open, () => setArchived([open], true))} aria-label="Archive" title="Archive">
-                <Archive size={20} />
+            theirs ? (
+              <button className="quiet icon labelled on-dark" onClick={() => void saveToLibrary([open])}>
+                <ImageDown size={20} />
+                <span>Save to library</span>
               </button>
-              <button className="quiet icon on-dark" onClick={() => void leaveWith(open, () => setTrashed([open], true))} aria-label="Delete" title="Delete">
-                <Trash2 size={20} />
-              </button>
-            </>
+            ) : (
+              <>
+                <AddToAlbum assetIds={[open]} dark />
+                <button className="quiet icon on-dark" onClick={() => void leaveWith(open, () => setArchived([open], true))} aria-label="Archive" title="Archive">
+                  <Archive size={20} />
+                </button>
+                <button className="quiet icon on-dark" onClick={() => void leaveWith(open, () => setTrashed([open], true))} aria-label="Delete" title="Delete">
+                  <Trash2 size={20} />
+                </button>
+              </>
+            )
           }
+        />
+      )}
+      {leaving && partner && (
+        <ConfirmDialog
+          title={`Stop seeing ${partner.person.name}'s library?`}
+          message={`Their photos leave your Photos and this page. Photos you saved stay in your library. ${partner.person.name} can share it with you again.`}
+          confirm="Stop seeing"
+          onClose={() => setLeaving(false)}
+          onConfirm={async () => {
+            await stopSeeing(partner.person.id)
+            navigate('/')
+          }}
         />
       )}
       {sharing && (

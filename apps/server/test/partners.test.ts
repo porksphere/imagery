@@ -118,6 +118,7 @@ describe('a library shared with a partner on the same server', () => {
     const month = await as(bob, () => h.json<TimelineBucket>('GET', api.partnerBucket(aliceId, '2026-05')))
     assert.deepEqual(month.ids, [a2, a1])
     assert.deepEqual(month.favorites, [false, false])
+    assert.deepEqual(month.sharedBy, ['Alice', 'Alice'])
     assert.equal((await h.request('GET', api.partnerBuckets(bobId))).status, 404)
 
     const list = await as(bob, () => h.json<PartnerList>('GET', api.partners))
@@ -150,6 +151,8 @@ describe('a library shared with a partner on the same server', () => {
     const month = await as(bob, () => h.json<TimelineBucket>('GET', api.bucket('2026-05')))
     assert.deepEqual(month.ids, [b1, a1])
     assert.deepEqual(month.favorites, [false, false])
+    assert.deepEqual(month.sharedBy, [null, 'Alice'])
+    assert.equal((await h.json<TimelineBucket>('GET', api.bucket('2026-05'))).sharedBy, undefined)
 
     const found = await as(bob, () => h.json<SearchResults>('GET', `${api.search}?q=2026`))
     assert.deepEqual(found.assets.map((a) => [a.id, a.partner ?? false]), [[b1, false], [a1, true]])
