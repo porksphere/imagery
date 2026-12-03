@@ -29,4 +29,5 @@ place-names:       { ios: building, android: planned, web: done }  # the GeoName
 share-links:       { ios: building, android: planned, web: done }  # view or add-photos links to an album or a few photos; password, end, downloads, places; the Sharing list
 link-page:         { ios: building, android: planned, web: done }  # /s/<token> for anyone, no account: grid, viewer, download, Add Photos by name, remove your own; on iOS, Shared With You, with or without a server
 share-people:      { ios: building, android: planned, web: done }  # an album shared with accounts on the server: Can view or Can add photos, Shared With You, Save to Library, Leave
+share-remote:      { ios: planned, android: planned, web: done }   # an album shared with someone on another server by address: invitations (Accept, Decline, Block), your address; then as share-people
 partner-sharing:   { ios: building, android: planned, web: done }  # a whole library shared with someone on the server, from a day on; their page, Show in Photos, Stop seeing, Save to Library

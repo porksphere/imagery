@@ -372,6 +372,7 @@ alice@…" label.
   `remote_person` (name, server, library id), and given a `remote_grant`, invited until their
   server accepts. The album lists them under `sharedWith` with the other people, `pending` until
   then; `PUT` and `DELETE /api/albums/:id/people/:id` change what they may do or take them out.
+  `GET /api/people` gives the account its own address (`you`), to hand to people elsewhere.
 - **Requests that must arrive** (an invitation, an answer, a leave, a revocation) go through an
   `outbox`, sent by the `deliver` job and tried again for days, since a home server may be asleep.
 - **The invitation** (`POST /federation/v1/invites`) must come from the server the sender's own
@@ -460,7 +461,8 @@ federation ships later.
 5. **Between servers:** discovery, signatures, invites and link redemption, pull with pings, the
    media cache, contributions copied in. (Built on the server: discovery, signatures, invitations,
    pull with pings, the media cache, contributions, Save to Library, leaving and revoking, and the
-   folder's record of all of it. Next: the web and the app, then redeeming a link.)
+   folder's record of all of it; on the web, sharing by address, invitations and albums from
+   elsewhere. Next: the app, then redeeming a link.)
 6. **Later:** partner sharing across servers, verified-email guests, publishing public albums to the
    fediverse.
 

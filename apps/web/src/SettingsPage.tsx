@@ -18,6 +18,7 @@ import { FormDialog } from './Dialog.tsx'
 import { dayTitle, formatBytes } from './format.ts'
 import { refreshPartners, shareLibrary, showInPhotos, stopSeeing, stopSharingLibrary, usePartners } from './partners.ts'
 import { linkTo } from './router.ts'
+import { copyText } from './ShareDialog.tsx'
 import { toast } from './toast.tsx'
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
@@ -75,6 +76,13 @@ export function SettingsPage({ user }: { user: User }) {
   const [checking, setChecking] = useState(false)
   const [placesNote, setPlacesNote] = useState<string | null>(null)
   const [dialog, setDialog] = useState<{ kind: 'own' } | { kind: 'new' } | { kind: 'reset'; account: Account } | null>(null)
+  const [address, setAddress] = useState<string | null>(null)
+
+  useEffect(() => {
+    void fetchPeople()
+      .then(({ you }) => setAddress(you?.address ?? null))
+      .catch(() => {})
+  }, [info?.publicUrl])
 
   const load = useCallback(async () => {
     setStatus(await libraryStatus())
@@ -120,6 +128,22 @@ export function SettingsPage({ user }: { user: User }) {
           {user.isAdmin && <span className="badge">Admin</span>}
         </Row>
         <Row label="Folder">{user.folder}</Row>
+        {address && (
+          <Row label="Address">
+            <span title="People on other Imagery servers share albums with you at this address">{address}</span>
+            <button
+              className="quiet small"
+              onClick={() =>
+                void copyText(address).then(
+                  () => toast('Address copied'),
+                  () => toast("Couldn't copy the address"),
+                )
+              }
+            >
+              Copy
+            </button>
+          </Row>
+        )}
         <div className="settings-actions">
           <button className="quiet icon labelled" onClick={() => setDialog({ kind: 'own' })}>
             <KeyRound size={18} />

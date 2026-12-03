@@ -182,7 +182,7 @@ export function AlbumPage({ id, userId }: { id: string; userId: string }) {
             <div className="album-title">
               <h1>{name}</h1>
               {detail && (
-                <span className="hint">
+                <span className="hint" title={detail.album.owner?.address ?? undefined}>
                   {items(detail.assets.length)}
                   {sharedBy ? ` · Shared by ${sharedBy}` : members > 0 ? ` · Shared with ${people(members)}` : ''}
                 </span>

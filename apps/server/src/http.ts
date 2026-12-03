@@ -41,7 +41,7 @@ import {
 } from '@imagery/contracts'
 import { albumDetail, listAlbums } from './albums.ts'
 import { importPartnersFiles, leavePartner, listPartners, partnerPhotos, photosOf, setPartnerView, sharePartner, unsharePartner } from './partners.ts'
-import { claimPending, people, seesAsset, sharePerson, unsharePerson, viewerOf } from './people.ts'
+import { addressDomain, claimPending, people, personOf, seesAsset, sharePerson, unsharePerson, viewerOf } from './people.ts'
 import { renamePlaces } from './places.ts'
 import { search } from './search.ts'
 import { FEED_WAIT_MAX_S, feed, listAssets, loadAsset, mapPoints, timelineBucket, timelineBuckets, toAssetV1, waitForFeed } from './assets.ts'
@@ -350,7 +350,10 @@ export function createApp(server: Server): Hono<Env> {
     return c.json(detail)
   })
 
-  app.get(api.people, authed, (c) => c.json({ people: people(db, c.get('user')) }))
+  app.get(api.people, authed, (c) => {
+    const user = c.get('user')
+    return c.json({ people: people(db, user), you: personOf(user, addressDomain(db)) })
+  })
 
   app.post(`${api.albums}/:id/people`, authed, async (c) => {
     const { address, access } = ShareAddressRequest.parse(await c.req.json())

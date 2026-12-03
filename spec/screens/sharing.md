@@ -1,7 +1,7 @@
 # Sharing
 
-An album shared with people on the same server, a whole library shared with a partner there, and
-links to an album, or to a few photos, that anyone can open, with or without an account
+An album shared with people on the same server or on others, a whole library shared with a partner
+on the same server, and links to an album, or to a few photos, that anyone can open, with or without an account
 (docs/SHARING.md). Google Photos is the reference for
 what a link can do; on iOS, Apple Photos' Share button and share sheet are where it starts, and its
 shared albums are the reference for one shared with people.
@@ -18,10 +18,11 @@ shared albums are the reference for one shared with people.
 
 ### Web
 
-- **The Share dialog** lists People on This Server first: each person with their address under
-  their name where the server has a public one, a menu (Can view, Can add photos) and Remove; then
-  Add a Person…, what they can do, and Share. The only account on a server sees no People. Links
-  follow, as below.
+- **The Share dialog** lists People first: each person with their address under their name where
+  the server has a public one, a menu (Can view, Can add photos) and Remove; then a Name or Address
+  field that offers the server's other accounts as you type, what they can do, and Share. A name
+  nobody here has says to type an address for someone elsewhere. Under it, your own address, or
+  that sharing with another server needs the server's public address. Links follow, as below.
 - **Albums** has Shared With You under your own albums: each card with the owner's name and its
   count. A people badge sits on the cover of every shared album, yours or not. The sidebar lists
   them under Shared With You.
@@ -53,6 +54,36 @@ shared albums are the reference for one shared with people.
 - **The viewer,** on someone else's photo: Save to Library where the heart is (dimmed once a copy is
   in your library) and in More, with Remove from Album where you may take it out, in place of the
   trash; Info says "Added by Bob" with Save to Library, or "In your library".
+
+## People on other servers
+
+Someone with an account on another Imagery server, shared with by their address
+(`bob@photos.example.net`), the way an email address names someone at a domain (docs/SHARING.md →
+Between servers).
+
+- **An invitation first:** an album from someone on another server waits for Accept, Decline, or
+  Block (declined, and nothing more from them reaches you). Someone accepted once is accepted at
+  once the next time.
+- **Accepted,** it is an album shared with you as on one server: what you may do, Save to Library,
+  adding your own photos where you may and taking them out, and Leave. Its photos come through your
+  own server, which keeps their small copies.
+- **Your address** is your name at your server's public address. With none set, nobody elsewhere
+  can share with you, nor you with them.
+
+### Web
+
+- **Albums** lists invitations first, above your albums: the album's name, "Bob (bob@b.example.net)
+  wants to share an album with you, and lets you add photos", then Block, Decline and Accept. Accept
+  opens the album; Block asks first, naming the address. The sidebar counts them beside Albums.
+- **The Share dialog** takes an address in the same field as a name; someone invited shows
+  "Invited" beside their name until they accept.
+- **Settings → Your Account** shows your address with Copy, where the server has a public address.
+- **An album from another server** is like any album shared with you: its card under Shared With
+  You and in the sidebar, its page "Shared by Bob", the address on hover.
+
+### iOS
+
+- Not yet (`share-remote` in spec/parity.yaml).
 
 ## Partners
 

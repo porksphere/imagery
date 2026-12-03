@@ -66,7 +66,7 @@ const routes: Route[] = [
   { method: 'get', path: c.api.trash, summary: 'Your photos in the trash, the most recently deleted first', response: c.AssetList },
   { method: 'get', path: c.api.albums, summary: 'Your albums, newest change first, and those shared with you', response: c.AlbumList },
   { method: 'get', path: '/api/albums/{id}', summary: 'One album, yours or shared with you, and its photos', response: c.AlbumDetail },
-  { method: 'get', path: c.api.people, summary: 'The other accounts on this server, to share an album with', response: c.PersonList },
+  { method: 'get', path: c.api.people, summary: 'The other accounts on this server, to share an album with, and your own address', response: c.PersonList },
   {
     method: 'put',
     path: '/api/albums/{id}/people/{userId}',

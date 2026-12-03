@@ -1,6 +1,6 @@
 import { Archive, Images, Library, Map as MapIcon, Plus, Settings, Share2, Trash2, UsersRound } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { createAlbum, refreshAlbums, useAlbums, useSharedAlbums } from './albums.ts'
+import { createAlbum, refreshAlbums, useAlbums, useInvites, useSharedAlbums } from './albums.ts'
 import { PromptDialog } from './Dialog.tsx'
 import { refreshPartners, usePartners } from './partners.ts'
 import { linkTo, navigate, type Route } from './router.ts'
@@ -13,6 +13,7 @@ import { linkTo, navigate, type Route } from './router.ts'
 export function Sidebar({ route, open, onClose }: { route: Route; open: boolean; onClose: () => void }) {
   const albums = useAlbums()
   const shared = useSharedAlbums()
+  const invites = useInvites()?.length ?? 0
   const libraries = usePartners()?.theirs
   const [naming, setNaming] = useState(false)
 
@@ -42,7 +43,12 @@ export function Sidebar({ route, open, onClose }: { route: Route; open: boolean;
         </a>
         <a {...item('/albums', route.kind === 'albums')}>
           <Library size={20} />
-          Albums
+          <span className="side-name">Albums</span>
+          {invites > 0 && (
+            <span className="side-badge" title={invites === 1 ? '1 invitation' : `${invites} invitations`}>
+              {invites}
+            </span>
+          )}
         </a>
         <a {...item('/sharing', route.kind === 'sharing')}>
           <Share2 size={20} />

@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 
 let message: { text: string; id: number } | null = null
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -23,8 +23,17 @@ export function Toasts() {
     },
     () => message,
   )
+  const ref = useRef<HTMLDivElement>(null)
+  // A modal <dialog> is in the browser's top layer, above any z-index. A popover shown after it
+  // enters that layer above it, so each toast is shown again to land over a dialog opened since.
+  useEffect(() => {
+    const el = ref.current
+    if (!el?.showPopover) return
+    if (el.matches(':popover-open')) el.hidePopover()
+    if (current) el.showPopover()
+  }, [current])
   return (
-    <div className="toasts" role="status" aria-live="polite">
+    <div ref={ref} popover="manual" className="toasts" role="status" aria-live="polite">
       {current && (
         <div key={current.id} className="toast">
           {current.text}

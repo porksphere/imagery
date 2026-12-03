@@ -398,7 +398,11 @@ export const PlacesCheckResult = z.object({
 })
 export type PlacesCheckResult = z.infer<typeof PlacesCheckResult>
 
-export const PersonList = z.object({ people: z.array(Person) })
+export const PersonList = z.object({
+  people: z.array(Person),
+  /** The account asking, with the address people on other servers share with it at. */
+  you: Person.optional(),
+})
 export type PersonList = z.infer<typeof PersonList>
 
 export const SharePersonRequest = z.object({ access: PersonAccess })

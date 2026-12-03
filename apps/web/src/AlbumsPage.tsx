@@ -1,10 +1,11 @@
-import type { AlbumSummary } from '@imagery/contracts'
-import { Images, Plus, Users } from 'lucide-react'
+import type { AlbumSummary, InviteV1 } from '@imagery/contracts'
+import { Images, Mail, Plus, Users } from 'lucide-react'
 import { useState } from 'react'
-import { createAlbum, useAlbums, useSharedAlbums } from './albums.ts'
+import { acceptInvite, createAlbum, declineInvite, useAlbums, useInvites, useSharedAlbums } from './albums.ts'
 import { thumbnailUrl } from './api.ts'
-import { PromptDialog } from './Dialog.tsx'
+import { ConfirmDialog, PromptDialog } from './Dialog.tsx'
 import { linkTo, navigate } from './router.ts'
+import { toast } from './toast.tsx'
 
 const items = (n: number) => (n === 1 ? '1 item' : `${n.toLocaleString()} items`)
 
@@ -26,19 +27,69 @@ function AlbumCard({ album }: { album: AlbumSummary }) {
   )
 }
 
+/** An album someone on another server wants to share, to accept, decline, or decline and block them. */
+function Invitation({ invite, onBlock }: { invite: InviteV1; onBlock: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const answer = async (accept: boolean) => {
+    setBusy(true)
+    try {
+      if (accept) navigate(`/albums/${await acceptInvite(invite.id)}`)
+      else {
+        await declineInvite(invite.id, false)
+        toast(`Declined “${invite.name}”`)
+      }
+    } catch (err) {
+      toast(`Couldn't answer: ${err instanceof Error ? err.message : String(err)}`)
+      setBusy(false)
+    }
+  }
+  return (
+    <li>
+      <Mail size={20} aria-hidden="true" />
+      <span className="invite-text">
+        <strong>{invite.name}</strong>
+        <small>
+          {invite.owner.name}
+          {invite.owner.address && ` (${invite.owner.address})`} wants to share an album with you
+          {invite.access === 'add' ? ', and lets you add photos' : ''}
+        </small>
+      </span>
+      <button className="quiet small" onClick={onBlock} disabled={busy}>
+        Block
+      </button>
+      <button className="quiet" onClick={() => void answer(false)} disabled={busy}>
+        Decline
+      </button>
+      <button className="primary" onClick={() => void answer(true)} disabled={busy}>
+        Accept
+      </button>
+    </li>
+  )
+}
+
 /**
- * Every album as a card, the most recently changed first, and a card that makes a new one; then the
- * albums other accounts share with this one.
+ * Albums people on other servers want to share, first, waiting for an answer; then every album as a
+ * card, the most recently changed first, and a card that makes a new one; then the albums others
+ * share with this one.
  */
 export function AlbumsPage() {
   const albums = useAlbums()
   const shared = useSharedAlbums()
+  const invites = useInvites()
   const [naming, setNaming] = useState(false)
+  const [blocking, setBlocking] = useState<InviteV1 | null>(null)
   return (
     <main className="albums-page">
       <div className="page-head">
         <h1>Albums</h1>
       </div>
+      {invites && invites.length > 0 && (
+        <ul className="invites" aria-label="Invitations">
+          {invites.map((invite) => (
+            <Invitation key={invite.id} invite={invite} onBlock={() => setBlocking(invite)} />
+          ))}
+        </ul>
+      )}
       <div className="album-cards">
         <button className="album-card new" onClick={() => setNaming(true)}>
           <span className="album-cover">
@@ -60,6 +111,18 @@ export function AlbumsPage() {
             ))}
           </div>
         </>
+      )}
+      {blocking && (
+        <ConfirmDialog
+          title={`Block ${blocking.owner.address ?? blocking.owner.name}?`}
+          message={`“${blocking.name}” is declined, and nothing ${blocking.owner.name} shares with you from now on reaches you.`}
+          confirm="Decline and Block"
+          onClose={() => setBlocking(null)}
+          onConfirm={async () => {
+            await declineInvite(blocking.id, true)
+            toast(`Blocked ${blocking.owner.name}`)
+          }}
+        />
       )}
       {naming && (
         <PromptDialog

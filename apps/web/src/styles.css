@@ -381,6 +381,17 @@ button {
   color: var(--muted);
 }
 
+.side-badge {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+
 .side-empty {
   margin: 4px 12px;
   font-size: 13px;
@@ -685,6 +696,50 @@ a.quiet {
   color: #fff;
 }
 
+.invites {
+  list-style: none;
+  margin: 8px 0 24px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.invites li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.invites li > svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.invite-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.invite-text small {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  .invites li {
+    flex-wrap: wrap;
+  }
+
+  .invite-text {
+    flex-basis: calc(100% - 30px);
+  }
+}
+
 .albums-page .section-head {
   margin: 32px 0 4px;
   font-size: 18px;
@@ -769,11 +824,15 @@ a.quiet {
 
 .toasts {
   position: fixed;
-  left: 50%;
-  bottom: 24px;
+  inset: auto auto 24px 50%;
   transform: translateX(-50%);
   z-index: 50;
   pointer-events: none;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: none;
+  overflow: visible;
 }
 
 .toast {
@@ -1454,12 +1513,23 @@ a.quiet {
   flex-wrap: wrap;
 }
 
-.person-add select:first-child {
+.person-add input {
   flex: 1 1 100%;
 }
 
-.person-add select:nth-child(2) {
+.person-add select {
   flex: 1;
+}
+
+.person-tag {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  vertical-align: 1px;
 }
 
 .share-people select {

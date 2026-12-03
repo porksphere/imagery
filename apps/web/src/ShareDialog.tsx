@@ -1,7 +1,7 @@
-import type { AlbumMember, LinkAccess, Person, PersonAccess, ShareLink } from '@imagery/contracts'
+import type { AlbumMember, AlbumV1, LinkAccess, Person, PersonAccess, ShareLink } from '@imagery/contracts'
 import { Check, Copy, Eye, ImagePlus, Link2, Lock, TriangleAlert, UserRound } from 'lucide-react'
 import { type FormEvent, useEffect, useState } from 'react'
-import { createLink, linkUrl, links as fetchLinks, people as fetchPeople, revokeLink, sharePerson, unsharePerson, updateLink } from './api.ts'
+import { createLink, linkUrl, links as fetchLinks, people as fetchPeople, revokeLink, shareAddress, sharePerson, unsharePerson, updateLink } from './api.ts'
 import { Modal } from './Dialog.tsx'
 import { toast } from './toast.tsx'
 
@@ -221,24 +221,35 @@ const ACCESS: { value: PersonAccess; label: string }[] = [
   { value: 'add', label: 'Can add photos' },
 ]
 
-/** The accounts on this server an album is shared with, what each may do, and sharing it with another. */
+/**
+ * Who an album is shared with, here or on other servers, what each may do, and sharing it with
+ * another: by name for an account on this server, or by address for someone anywhere.
+ */
 function People({ albumId, initial, onChanged }: { albumId: string; initial: AlbumMember[]; onChanged?: () => void }) {
   const [members, setMembers] = useState(initial)
   const [everyone, setEveryone] = useState<Person[] | null>(null)
+  const [you, setYou] = useState<Person | null>(null)
   const [adding, setAdding] = useState('')
   const [access, setAccess] = useState<PersonAccess>('view')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    void fetchPeople().then(({ people }) => setEveryone(people))
+    void fetchPeople().then(({ people, you }) => {
+      setEveryone(people)
+      setYou(you ?? null)
+    })
   }, [])
 
-  const share = async (userId: string, next: PersonAccess) => {
+  const changed = (album: AlbumV1) => {
+    setMembers(album.sharedWith ?? [])
+    onChanged?.()
+  }
+  const setMemberAccess = async (member: AlbumMember, next: PersonAccess) => {
     try {
-      const album = await sharePerson(albumId, userId, next)
-      setMembers(album.sharedWith ?? [])
-      onChanged?.()
+      changed(await sharePerson(albumId, member.id, next))
     } catch (err) {
-      toast(`Couldn't share: ${err instanceof Error ? err.message : String(err)}`)
+      toast(`Couldn't change what ${member.name} can do: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
   const remove = async (member: AlbumMember) => {
@@ -246,28 +257,50 @@ function People({ albumId, initial, onChanged }: { albumId: string; initial: Alb
       await unsharePerson(albumId, member.id)
       setMembers((list) => list.filter((m) => m.id !== member.id))
       onChanged?.()
-      toast(`${member.name} is no longer in the album`)
+      toast(member.pending ? `${member.name} is no longer invited` : `${member.name} is no longer in the album`)
     } catch (err) {
       toast(`Couldn't remove ${member.name}: ${err instanceof Error ? err.message : String(err)}`)
     }
   }
 
   const others = (everyone ?? []).filter((p) => !members.some((m) => m.id === p.id))
-  // The only account on the server has nobody here to share with.
-  if (everyone?.length === 0) return null
+  const share = async (e: FormEvent) => {
+    e.preventDefault()
+    const typed = adding.trim()
+    if (!typed) return
+    const here = others.find((p) => p.name.toLowerCase() === typed.toLowerCase() || p.address === typed.toLowerCase())
+    if (!here && !typed.includes('@')) return setError(`Nobody here is called ${typed}. For someone on another server, type their address, like name@photos.example.com.`)
+    setBusy(true)
+    setError(null)
+    try {
+      const album = here ? await sharePerson(albumId, here.id, access) : await shareAddress(albumId, typed, access)
+      changed(album)
+      setAdding('')
+      const added = album.sharedWith?.find((m) => (here ? m.id === here.id : m.address === typed.toLowerCase()))
+      if (added?.pending) toast(`Invited ${added.name}. The album shows for them once they accept.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <section className="share-people">
-      <h3 className="share-section">People on this server</h3>
+      <h3 className="share-section">People</h3>
       {members.length > 0 && (
         <ul className="person-list">
           {members.map((m) => (
             <li key={m.id}>
               <UserRound size={18} aria-hidden="true" />
               <span className="person-name">
-                {m.name}
+                <span>
+                  {m.name}
+                  {m.pending && <span className="person-tag">Invited</span>}
+                </span>
                 {m.address && <small>{m.address}</small>}
               </span>
-              <select value={m.access} onChange={(e) => void share(m.id, e.target.value as PersonAccess)} aria-label={`What ${m.name} can do`}>
+              <select value={m.access} onChange={(e) => void setMemberAccess(m, e.target.value as PersonAccess)} aria-label={`What ${m.name} can do`}>
                 {ACCESS.map((a) => (
                   <option key={a.value} value={a.value}>
                     {a.label}
@@ -281,42 +314,51 @@ function People({ albumId, initial, onChanged }: { albumId: string; initial: Alb
           ))}
         </ul>
       )}
-      {others.length > 0 && (
-        <form
-          className="person-add"
-          onSubmit={async (e) => {
-            e.preventDefault()
-            if (!adding) return
-            await share(adding, access)
-            setAdding('')
+      <form className="person-add" onSubmit={share}>
+        <input
+          list="share-people"
+          value={adding}
+          onChange={(e) => {
+            setAdding(e.target.value)
+            setError(null)
           }}
-        >
-          <select value={adding} onChange={(e) => setAdding(e.target.value)} aria-label="Person to share with">
-            <option value="">Add a person…</option>
-            {others.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
-          <select value={access} onChange={(e) => setAccess(e.target.value as PersonAccess)} aria-label="What they can do">
-            {ACCESS.map((a) => (
-              <option key={a.value} value={a.value}>
-                {a.label}
-              </option>
-            ))}
-          </select>
-          <button type="submit" className="primary" disabled={!adding}>
-            Share
-          </button>
-        </form>
+          placeholder={others.length > 0 ? 'Name or address' : 'Address, like name@photos.example.com'}
+          aria-label="Person to share with"
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <datalist id="share-people">
+          {others.map((p) => (
+            <option key={p.id} value={p.name}>
+              {p.address ?? ''}
+            </option>
+          ))}
+        </datalist>
+        <select value={access} onChange={(e) => setAccess(e.target.value as PersonAccess)} aria-label="What they can do">
+          {ACCESS.map((a) => (
+            <option key={a.value} value={a.value}>
+              {a.label}
+            </option>
+          ))}
+        </select>
+        <button type="submit" className="primary" disabled={!adding.trim() || busy}>
+          Share
+        </button>
+      </form>
+      {error && <p className="error">{error}</p>}
+      {you && (
+        <p className="hint">
+          {you.address
+            ? `To share with someone on another Imagery server, type their address. Yours is ${you.address}.`
+            : 'Sharing with someone on another server needs this server’s public address, which an admin sets in Settings.'}
+        </p>
       )}
     </section>
   )
 }
 
 /**
- * Share: an album with people on this server, and a link to an album or to a few photos, which may
+ * Share: an album with people, here or on other servers, and a link to an album or to a few photos, which may
  * let people look or also add photos, with the album's links so far, to copy again or turn off.
  */
 export function ShareDialog({

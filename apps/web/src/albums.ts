@@ -1,16 +1,18 @@
-import type { AlbumSummary, Op } from '@imagery/contracts'
+import type { AlbumSummary, InviteV1, Op } from '@imagery/contracts'
 import { useSyncExternalStore } from 'react'
-import { albums as fetchAlbums, change, newId, unsharePerson } from './api.ts'
+import { acceptInvite as accept, albums as fetchAlbums, change, declineInvite as decline, newId, unsharePerson } from './api.ts'
 
 interface State {
   albums: AlbumSummary[] | null
-  /** The albums other accounts on the server share with this one. */
+  /** The albums other accounts share with this one, here or on other servers. */
   shared: AlbumSummary[] | null
+  /** Albums people on other servers want to share, waiting for an answer. */
+  invites: InviteV1[] | null
   /** Bumped by every change, so a page showing an album reads it again. */
   version: number
 }
 
-let state: State = { albums: null, shared: null, version: 0 }
+let state: State = { albums: null, shared: null, invites: null, version: 0 }
 const listeners = new Set<() => void>()
 
 function set(next: Partial<State>) {
@@ -32,6 +34,10 @@ export function useSharedAlbums(): AlbumSummary[] | null {
   return useSyncExternalStore(subscribe, () => state.shared)
 }
 
+export function useInvites(): InviteV1[] | null {
+  return useSyncExternalStore(subscribe, () => state.invites)
+}
+
 export function useAlbumsVersion(): number {
   return useSyncExternalStore(subscribe, () => state.version)
 }
@@ -40,7 +46,7 @@ let reading: Promise<void> | null = null
 
 export function refreshAlbums(): Promise<void> {
   reading ??= fetchAlbums()
-    .then(({ albums, shared }) => set({ albums, shared: shared ?? [] }))
+    .then(({ albums, shared, invites }) => set({ albums, shared: shared ?? [], invites: invites ?? [] }))
     .finally(() => {
       reading = null
     })
@@ -78,3 +84,18 @@ export async function removePerson(albumId: string, userId: string): Promise<voi
 }
 
 export const setAlbumCover = (albumId: string, assetId: string | null) => apply([{ type: 'SetAlbumCover', opId: newId(), albumId, assetId }])
+
+/** Accepts an album from someone on another server; it is then shared with you like any other. */
+export async function acceptInvite(id: string): Promise<string> {
+  const album = await accept(id)
+  set({ invites: state.invites?.filter((i) => i.id !== id) ?? null })
+  await refreshAlbums()
+  return album.id
+}
+
+/** Declines an album from someone on another server, and with `block` anything more from them. */
+export async function declineInvite(id: string, block: boolean): Promise<void> {
+  await decline(id, block)
+  set({ invites: state.invites?.filter((i) => i.id !== id) ?? null })
+  await refreshAlbums()
+}

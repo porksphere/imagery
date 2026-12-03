@@ -93,10 +93,15 @@ describe('albums shared between accounts on one server', () => {
   })
   after(() => h.close())
 
-  it('lists the other accounts, with an address once the server has a public one', async () => {
-    assert.deepEqual((await h.json<PersonList>('GET', api.people)).people, [{ id: bobId, name: 'Bob', address: null }])
+  it('lists the other accounts, and the asker, with an address once the server has a public one', async () => {
+    const before = await h.json<PersonList>('GET', api.people)
+    assert.deepEqual(before.people, [{ id: bobId, name: 'Bob', address: null }])
+    assert.equal(before.you?.address, null)
     await h.json('PUT', api.serverSettings, { publicUrl: 'https://photos.example.com' })
-    assert.equal((await h.json<PersonList>('GET', api.people)).people[0]!.address, 'bob@photos.example.com')
+    const after = await h.json<PersonList>('GET', api.people)
+    assert.equal(after.people[0]!.address, 'bob@photos.example.com')
+    assert.match(after.you?.address ?? '', /^[a-z0-9.-]+@photos\.example\.com$/)
+    assert.notEqual(after.you?.id, bobId)
   })
 
   it('sends a shared album and its photos to the person, as someone else’s', async () => {
