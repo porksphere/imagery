@@ -155,6 +155,11 @@ export class ServerClient {
     await this.#request(`${api.invite(id)}/decline`, { json: { block, blockServer } })
   }
 
+  /** Dismisses the photos an album from another server refused. */
+  async dismissRefused(albumId: string): Promise<void> {
+    await this.#request(api.albumRefused(albumId), { method: 'DELETE' })
+  }
+
   /** Shares an album with someone on the server, or changes what they may do in it. */
   async sharePerson(albumId: string, userId: string, access: PersonAccess): Promise<AlbumV1> {
     return AlbumV1.parse(await (await this.#request(api.albumPerson(albumId, userId), { method: 'PUT', json: { access } })).json())

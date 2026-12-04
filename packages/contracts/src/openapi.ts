@@ -87,6 +87,12 @@ const routes: Route[] = [
     request: c.ShareAddressRequest,
     response: c.AlbumV1,
   },
+  {
+    method: 'delete',
+    path: '/api/albums/{id}/refused',
+    summary: 'Dismiss the photos an album from another server refused; they stay in your library',
+    status: 204,
+  },
   { method: 'post', path: '/api/invites/{id}/accept', summary: 'Accept an album someone on another server shares with you', response: c.AlbumV1 },
   {
     method: 'post',
@@ -128,7 +134,8 @@ const routes: Route[] = [
   {
     method: 'post',
     path: '/federation/v1/grants/{id}/uploads',
-    summary: "Between servers, signed: the grant's person adds a photo to the album (Can Add Photos), sent in parts as an account's upload is",
+    summary:
+      "Between servers, signed: the grant's person adds a photo to the album (Can Add Photos), sent in parts as an account's upload is; past the album's limits it is refused with 413 and a FederatedRefusal",
     request: c.CreateUploadRequest,
     response: c.FederatedUpload,
     public: true,

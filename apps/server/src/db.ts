@@ -508,6 +508,17 @@ const migrations: string[] = [
     blocked_at INTEGER NOT NULL
   );
   `,
+  `
+  -- A photo an account here added to an album on another server that the server refused for good,
+  -- and why, said on the album until the account dismisses it. Not in the folder: it is a notice.
+  CREATE TABLE remote_refusal (
+    share_id TEXT NOT NULL REFERENCES remote_share(id) ON DELETE CASCADE,
+    asset_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (share_id, asset_id)
+  );
+  `,
 ]
 
 /**

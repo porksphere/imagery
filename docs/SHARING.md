@@ -437,7 +437,11 @@ alice@…" label.
 - **Limits:** someone on another server adds at most 5,000 photos and 50 GB to each album, and
   everyone on one server 250 GB across every album here, 4 GB a file (`REMOTE_CONTRIBUTION_LIMITS`
   in `federation/home.ts`): more than a link's guest, since each was invited by name. Past them a
-  photo is refused for good (413). One that would leave the library's disk nearly full is refused
+  photo is refused for good (413), naming the limit (`FederatedRefusal`), and the sender's server
+  says so on the album in its own words ("Alice’s server takes up to 5,000 photos from each person
+  in an album"), as it does a photo still on its way when its account is made view only, until the
+  account dismisses it (`remote_refusal`, a notice and so not in the folder; the photo leaves the
+  album and stays in their library). One that would leave the library's disk nearly full is refused
   for now (507), as a guest's is, and sent again. A server sending more than sixty invitations in an
   hour is asked to wait (429), which its outbox does: each is a row here and a line on someone's
   screen.
@@ -464,9 +468,7 @@ alice@…" label.
   The account's server rebuilt reads each album again from the start, under ids of its own. A key
   lost with the database is a new one, which the album's server finds within a minute, and the
   public address is entered again, since it is a setting the database holds.
-- **Not yet:** telling someone why the album's server refused a photo of theirs (it leaves the
-  album here without a word), redeeming a link from another server, and partner sharing across
-  servers.
+- **Not yet:** redeeming a link from another server, and partner sharing across servers.
 
 ## "Some other kind of account"
 

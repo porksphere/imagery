@@ -1,4 +1,14 @@
-import { type Address, type AlbumV1, type AssetV1, type FederatedInvite, federation, type FeedEvent, type PersonAccess, type User } from '@imagery/contracts'
+import {
+  type Address,
+  type AlbumV1,
+  type AssetV1,
+  type FederatedInvite,
+  type FederatedRefusal,
+  federation,
+  type FeedEvent,
+  type PersonAccess,
+  type User,
+} from '@imagery/contracts'
 import { loadAlbum } from '../albums.ts'
 import { changeFeed, loadAsset } from '../assets.ts'
 import { HttpError } from '../auth.ts'
@@ -255,7 +265,8 @@ export const REMOTE_CONTRIBUTION_LIMITS = {
 export function checkRemoteRoom(db: Db, signer: Verified, uploader: Uploader, sizes: number[]): void {
   const limits = REMOTE_CONTRIBUTION_LIMITS
   const { albumId, remote } = uploader.contributor!
-  if (sizes.some((size) => size > limits.maxFileBytes)) throw new HttpError(413, 'a file is larger than an album here takes')
+  const refuse = (message: string, limit: FederatedRefusal['limit'], max: number) => new HttpError(413, message, { limit, max })
+  if (sizes.some((size) => size > limits.maxFileBytes)) throw refuse('a file is larger than an album here takes', 'file', limits.maxFileBytes)
   // Each photo once, though it may be in several albums.
   const added = (where: string, ...args: string[]) =>
     db
@@ -266,10 +277,12 @@ export function checkRemoteRoom(db: Db, signer: Verified, uploader: Uploader, si
       .get(...args) as { items: number; bytes: number }
   const bytes = sizes.reduce((sum, size) => sum + size, 0)
   const theirs = added('m.album_id = ? AND p.id = ?', albumId, remote!)
-  if (theirs.items + 1 > limits.maxItemsPerPerson) throw new HttpError(413, `they have added the ${limits.maxItemsPerPerson} photos an album here takes from each person`)
-  if (theirs.bytes + bytes > limits.maxBytesPerPerson) throw new HttpError(413, 'they have added as much as an album here takes from each person')
+  if (theirs.items + 1 > limits.maxItemsPerPerson) {
+    throw refuse(`they have added the ${limits.maxItemsPerPerson} photos an album here takes from each person`, 'photos', limits.maxItemsPerPerson)
+  }
+  if (theirs.bytes + bytes > limits.maxBytesPerPerson) throw refuse('they have added as much as an album here takes from each person', 'bytes', limits.maxBytesPerPerson)
   if (added('p.server = ?', signer.server).bytes + bytes > limits.maxBytesPerServer) {
-    throw new HttpError(413, `people on ${new URL(signer.server).host} have added as much as this server takes from them`)
+    throw refuse(`people on ${new URL(signer.server).host} have added as much as this server takes from them`, 'server', limits.maxBytesPerServer)
   }
 }
 

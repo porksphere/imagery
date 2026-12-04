@@ -95,6 +95,7 @@ import {
   acceptedShares,
   acceptInvite,
   declineInvite,
+  dismissRefusals,
   importRemoteFiles,
   isRemoteShare,
   leaveShare,
@@ -133,7 +134,7 @@ export function createApp(server: Server): Hono<Env> {
 
   app.onError((err, c) => {
     if (err instanceof LockedError) return c.json({ error: err.message, passwordRequired: true }, 401)
-    if (err instanceof HttpError) return c.json({ error: err.message }, err.status as 400)
+    if (err instanceof HttpError) return c.json({ ...err.detail, error: err.message }, err.status as 400)
     if (err instanceof ZodError) return c.json({ error: 'invalid request', issues: err.issues }, 400)
     console.error(err)
     return c.json({ error: 'internal error' }, 500)
@@ -415,6 +416,11 @@ export function createApp(server: Server): Hono<Env> {
     if (personId === user.id && isRemoteShare(db, viewer, albumId)) leaveShare(db, config.dataDir, viewer, albumId)
     else if (isRemoteMember(db, albumId, personId)) revokeRemote(db, library, user, albumId, personId, enqueue)
     else unsharePerson(db, user, albumId, personId, enqueue)
+    return c.body(null, 204)
+  })
+
+  app.delete(api.albumRefused(':id'), authed, (c) => {
+    dismissRefusals(db, viewerOf(db, c.get('user')), c.req.param('id')!)
     return c.body(null, 204)
   })
 

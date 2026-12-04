@@ -10,6 +10,7 @@ import {
   type AssetV1,
   type CreateUploadRequest,
   type FederatedInvite,
+  FederatedRefusal,
   FederatedUpload,
   FederatedUploaded,
   federation,
@@ -413,6 +414,8 @@ function albumOf(db: Db, share: ShareRow): AlbumV1 {
     ...Object.entries(origin?.addedBy ?? {}).flatMap(([originId, who]) => (ids.has(originId) ? [[ids.get(originId)!, who] as const] : [])),
     ...sending.map((id) => [id, me] as const),
   ]
+  const refused = db.prepare('SELECT count(*) AS count, max(at) AS at FROM remote_refusal WHERE share_id = ?').get(share.id) as { count: number; at: number | null }
+  const lastReason = refused.count ? (db.prepare('SELECT reason FROM remote_refusal WHERE share_id = ? ORDER BY at DESC LIMIT 1').get(share.id) as { reason: string }) : null
   return {
     id: share.id,
     libraryId: share.id,
@@ -424,7 +427,18 @@ function albumOf(db: Db, share: ShareRow): AlbumV1 {
     owner: ownerOf(share),
     access: share.access,
     ...(addedBy.length && { addedBy: Object.fromEntries(addedBy) }),
+    ...(lastReason && { refused: { count: refused.count, reason: lastReason.reason, at: refused.at! } }),
   }
+}
+
+/** The account has read why its photos were refused: the album stops saying so. */
+export function dismissRefusals(db: Db, viewer: Viewer, id: string): void {
+  db.transaction(() => {
+    const share = ownShare(db, viewer, id, true)
+    if (db.prepare('DELETE FROM remote_refusal WHERE share_id = ?').run(share.id).changes) {
+      recordChangeFor(db, [libraryOf(db, share.user_id)], share.id, 'upsert', 'remote_share')
+    }
+  })()
 }
 
 /** An accepted album from another server, as the account's devices are shown it. */
@@ -552,6 +566,7 @@ export function applyRemoteAlbumOp(db: Db, viewer: Viewer, op: AlbumOp, enqueue:
        WHERE origin_id IS NOT NULL AND origin_id NOT IN (SELECT value FROM json_each(?))`,
     )
     for (const { id } of own as { id: string }[]) add.run(share.id, id, Date.now(), listed)
+    db.prepare('DELETE FROM remote_refusal WHERE share_id = ? AND asset_id IN (SELECT value FROM json_each(?))').run(share.id, ids)
     enqueue('contribute', share.id)
   } else {
     const wanted = db
@@ -585,6 +600,34 @@ export const unsentContributions = (db: Db) =>
 /** An answer from the album's server that asking again won't change. */
 const final = (status: number) => status >= 400 && status < 500 && status !== 408 && status !== 429
 
+const GiB = 1024 ** 3
+const amount = (bytes: number) => (bytes >= GiB ? `${Math.round((bytes / GiB) * 10) / 10} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`)
+
+/**
+ * Why the album's server refused a photo for good, as the account is told it: one of its limits in
+ * our own words, else what it said, as plain text and not much of it, since any server can say anything.
+ */
+function refusalReason(share: ShareRow, status: number, body: string): string {
+  const host = new URL(share.server).host
+  let parsed: FederatedRefusal | null = null
+  try {
+    parsed = FederatedRefusal.parse(JSON.parse(body))
+  } catch {}
+  const max = parsed?.max ?? 0
+  switch (parsed?.limit) {
+    case 'file':
+      return `${share.owner_name}’s server takes files of up to ${amount(max)}`
+    case 'photos':
+      return `${share.owner_name}’s server takes up to ${max.toLocaleString('en')} ${max === 1 ? 'photo' : 'photos'} from each person in an album`
+    case 'bytes':
+      return `${share.owner_name}’s server takes up to ${amount(max)} from each person in an album`
+    case 'server':
+      return `${host} takes up to ${amount(max)} from everyone on this server`
+  }
+  const said = parsed?.error.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').trim().slice(0, 200)
+  return said ? `${host} refused it: ${said}` : `${host} refused it (${status})`
+}
+
 /**
  * The 'contribute' job: sends each photo the account added to a share's album, original and a Live
  * Photo's video, to the album's server in parts as a phone uploads to its own, then has the album
@@ -593,11 +636,16 @@ const final = (status: number) => status >= 400 && status < 500 && status !== 40
 export async function contribute(fed: Federation, db: Db, root: string, shareId: string, thenPull: () => void): Promise<void> {
   if (!fed.enabled()) return
   let sent = false
-  const giveUp = (assetId: string) =>
+  // With a reason, the album tells the account so; without one the photo itself is gone.
+  const giveUp = (assetId: string, reason?: string) =>
     db.transaction(() => {
-      db.prepare('DELETE FROM remote_contribution WHERE share_id = ? AND asset_id = ?').run(shareId, assetId)
+      if (db.prepare('DELETE FROM remote_contribution WHERE share_id = ? AND asset_id = ?').run(shareId, assetId).changes === 0) return
       const share = loadShare(db, shareId)
-      if (share) recordChangeFor(db, [libraryOf(db, share.user_id)], shareId, 'upsert', 'remote_share')
+      if (!share) return
+      if (reason) {
+        db.prepare('INSERT OR REPLACE INTO remote_refusal (share_id, asset_id, reason, at) VALUES (?, ?, ?, ?)').run(shareId, assetId, reason, Date.now())
+      }
+      recordChangeFor(db, [libraryOf(db, share.user_id)], shareId, 'upsert', 'remote_share')
     })()
   for (;;) {
     const share = loadShare(db, shareId)
@@ -613,7 +661,7 @@ export async function contribute(fed: Federation, db: Db, root: string, shareId:
       .prepare("SELECT role, path, checksum FROM asset_file WHERE asset_id = ? AND role IN ('original', 'paired_video') ORDER BY role != 'original'")
       .all(next.asset_id) as { role: 'original' | 'paired_video'; path: string; checksum: string | null }[]
     if (share.access !== 'add' || !asset || files[0]?.role !== 'original') {
-      giveUp(next.asset_id)
+      giveUp(next.asset_id, asset && share.access !== 'add' ? `${share.owner_name} changed the album so you can only look at it` : undefined)
       continue
     }
     const paths = files.map((f) => toAbs(root, f.path))
@@ -625,11 +673,15 @@ export async function contribute(fed: Federation, db: Db, root: string, shareId:
       request.takenAt = Date.parse(`${asset.taken_local}Z`) - asset.taken_offset * 60_000
       request.takenOffset = asset.taken_offset
     }
+    let refusal: string | undefined
     const ask = async (path: string, method: string, body?: unknown) => {
       const res = await fed.request(`${share.server}${path}`, method, body)
       if (res.ok) return res
-      await res.body?.cancel()
-      if (final(res.status) && (await fed.answersAt(share.server))) return null
+      const said = await capped(res, 4096).catch(() => '')
+      if (final(res.status) && (await fed.answersAt(share.server))) {
+        refusal = refusalReason(share, res.status, said)
+        return null
+      }
       throw new Error(`${share.server} answered ${res.status}`)
     }
     const created = await ask(federation.uploads(share.grant_id), 'POST', request)
@@ -655,7 +707,7 @@ export async function contribute(fed: Federation, db: Db, root: string, shareId:
       originId = done && FederatedUploaded.parse(await done.json()).assetId
     }
     if (!originId) {
-      giveUp(next.asset_id)
+      giveUp(next.asset_id, refusal)
       continue
     }
     const uploaded = originId

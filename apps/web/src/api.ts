@@ -83,6 +83,7 @@ export const changePassword = (current: string, password: string) => call<void>(
 export const applyOps = (ops: Op[]) => call<ApplyOpsResponse>('POST', api.ops, { ops })
 export const albums = () => call<AlbumList>('GET', api.albums)
 export const album = (id: string) => call<AlbumDetail>('GET', api.album(id))
+export const dismissRefused = (id: string) => call<void>('DELETE', api.albumRefused(id))
 export const people = () => call<PersonList>('GET', api.people)
 export const sharePerson = (albumId: string, userId: string, access: PersonAccess) => call<AlbumV1>('PUT', api.albumPerson(albumId, userId), { access })
 export const shareAddress = (albumId: string, address: string, access: PersonAccess) => call<AlbumV1>('POST', api.albumPeople(albumId), { address, access })

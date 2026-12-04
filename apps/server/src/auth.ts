@@ -135,8 +135,11 @@ export function ownLibrary(db: Db, user: User): string {
 
 export class HttpError extends Error {
   readonly status: number
-  constructor(status: number, message: string) {
+  /** More for a program to go on, answered beside `error`. */
+  readonly detail: Record<string, unknown> | undefined
+  constructor(status: number, message: string, detail?: Record<string, unknown>) {
     super(message)
     this.status = status
+    this.detail = detail
   }
 }

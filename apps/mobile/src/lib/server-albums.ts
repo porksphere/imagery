@@ -1,4 +1,4 @@
-import type { AlbumMember, Op, Person, PersonAccess } from '@imagery/contracts'
+import type { AlbumMember, AlbumV1, Op, Person, PersonAccess } from '@imagery/contracts'
 import * as Haptics from 'expo-haptics'
 import { useMemo } from 'react'
 import { Alert } from 'react-native'
@@ -19,6 +19,8 @@ export interface ServerAlbum {
   access: PersonAccess | null
   /** Who its own album is shared with. */
   people: AlbumMember[]
+  /** On an album from another server: photos the account added that the server refused. */
+  refused: NonNullable<AlbumV1['refused']> | null
 }
 
 /** What this account may do in an album: everything in its own, else what its owner allowed. */
@@ -36,15 +38,17 @@ interface AlbumRow {
   owner: string | null
   access: PersonAccess | null
   people: string | null
+  refused: string | null
 }
 
-const ALBUM_COLUMNS = 'id, name, updated_at AS updatedAt, owner, access, people'
+const ALBUM_COLUMNS = 'id, name, updated_at AS updatedAt, owner, access, people, refused'
 
 function albumOf(row: AlbumRow): ServerAlbum {
   return {
     ...row,
     owner: row.owner ? (JSON.parse(row.owner) as Person) : null,
     people: row.people ? (JSON.parse(row.people) as AlbumMember[]) : [],
+    refused: row.refused ? (JSON.parse(row.refused) as ServerAlbum['refused']) : null,
   }
 }
 
@@ -218,6 +222,33 @@ export function confirmUnsharePerson(album: ServerAlbum, person: AlbumMember): v
 }
 
 /** Leaves an album shared with this account, after asking: what it added leaves the album with it. */
+/** How many of the photos the account added an album's server refused, as its note says it. */
+export const refusedTitle = (count: number): string => (count === 1 ? 'A Photo Wasn’t Added' : `${count.toLocaleString()} Photos Weren’t Added`)
+
+/** Says why an album's server refused the account's photos, with Dismiss to stop saying so. */
+export function explainRefused(album: ServerAlbum): void {
+  const refused = album.refused
+  if (!refused) return
+  Alert.alert(refusedTitle(refused.count), `${refused.reason}. ${refused.count === 1 ? 'It’s' : 'They’re'} still in your library.`, [
+    { text: 'OK', style: 'cancel' },
+    {
+      text: 'Dismiss',
+      onPress: async () => {
+        const server = serverClient()
+        if (!server) return
+        try {
+          await server.dismissRefused(album.id)
+        } catch (error) {
+          Alert.alert('Couldn’t Dismiss It', error instanceof Error ? error.message : String(error))
+          return
+        }
+        database().runSync('UPDATE album SET refused = NULL WHERE id = ?', album.id)
+        timelineChanged()
+      },
+    },
+  ])
+}
+
 export function confirmLeaveAlbum(album: ServerAlbum, left?: () => void): void {
   Alert.alert(
     `Leave "${album.name}"?`,

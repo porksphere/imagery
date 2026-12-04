@@ -82,7 +82,9 @@ Between servers).
   "Invited" beside their name until they accept.
 - **Settings → Your Account** shows your address with Copy, where the server has a public address.
 - **An album from another server** is like any album shared with you: its card under Shared With
-  You and in the sidebar, its page "Shared by Bob", the address on hover.
+  You and in the sidebar, its page "Shared by Bob", the address on hover. Photos of yours its server
+  refused show as a note under the title, "2 of your photos weren’t added: Alice’s server takes up
+  to 5,000 photos from each person in an album. They’re still in your library.", with Dismiss.
 
 ### iOS
 
@@ -97,7 +99,9 @@ Between servers).
   they do; taking them out is Withdraw the Invitation. The sheet's footer gives your own address.
 - **The account sheet → Server** has Your Address under Signed in As, copied with a tap.
 - **An album from another server** is like any album shared with you, its sheet saying who shared it
-  with their address.
+  with their address. Photos of yours its server refused show as a glass capsule at the bottom of
+  the grid, "2 Photos Weren’t Added" in orange; a tap gives the reason in an alert, with OK and
+  Dismiss.
 
 ## Partners
 

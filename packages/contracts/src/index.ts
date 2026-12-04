@@ -107,6 +107,11 @@ export const AlbumV1 = z.object({
   sharedWith: z.array(AlbumMember).optional(),
   /** Who added a photo, by its id, where that was someone other than the album's owner. */
   addedBy: z.record(z.string(), z.string()).optional(),
+  /**
+   * On an album from another server: photos you added that its server refused for good, how many
+   * and why the last one was, until you dismiss them. They are still in your library.
+   */
+  refused: z.object({ count: z.number().int(), reason: z.string(), at: z.number().int() }).optional(),
 })
 export type AlbumV1 = z.infer<typeof AlbumV1>
 
@@ -716,6 +721,17 @@ export type FederatedUpload = z.infer<typeof FederatedUpload>
 export const FederatedUploaded = z.object({ assetId: z.string() })
 export type FederatedUploaded = z.infer<typeof FederatedUploaded>
 
+/**
+ * A photo refused for good (413): which of the album's server's limits it would pass, and that
+ * limit, so the sender's server can tell its account in its own words.
+ */
+export const FederatedRefusal = z.object({
+  error: z.string(),
+  limit: z.enum(['file', 'photos', 'bytes', 'server']).optional(),
+  max: z.number().optional(),
+})
+export type FederatedRefusal = z.infer<typeof FederatedRefusal>
+
 /** Paths between servers, under the server address `.well-known` answers with. */
 export const federation = {
   wellKnown: '/.well-known/imagery',
@@ -777,6 +793,8 @@ export const api = {
   albumPerson: (id: string, userId: string) => `/api/albums/${id}/people/${userId}`,
   /** POST an address to share with someone, on this server or another. */
   albumPeople: (id: string) => `/api/albums/${id}/people`,
+  /** DELETE: the photos an album from another server refused, dismissed. */
+  albumRefused: (id: string) => `/api/albums/${id}/refused`,
   /** An album someone on another server wants to share: POST …/accept, or …/decline. */
   invite: (id: string) => `/api/invites/${id}`,
   people: '/api/people',

@@ -20,6 +20,7 @@ import {
   type TimelineBuckets,
   type WellKnown,
 } from '@imagery/contracts'
+import { REMOTE_CONTRIBUTION_LIMITS } from '../src/federation/home.ts'
 import { acceptedShares, unsentContributions } from '../src/federation/member.ts'
 import { sendLater } from '../src/federation/outbox.ts'
 import type { Server } from '../src/server.ts'
@@ -546,6 +547,7 @@ describe('an album shared with someone on another server', () => {
       files: [{ role: 'original', name: 'huge.mov', size: 5 * 1024 ** 3, checksum: mine.checksum }],
     })
     assert.equal(tooLarge.status, 413)
+    assert.deepEqual({ ...((await tooLarge.json()) as object), error: undefined }, { error: undefined, limit: 'file', max: 4 * 1024 ** 3 }, 'naming the limit')
 
     // His own photo, under the id his rebuilt server gave it.
     const own = [...(await bobs()).assets.values()].find((x) => x.checksum === mine.checksum && !x.shared)!
@@ -558,6 +560,50 @@ describe('an album shared with someone on another server', () => {
     b.server.jobs.enqueue('contribute', shareId)
     await settle()
     assert.equal((await aliceAlbum(THIRD)).assetIds.length, 2)
+  })
+
+  it('tells the account why the album’s server refused a photo of theirs, until they dismiss it', async () => {
+    const shareId = [...(await bobs()).albums.keys()][0]!
+    const photo = outside('b2.jpg')
+    await makePhoto(b.server, photo, { tags: { DateTimeOriginal: '2026:05:05 10:00:00' }, color: { r: 40, g: 200, b: 200 } })
+    const second = await as(b, bob, () => b.upload(photo, 'b2.jpg'))
+    const limits = REMOTE_CONTRIBUTION_LIMITS as { maxItemsPerPerson: number }
+    const was = limits.maxItemsPerPerson
+    limits.maxItemsPerPerson = 1
+    try {
+      assert.deepEqual(await statuses(b, bob, { type: 'AddToAlbum', opId: opId(), albumId: shareId, assetIds: [second.id] }), ['applied'])
+      await settle()
+    } finally {
+      limits.maxItemsPerPerson = was
+    }
+    assert.equal((await aliceAlbum(THIRD)).assetIds.length, 2)
+    const album = (await bobs()).albums.get(shareId)!
+    assert.ok(!album.assetIds.includes(second.id), 'out of the album on his devices')
+    assert.equal(album.refused?.count, 1)
+    assert.equal(album.refused?.reason, 'Alice’s server takes up to 1 photo from each person in an album')
+    assert.ok((await bobs()).assets.has(second.id), 'and still in his library')
+
+    // Added again, it is sent again, and the notice is gone while it goes.
+    assert.deepEqual(await statuses(b, bob, { type: 'AddToAlbum', opId: opId(), albumId: shareId, assetIds: [second.id] }), ['applied'])
+    assert.equal((await bobs()).albums.get(shareId)!.refused, undefined)
+    await settle()
+    assert.equal((await aliceAlbum(THIRD)).assetIds.length, 3)
+
+    // Taken down to view only while one is on its way: Bob is told that too.
+    const third = outside('b3.jpg')
+    await makePhoto(b.server, third, { tags: { DateTimeOriginal: '2026:05:06 10:00:00' }, color: { r: 200, g: 40, b: 200 } })
+    const late = await as(b, bob, () => b.upload(third, 'b3.jpg'))
+    await statuses(b, bob, { type: 'AddToAlbum', opId: opId(), albumId: shareId, assetIds: [late.id] })
+    b.server.db.prepare("UPDATE remote_share SET access = 'view' WHERE id = ?").run(shareId)
+    await b.server.jobs.drain()
+    assert.equal((await bobs()).albums.get(shareId)!.refused?.reason, 'Alice changed the album so you can only look at it')
+    b.server.db.prepare("UPDATE remote_share SET access = 'add' WHERE id = ?").run(shareId)
+
+    const dismissed = await as(b, bob, () => b.request('DELETE', api.albumRefused(shareId)))
+    assert.equal(dismissed.status, 204)
+    assert.equal((await bobs()).albums.get(shareId)!.refused, undefined)
+    const carols = await as(b, bob, () => b.request('DELETE', api.albumRefused(ALBUM)))
+    assert.equal(carols.status, 404, 'only an album of his own from elsewhere')
   })
 
   // What Bob's server sends Alice's for the next hour waits too.

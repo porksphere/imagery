@@ -1,9 +1,9 @@
 import type { AlbumDetail } from '@imagery/contracts'
-import { ChevronLeft, ImageDown, ImageUp, ListMinus, LogOut, Pencil, Share2, Trash2, X } from 'lucide-react'
+import { ChevronLeft, CircleAlert, ImageDown, ImageUp, ListMinus, LogOut, Pencil, Share2, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddToAlbum } from './AlbumPicker.tsx'
 import { deleteAlbum, removeFromAlbum, removePerson, renameAlbum, setAlbumCover, useAlbumsVersion } from './albums.ts'
-import { album as fetchAlbum, ApiError, change, newId } from './api.ts'
+import { album as fetchAlbum, ApiError, change, dismissRefused, newId } from './api.ts'
 import { ConfirmDialog, PromptDialog } from './Dialog.tsx'
 import { GAP, type GridItem, rowHeightFor, TileGrid, useSelection, useWidth } from './Grid.tsx'
 import { justify } from './justify.ts'
@@ -15,6 +15,10 @@ import { Viewer, type ViewerItem } from './Viewer.tsx'
 
 const items = (n: number) => (n === 1 ? '1 item' : `${n.toLocaleString()} items`)
 const people = (n: number) => (n === 1 ? '1 person' : `${n} people`)
+const refusedText = (n: number, reason: string) =>
+  n === 1
+    ? `A photo of yours wasn’t added: ${reason}. It’s still in your library.`
+    : `${n.toLocaleString()} of your photos weren’t added: ${reason}. They’re still in your library.`
 
 /**
  * One album: its photos newest first, as the timeline lays them out, and what can be done to it.
@@ -216,6 +220,15 @@ export function AlbumPage({ id, userId }: { id: string; userId: string }) {
           </>
         )}
       </div>
+      {detail?.album.refused && !selection.selecting && (
+        <p className="share-note album-note" role="status">
+          <CircleAlert size={16} />
+          <span>{refusedText(detail.album.refused.count, detail.album.refused.reason)}</span>
+          <button className="quiet small" onClick={() => void dismissRefused(id).then(load, () => toast('Couldn’t dismiss it'))}>
+            Dismiss
+          </button>
+        </p>
+      )}
       {detail && detail.assets.length === 0 && (
         <div className="empty">
           <h2>No photos in this album yet</h2>

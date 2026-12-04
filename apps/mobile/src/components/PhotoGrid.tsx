@@ -1,6 +1,7 @@
+import { GlassView } from 'expo-glass-effect'
 import { router, Stack } from 'expo-router'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { PlatformColor, StyleSheet, Text, View } from 'react-native'
+import { PlatformColor, Pressable, StyleSheet, Text, View } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import {
   addToAlbum,
@@ -23,8 +24,10 @@ import {
   type AlbumRole,
   confirmDeleteAlbum,
   confirmLeaveAlbum,
+  explainRefused,
   promptNewAlbum,
   promptRenameAlbum,
+  refusedTitle,
   removeFromServerAlbum,
   roleOf,
   saveToLibrary,
@@ -334,9 +337,16 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
                 <LimitedAccessNote />
               </View>
             )}
-            {overPhotos && (
+            {(overPhotos || album?.refused) && (
               <View style={[styles.note, { bottom: insets.bottom + 12 }]} pointerEvents="box-none">
-                <LimitedAccessNote floating />
+                {album?.refused && (
+                  <GlassView style={styles.capsule}>
+                    <Pressable onPress={() => explainRefused(album)} style={styles.capsuleButton} accessibilityRole="button">
+                      <Text style={styles.capsuleText}>{refusedTitle(album.refused.count)}</Text>
+                    </Pressable>
+                  </GlassView>
+                )}
+                {overPhotos && <LimitedAccessNote floating />}
               </View>
             )}
           </View>
@@ -693,6 +703,9 @@ const styles = StyleSheet.create({
     right: 0,
     backgroundImage: 'linear-gradient(to bottom, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0.25) 55%, rgba(0, 0, 0, 0))',
   },
-  note: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  note: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 8 },
+  capsule: { borderRadius: 999, overflow: 'hidden', marginHorizontal: 16 },
+  capsuleButton: { paddingHorizontal: 18, paddingVertical: 12 },
+  capsuleText: { color: PlatformColor('systemOrange'), fontSize: 15, fontWeight: '600' },
   empty: { color: PlatformColor('label'), fontSize: 15, fontWeight: '600' },
 })

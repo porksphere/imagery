@@ -163,7 +163,7 @@ export function saveInvite(invite: InviteV1): void {
 export function saveAlbum(album: AlbumV1): void {
   const db = database()
   db.runSync(
-    'INSERT OR REPLACE INTO album (id, name, cover_id, created_at, updated_at, owner, access, people) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT OR REPLACE INTO album (id, name, cover_id, created_at, updated_at, owner, access, people, refused) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     album.id,
     album.name,
     album.coverId,
@@ -172,6 +172,7 @@ export function saveAlbum(album: AlbumV1): void {
     album.owner ? JSON.stringify(album.owner) : null,
     album.access ?? null,
     album.sharedWith?.length ? JSON.stringify(album.sharedWith) : null,
+    album.refused ? JSON.stringify(album.refused) : null,
   )
   db.runSync('DELETE FROM album_asset WHERE album_id = ?', album.id)
   album.assetIds.forEach((assetId, position) => {

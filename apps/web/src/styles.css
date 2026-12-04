@@ -1365,6 +1365,23 @@ a.quiet {
   margin-top: 2px;
 }
 
+.album-note {
+  align-items: center;
+  margin: 4px 0 12px;
+}
+
+.album-note span {
+  flex: 1;
+}
+
+.album-note svg {
+  margin-top: 0;
+}
+
+.album-note button {
+  color: inherit;
+}
+
 .link-form {
   display: grid;
   gap: 10px;
