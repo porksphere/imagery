@@ -4,6 +4,9 @@ import { openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite'
  * The phone's own database (docs/ARCHITECTURE.md → Device tables): what the photo library holds and
  * how far each item is through backup, and a copy of what the server holds, written only by the
  * feed. "Backed up" is the two joined on the original's checksum.
+ *
+ * Only ever appended to: a phone's `user_version` is how many of these it has run, so one put in
+ * ahead of a shipped one is skipped there, and the shipped one runs a second time.
  */
 const MIGRATIONS: string[] = [
   `CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -329,7 +332,17 @@ export function database(): SQLiteDatabase {
   if (db) return db
   const opened = openDatabaseSync('imagery.db')
   opened.execSync('PRAGMA journal_mode = WAL')
-  const version = opened.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0
+  let version = opened.getFirstSync<{ user_version: number }>('PRAGMA user_version')?.user_version ?? 0
+  // Album sharing went in as the twelfth migration after joined links had shipped as the twelfth, so
+  // a phone that ran that build is at 12 with joined_link made and album sharing never run, and
+  // making joined_link again failed on every launch. It gets album sharing, and joined links stand.
+  if (version === 12 && !opened.getAllSync<{ name: string }>('PRAGMA table_info(album)').some((c) => c.name === 'owner')) {
+    opened.withTransactionSync(() => {
+      opened.execSync(MIGRATIONS[11]!)
+      opened.execSync('PRAGMA user_version = 13')
+    })
+    version = 13
+  }
   for (let v = version; v < MIGRATIONS.length; v++) {
     opened.withTransactionSync(() => {
       opened.execSync(MIGRATIONS[v]!)
