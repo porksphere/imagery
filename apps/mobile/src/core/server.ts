@@ -12,6 +12,7 @@ import {
   type Credentials,
   FeedEvent,
   type InviteV1,
+  JoinPreview,
   type Op,
   PartnerList,
   PartnerV1,
@@ -148,6 +149,16 @@ export class ServerClient {
   /** Accepts an album from someone on another server; it is then shared with the account like any other. */
   async acceptInvite(id: string): Promise<AlbumV1> {
     return AlbumV1.parse(await (await this.#request(`${api.invite(id)}/accept`, { method: 'POST' })).json())
+  }
+
+  /** What joining a link someone sent would bring; a link with a password says only that until it is given. */
+  async previewJoin(link: string, password?: string): Promise<JoinPreview> {
+    return JoinPreview.parse(await (await this.#request(api.joinPreview, { json: { link, password } })).json())
+  }
+
+  /** Joins a link's album, on this server or another, as someone it is shared with. */
+  async joinLink(link: string, password?: string): Promise<AlbumV1> {
+    return AlbumV1.parse(await (await this.#request(api.join, { json: { link, password } })).json())
   }
 
   /** Declines an album from someone on another server, with `block` anything more from them, and with `blockServer` from their server. */

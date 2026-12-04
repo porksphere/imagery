@@ -572,8 +572,33 @@ export const ShareView = z.object({
   assets: z.array(SharedAsset),
   /** The guest this browser or app is, once they have given a name. */
   guest: ShareGuest.nullable(),
+  /** Whether someone with an Imagery account elsewhere can join the album from their own server. */
+  joinable: z.boolean().optional(),
 })
 export type ShareView = z.infer<typeof ShareView>
+
+/** A link someone was sent, to join its album from their own server (docs/SHARING.md → Between servers). */
+export const JoinLinkRequest = z.object({
+  link: z.string().trim().min(1).max(2000),
+  /** The link's password, where it has one. */
+  password: z.string().max(256).optional(),
+})
+export type JoinLinkRequest = z.infer<typeof JoinLinkRequest>
+
+/**
+ * What joining a link would bring, before it is joined. A link with a password says nothing but
+ * that until it is given, as its page does.
+ */
+export const JoinPreview = z.object({
+  /** The album's server, by host; null for an album on this server. */
+  server: z.string().nullable(),
+  passwordRequired: z.boolean(),
+  name: z.string().nullable(),
+  owner: z.object({ name: z.string(), address: z.string().optional() }).nullable(),
+  access: LinkAccess.nullable(),
+  count: z.number().int().nullable(),
+})
+export type JoinPreview = z.infer<typeof JoinPreview>
 
 export const UnlockShareRequest = z.object({ password: z.string().max(256) })
 export type UnlockShareRequest = z.infer<typeof UnlockShareRequest>
@@ -722,6 +747,47 @@ export const FederatedUploaded = z.object({ assetId: z.string() })
 export type FederatedUploaded = z.infer<typeof FederatedUploaded>
 
 /**
+ * A link to an album on the receiving server, which an account on the sending server would join.
+ * The secret goes in the body, out of the access logs a path is written to.
+ */
+export const FederatedLink = z.object({
+  token: z.string().max(100),
+  password: z.string().max(256).optional(),
+})
+export type FederatedLink = z.infer<typeof FederatedLink>
+
+export const FederatedRedeem = FederatedLink.extend({
+  /** The account joining, which must be on the sending server. */
+  address: Address,
+})
+export type FederatedRedeem = z.infer<typeof FederatedRedeem>
+
+/**
+ * Why a link can't be joined: `locked` (401) wants its password, `password` (403) was not it, and
+ * `photos` and `downloads` (403) are links to a few photos and links that offer no originals,
+ * which are only for looking at.
+ */
+export const FederatedLinkRefusal = z.object({
+  error: z.string(),
+  reason: z.enum(['locked', 'password', 'photos', 'downloads']).optional(),
+  passwordRequired: z.boolean().optional(),
+})
+export type FederatedLinkRefusal = z.infer<typeof FederatedLinkRefusal>
+
+/** The grant a link gave, already accepted: what an invitation carries, without the wait for an answer. */
+export const FederatedJoined = FederatedInvite.omit({ to: true })
+export type FederatedJoined = z.infer<typeof FederatedJoined>
+
+/** What a link's album is, for an account on the sending server to see before it joins. */
+export const FederatedLinkPreview = z.object({
+  name: z.string().max(500),
+  from: z.object({ address: Address, name: z.string().max(200) }),
+  access: PersonAccess,
+  count: z.number().int(),
+})
+export type FederatedLinkPreview = z.infer<typeof FederatedLinkPreview>
+
+/**
  * A photo refused for good (413): which of the album's server's limits it would pass, and that
  * limit, so the sender's server can tell its account in its own words.
  */
@@ -739,6 +805,8 @@ export const federation = {
   invites: '/federation/v1/invites',
   pings: '/federation/v1/pings',
   revoked: '/federation/v1/revoked',
+  linkPreview: '/federation/v1/links/preview',
+  linkRedeem: '/federation/v1/links/redeem',
   grant: (id: string) => `/federation/v1/grants/${id}`,
   accept: (id: string) => `/federation/v1/grants/${id}/accept`,
   feed: (id: string) => `/federation/v1/grants/${id}/feed`,
@@ -771,6 +839,9 @@ export const api = {
   links: '/api/links',
   link: (id: string) => `/api/links/${id}`,
   share: (token: string) => `/api/s/${token}`,
+  /** Join the album of a link someone sent, on this server or another. */
+  join: '/api/join',
+  joinPreview: '/api/join/preview',
   uploadCheck: '/api/uploads/check',
   uploads: '/api/uploads',
   feed: '/api/sync/feed',

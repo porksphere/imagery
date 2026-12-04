@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { AlbumPage } from './AlbumPage.tsx'
 import { AlbumsPage } from './AlbumsPage.tsx'
 import { useAlbums, useSharedAlbums } from './albums.ts'
+import { JoinPage } from './JoinPage.tsx'
 import { ListPage } from './ListPage.tsx'
 import { MapPage } from './MapPage.tsx'
 import { SearchPage } from './SearchPage.tsx'
@@ -120,6 +121,7 @@ export function App() {
           {route.kind === 'settings' && <SettingsPage user={gate.user} />}
           {route.kind === 'sharing' && <SharingPage />}
           {route.kind === 'partner' && <PartnerPage key={route.userId} userId={route.userId} partners={partners} />}
+          {route.kind === 'join' && <JoinPage key={route.link} link={route.link} />}
         </div>
       </div>
       <UploadTray />

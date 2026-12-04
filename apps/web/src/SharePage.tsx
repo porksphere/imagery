@@ -1,8 +1,8 @@
-import type { ShareView } from '@imagery/contracts'
-import { Download, ImagePlus, Smartphone, Trash2 } from 'lucide-react'
+import { type ShareView, WellKnown, federation } from '@imagery/contracts'
+import { Download, ImagePlus, Smartphone, Trash2, UserPlus } from 'lucide-react'
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, share } from './api.ts'
-import { PromptDialog } from './Dialog.tsx'
+import { Modal, PromptDialog } from './Dialog.tsx'
 import { GAP, type GridItem, rowHeightFor, TileGrid, useWidth } from './Grid.tsx'
 import { justify } from './justify.ts'
 import { shareMedia } from './media.ts'
@@ -74,6 +74,7 @@ function OpenShare({ token, view: v, reload }: { token: string; view: ShareView;
   const width = useWidth(ref)
   const [open, setOpen] = useState<string | null>(null)
   const [naming, setNaming] = useState(false)
+  const [joining, setJoining] = useState(false)
   const media = useMemo(() => shareMedia(token), [token])
 
   const grid = useMemo<GridItem[]>(
@@ -105,6 +106,12 @@ function OpenShare({ token, view: v, reload }: { token: string; view: ShareView;
       <header className="bar">
         <span className="wordmark">Imagery</span>
         <span className="spacer" />
+        {v.joinable && (
+          <button className="quiet icon labelled" onClick={() => setJoining(true)}>
+            <UserPlus size={20} />
+            <span>Join album</span>
+          </button>
+        )}
         {canAdd &&
           (target ? (
             <UploadButton target={target} label="Add photos" />
@@ -196,10 +203,84 @@ function OpenShare({ token, view: v, reload }: { token: string; view: ShareView;
           }}
         />
       )}
+      {joining && <JoinDialog token={token} onClose={() => setJoining(false)} />}
       <UploadTray />
       <DropTarget target={target} into={v.name} />
       <Toasts />
     </div>
+  )
+}
+
+/** The server an Imagery address belongs to, as its domain answers for it. */
+async function serverOf(address: string): Promise<string> {
+  const at = address.lastIndexOf('@')
+  const name = address.slice(0, at)
+  const domain = address.slice(at + 1).toLowerCase()
+  if (domain === location.host) return location.origin
+  let res: Response
+  try {
+    res = await fetch(`https://${domain}${federation.wellKnown}?user=${encodeURIComponent(name)}`, { headers: { accept: 'application/json' } })
+  } catch {
+    throw new Error(`${domain} doesn't answer for Imagery.`)
+  }
+  if (res.status === 404) throw new Error(`There's no ${address}. Check it under Settings → Sharing on your own Imagery.`)
+  const known = WellKnown.safeParse(res.ok ? await res.json().catch(() => null) : null)
+  if (!known.success) throw new Error(`${domain} doesn't answer for Imagery.`)
+  return known.data.server.replace(/\/+$/, '')
+}
+
+/**
+ * Joins the album from the visitor's own Imagery: their address names their server, which this
+ * page sends them to with the link, to sign in there and join it as someone it is shared with.
+ */
+function JoinDialog({ token, onClose }: { token: string; onClose: () => void }) {
+  const [address, setAddress] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const link = `${location.origin}/s/${token}`
+  const joinAt = (server: string) => `${server}/join?link=${encodeURIComponent(link)}`
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    const typed = address.trim()
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(typed) && !/^[^@\s]+@localhost(:\d+)?$/.test(typed)) return setError('An Imagery address looks like name@photos.example.com.')
+    setBusy(true)
+    setError(null)
+    try {
+      location.assign(joinAt(await serverOf(typed)))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal title="Join this album" onClose={onClose}>
+      <form onSubmit={submit}>
+        <p className="hint">With an Imagery of your own, the album joins your other albums there and stays up to date on every device. Your address is under Settings → Sharing.</p>
+        <input
+          autoFocus
+          inputMode="email"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          placeholder="you@photos.example.com"
+          aria-label="Your Imagery address"
+          value={address}
+          onChange={(e) => setAddress(e.target.value)}
+        />
+        {error && <p className="error">{error}</p>}
+        <p className="hint">
+          Your account is on this server? <a href={joinAt(location.origin)}>Sign in here</a>
+        </p>
+        <div className="dialog-actions">
+          <button type="button" className="quiet" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="primary" disabled={busy || address.trim() === ''}>
+            Continue
+          </button>
+        </div>
+      </form>
+    </Modal>
   )
 }
 

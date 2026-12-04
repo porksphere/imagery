@@ -1703,6 +1703,40 @@ a.quiet {
   margin: 0;
 }
 
+.join-page {
+  max-width: 440px;
+  margin: 12vh auto 0;
+  padding: 0 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.join-page h1 {
+  font-size: 22px;
+  margin: 0;
+}
+
+.join-page p {
+  margin: 0;
+}
+
+.join-page input {
+  font: inherit;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.join-page .open-app {
+  justify-self: start;
+}
+
+.join-page a.quiet {
+  text-decoration: none;
+}
+
 .open-app {
   display: inline-flex;
   align-items: center;

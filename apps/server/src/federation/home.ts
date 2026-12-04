@@ -3,6 +3,9 @@ import {
   type AlbumV1,
   type AssetV1,
   type FederatedInvite,
+  type FederatedJoined,
+  type FederatedLinkPreview,
+  type FederatedLinkRefusal,
   type FederatedRefusal,
   federation,
   type FeedEvent,
@@ -18,7 +21,7 @@ import type { JobKind } from '../jobs.ts'
 import type { Library } from '../library/library.ts'
 import { joinRel, sanitizeName } from '../library/paths.ts'
 import { addedBy, addressDomain, albumFor, albumRole, asShared, handleOf, personOf, sharePerson, viewerOf } from '../people.ts'
-import { trashIfOnlyAdded } from '../sharing.ts'
+import { checkLinkPassword, type OpenLink, openLink, trashIfOnlyAdded } from '../sharing.ts'
 import type { Uploader } from '../uploads.ts'
 import type { Federation, Verified } from './federation.ts'
 import { sendLater } from './outbox.ts'
@@ -205,14 +208,104 @@ export function acceptGrant(db: Db, signer: Verified, id: string, address: strin
     const grant = grantFor(db, signer, id, false)
     if (grant.address !== address.toLowerCase()) throw new HttpError(404, 'no such grant')
     if (grant.accepted_at !== null) return
-    db.prepare('UPDATE remote_grant SET accepted_at = ? WHERE id = ?').run(Date.now(), id)
-    const feed = [grantFeed(id)]
-    recordChangeFor(db, feed, grant.album_id, 'upsert', 'album')
-    for (const m of db.prepare('SELECT asset_id FROM album_asset WHERE album_id = ? ORDER BY added_at, rowid').all(grant.album_id) as { asset_id: string }[]) {
-      recordChangeFor(db, feed, m.asset_id, 'upsert')
+    accepted(db, id, grant.album_id)
+  })()
+}
+
+function accepted(db: Db, grantId: string, albumId: string): void {
+  db.prepare('UPDATE remote_grant SET accepted_at = ? WHERE id = ?').run(Date.now(), grantId)
+  const feed = [grantFeed(grantId)]
+  recordChangeFor(db, feed, albumId, 'upsert', 'album')
+  for (const m of db.prepare('SELECT asset_id FROM album_asset WHERE album_id = ? ORDER BY added_at, rowid').all(albumId) as { asset_id: string }[]) {
+    recordChangeFor(db, feed, m.asset_id, 'upsert')
+  }
+  const album = db.prepare('SELECT library_id FROM album WHERE id = ?').get(albumId) as { library_id: string }
+  recordChange(db, album.library_id, albumId, 'upsert', 'album')
+}
+
+const linkRefusal = (status: number, message: string, reason: FederatedLinkRefusal['reason']) =>
+  new HttpError(status, message, { reason, ...(reason === 'locked' && { passwordRequired: true }) })
+
+/**
+ * A link as it can be joined: one to an album, not to a few photos, that offers the originals. A
+ * member's server fetches originals, which carry where a photo was taken, so joining gives nothing
+ * a link that offers them hasn't already; a link that holds them back is only for looking at.
+ */
+export function joinableLink(db: Db, token: string, password: string | undefined, wrongPassword: () => void): OpenLink {
+  const link = openLink(db, token)
+  if (!link) throw new HttpError(404, 'this link has been turned off, or never was')
+  if (link.expired) throw new HttpError(410, 'this link has expired')
+  if (link.album.hidden) throw linkRefusal(403, 'a link to a few photos can only be looked at', 'photos')
+  if (!link.grant.allow_download) throw linkRefusal(403, 'this link doesn’t offer the photos to download, so it can only be looked at', 'downloads')
+  if (link.grant.password_hash !== null) {
+    if (password === undefined) throw linkRefusal(401, 'this link has a password', 'locked')
+    if (!checkLinkPassword(link.grant, password)) {
+      wrongPassword()
+      throw linkRefusal(403, 'that is not the password', 'password')
     }
-    const album = db.prepare('SELECT library_id FROM album WHERE id = ?').get(grant.album_id) as { library_id: string }
-    recordChange(db, album.library_id, grant.album_id, 'upsert', 'album')
+  }
+  return link
+}
+
+const photoCount = (db: Db, albumId: string) =>
+  (
+    db
+      .prepare('SELECT count(*) AS n FROM album_asset m JOIN asset a ON a.id = m.asset_id AND a.deleted_at IS NULL AND a.ready = 1 WHERE m.album_id = ?')
+      .get(albumId) as { n: number }
+  ).n
+
+/** What a link's album is, for an account on another server to see before it joins. */
+export function linkAlbum(db: Db, link: OpenLink): FederatedLinkPreview {
+  return {
+    name: link.album.name,
+    from: { address: ownAddress(db, link.owner), name: link.owner.name },
+    access: link.grant.access,
+    count: photoCount(db, link.album.id),
+  }
+}
+
+/**
+ * Someone on the server that signed joins a link's album: they are given a grant as an invitation
+ * gives one, already accepted, since holding the link and asking to join is their answer. A grant
+ * they had keeps the more it allows.
+ */
+export async function redeemLink(
+  fed: Federation,
+  db: Db,
+  signer: Verified,
+  token: string,
+  password: string | undefined,
+  address: Address,
+  wrongPassword: () => void,
+): Promise<FederatedJoined> {
+  joinableLink(db, token, password, wrongPassword)
+  const person = await fed.discover(address)
+  if (person.server !== signer.server || person.instance !== signer.instance) throw new HttpError(403, `${address} is not on the server that sent this`)
+  return db.transaction(() => {
+    const link = joinableLink(db, token, password, wrongPassword)
+    const personId = rememberPerson(db, person)
+    const existing = db.prepare('SELECT id, access, accepted_at FROM remote_grant WHERE album_id = ? AND person_id = ?').get(link.album.id, personId) as
+      | { id: string; access: PersonAccess; accepted_at: number | null }
+      | undefined
+    const access: PersonAccess = existing?.access === 'add' ? 'add' : link.grant.access
+    const id = existing?.id ?? uuidv7()
+    if (!existing) {
+      db.prepare('INSERT INTO remote_grant (id, album_id, person_id, access, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+        id,
+        link.album.id,
+        personId,
+        access,
+        link.grant.created_by,
+        Date.now(),
+      )
+    } else if (existing.access !== access) db.prepare('UPDATE remote_grant SET access = ? WHERE id = ?').run(access, id)
+    db.prepare('UPDATE album SET updated_at = ? WHERE id = ?').run(Date.now(), link.album.id)
+    if (!existing || existing.accepted_at === null) accepted(db, id, link.album.id)
+    else {
+      recordChangeFor(db, [grantFeed(id)], link.album.id, 'upsert', 'album')
+      recordChange(db, link.album.library_id, link.album.id, 'upsert', 'album')
+    }
+    return { grant: id, album: { id: link.album.id, name: link.album.name }, from: { address: ownAddress(db, link.owner), name: link.owner.name }, access }
   })()
 }
 

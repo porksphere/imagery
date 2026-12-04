@@ -118,6 +118,11 @@ export function sessionUser(db: Db, token: string): User | null {
   return row ? toUser(row) : null
 }
 
+export function userById(db: Db, id: string): User | null {
+  const row = db.prepare(`${USER_SELECT} WHERE user.id = ?`).get(id) as UserRow | undefined
+  return row ? toUser(row) : null
+}
+
 export function endSession(db: Db, token: string): void {
   db.prepare('DELETE FROM session WHERE token_hash = ?').run(sha256(token))
 }

@@ -114,6 +114,22 @@ const routes: Route[] = [
   { method: 'post', path: c.federation.pings, summary: "Between servers, signed: these grants' albums changed", request: c.FederatedPing, status: 202, public: true },
   { method: 'post', path: c.federation.revoked, summary: 'Between servers, signed: the album’s owner took the account out', request: c.FederatedRevoked, status: 204, public: true },
   { method: 'post', path: '/federation/v1/grants/{id}/accept', summary: 'Between servers, signed: the account accepted the album', request: c.FederatedAccept, status: 204, public: true },
+  {
+    method: 'post',
+    path: c.federation.linkPreview,
+    summary: "Between servers, signed: what a link's album is, before an account on the sending server joins it. 401 with passwordRequired, 403 with a reason (FederatedLinkRefusal), 410 once it has expired",
+    request: c.FederatedLink,
+    response: c.FederatedLinkPreview,
+    public: true,
+  },
+  {
+    method: 'post',
+    path: c.federation.linkRedeem,
+    summary: 'Between servers, signed: an account on the sending server joins a link’s album, as someone the album is shared with, already accepted',
+    request: c.FederatedRedeem,
+    response: c.FederatedJoined,
+    public: true,
+  },
   { method: 'delete', path: '/federation/v1/grants/{id}', summary: 'Between servers, signed: the account declined the album, or left it', status: 204, public: true },
   {
     method: 'get',
@@ -202,6 +218,20 @@ const routes: Route[] = [
   },
   { method: 'patch', path: '/api/links/{id}', summary: "Change what a link allows, or name a few photos' link to make them an album", request: c.UpdateLinkRequest, response: c.ShareLink },
   { method: 'delete', path: '/api/links/{id}', summary: 'Turn a link off at once', status: 204 },
+  {
+    method: 'post',
+    path: c.api.joinPreview,
+    summary: "What joining a link someone sent would bring: its album, who shared it and what you may do. A link with a password says only that until it is given",
+    request: c.JoinLinkRequest,
+    response: c.JoinPreview,
+  },
+  {
+    method: 'post',
+    path: c.api.join,
+    summary: "Join a link's album, on this server or another, as someone it is shared with: it is among your albums from then on, whatever becomes of the link",
+    request: c.JoinLinkRequest,
+    response: c.AlbumV1,
+  },
   { method: 'get', path: c.api.serverSettings, summary: "The server's settings (admins only)", response: c.ServerSettings },
   { method: 'put', path: c.api.serverSettings, summary: "Change the server's settings (admins only)", request: c.ServerSettings, response: c.ServerSettings },
   {

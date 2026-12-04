@@ -18,7 +18,9 @@ import {
   DeclineInviteRequest,
   FederatedAccept,
   FederatedInvite,
+  FederatedLink,
   FederatedPing,
+  FederatedRedeem,
   FederatedRevoked,
   type FederationSettings,
   FederationSwitch,
@@ -27,6 +29,7 @@ import {
   CreateUploadRequest,
   Credentials,
   FEED_CONTENT_TYPE,
+  JoinLinkRequest,
   JoinShareRequest,
   type LibraryStatus,
   NewPassword,
@@ -84,7 +87,10 @@ import {
   grantFeedFrom,
   grantFor,
   isRemoteMember,
+  joinableLink,
   leaveGrant,
+  linkAlbum,
+  redeemLink,
   remoteUploader,
   revokeRemote,
   setRemoteAccess,
@@ -109,6 +115,7 @@ import {
   remoteShares,
   unsentContributions,
 } from './federation/member.ts'
+import { joinByLink, type JoinContext, previewJoin } from './federation/join.ts'
 import { blockServer, knownServers, unblockServer } from './federation/servers.ts'
 import type { Server } from './server.ts'
 import { toAbs } from './library/paths.ts'
@@ -294,6 +301,38 @@ export function createApp(server: Server): Hono<Env> {
   app.delete(`${api.links}/:id`, authed, (c) => {
     revokeLink(db, c.get('user'), c.req.param('id'), enqueue)
     return c.body(null, 204)
+  })
+
+  // Joining by link: each guess at a link, and each wrong password, counts against whoever asks (an
+  // account here, or a server asking for one of its own), as a browser's count against its address.
+  const joining = async <T>(c: Context, who: string, link: string, run: (wrongPassword: () => void) => Promise<T> | T): Promise<T> => {
+    const key = `${who} ${link}`
+    slowDown(c, linkGuesses, who)
+    slowDown(c, linkPasswordFailures, key)
+    try {
+      return await run(() => linkPasswordFailures.fail(key))
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 404) linkGuesses.fail(who)
+      throw err
+    }
+  }
+  const joinContext = (c: Context<Env>, wrongPassword: () => void): JoinContext => ({
+    fed,
+    db,
+    user: c.get('user'),
+    origin: new URL(c.req.url).origin,
+    wrongPassword,
+    enqueue,
+  })
+
+  app.post(api.joinPreview, authed, async (c) => {
+    const request = JoinLinkRequest.parse(await c.req.json())
+    return c.json(await joining(c, `account ${c.get('user').id}`, request.link, (wrong) => previewJoin(joinContext(c, wrong), request)))
+  })
+
+  app.post(api.join, authed, async (c) => {
+    const request = JoinLinkRequest.parse(await c.req.json())
+    return c.json(await joining(c, `account ${c.get('user').id}`, request.link, (wrong) => joinByLink(joinContext(c, wrong), request)))
   })
 
   app.get(api.serverSettings, authed, admin, (c) => c.json({ publicUrl: publicUrl(db) }))
@@ -558,9 +597,11 @@ export function createApp(server: Server): Hono<Env> {
   // Between servers (docs/SHARING.md → Between servers): what a domain answers for itself and its
   // accounts, and the requests other servers make, each signed by the server that makes it.
   app.get(federation.wellKnown, (c) => {
+    // A link's page in any browser asks where someone's server is, and needs "no such account" too.
+    c.header('access-control-allow-origin', '*')
     const answer = fed.wellKnown(c.req.query('user'))
     if (!answer) throw new HttpError(404, c.req.query('user') === undefined ? 'this server has no public address' : 'no such account')
-    return c.json(answer, 200, { 'cache-control': 'public, max-age=300', 'access-control-allow-origin': '*' })
+    return c.json(answer, 200, { 'cache-control': 'public, max-age=300' })
   })
 
   app.get(federation.keys, (c) => {
@@ -666,6 +707,18 @@ export function createApp(server: Server): Hono<Env> {
     return c.body(null, 204)
   })
 
+  app.post(federation.linkPreview, async (c) => {
+    const { signer, json } = await signed(c)
+    const { token, password } = FederatedLink.parse(json())
+    return c.json(await joining(c, `server ${signer.server}`, token, (wrong) => linkAlbum(db, joinableLink(db, token, password, wrong))))
+  })
+
+  app.post(federation.linkRedeem, async (c) => {
+    const { signer, json } = await signed(c)
+    const { token, password, address } = FederatedRedeem.parse(json())
+    return c.json(await joining(c, `server ${signer.server}`, token, (wrong) => redeemLink(fed, db, signer, token, password, address, wrong)))
+  })
+
   app.all('/federation/*', (c) => c.json({ error: 'not found' }, 404))
 
   // A link's page (sharing.ts): no account, only the link's secret, its password if it has one,
@@ -717,7 +770,7 @@ export function createApp(server: Server): Hono<Env> {
 
   app.get(`${api.share(':token')}`, (c) => {
     const link = share(c)
-    return c.json(shareView(db, link, guestOf(db, link, guestToken(c))))
+    return c.json({ ...shareView(db, link, guestOf(db, link, guestToken(c))), joinable: !link.album.hidden && link.grant.allow_download === 1 })
   })
 
   app.post(`${api.share(':token')}/unlock`, async (c) => {

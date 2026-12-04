@@ -10,6 +10,7 @@ import {
   type AssetV1,
   type CreateUploadRequest,
   type FederatedInvite,
+  type FederatedJoined,
   FederatedRefusal,
   FederatedUpload,
   FederatedUploaded,
@@ -134,6 +135,46 @@ function accept(db: Db, share: ShareRow, user: Pick<User, 'id' | 'name'>): void 
   const lib = [libraryOf(db, user.id)]
   recordChangeFor(db, lib, share.id, 'delete', 'invite')
   recordChangeFor(db, lib, share.id, 'upsert', 'remote_share')
+}
+
+/**
+ * The album's server took the account in through a link: the share is accepted on both sides
+ * already, so nothing more is sent, and the account's own asking is its answer to that person,
+ * whatever it said before. Returns the share, to be read.
+ */
+export async function receiveJoined(fed: Federation, db: Db, user: User, at: { server: string; instance: string }, joined: FederatedJoined): Promise<string> {
+  const from = await fed.discover(joined.from.address)
+  if (from.server !== at.server || from.instance !== at.instance) throw new HttpError(502, `${joined.from.address} is not on the server the link is from`)
+  return db.transaction(() => {
+    const personId = rememberPerson(db, from)
+    const now = Date.now()
+    const existing = db.prepare('SELECT id, user_id, accepted_at FROM remote_share WHERE owner_id = ? AND grant_id = ?').get(personId, joined.grant) as
+      | { id: string; user_id: string; accepted_at: number | null }
+      | undefined
+    if (existing && existing.user_id !== user.id) throw new HttpError(502, 'the album’s server gave this account a grant that is someone else’s here')
+    const id = existing?.id ?? uuidv7()
+    if (existing) {
+      db.prepare('UPDATE remote_share SET name = ?, access = ?, accepted_at = coalesce(accepted_at, ?), updated_at = ? WHERE id = ?').run(
+        joined.album.name,
+        joined.access,
+        now,
+        now,
+        id,
+      )
+    } else {
+      db.prepare(
+        'INSERT INTO remote_share (id, user_id, owner_id, grant_id, name, access, accepted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).run(id, user.id, personId, joined.grant, joined.album.name, joined.access, now, now, now)
+    }
+    db.prepare(
+      `INSERT INTO remote_contact (user_id, person_id, state) VALUES (?, ?, 'accepted')
+       ON CONFLICT (user_id, person_id) DO UPDATE SET state = 'accepted'`,
+    ).run(user.id, personId)
+    const lib = [libraryOf(db, user.id)]
+    if (existing && existing.accepted_at === null) recordChangeFor(db, lib, id, 'delete', 'invite')
+    recordChangeFor(db, lib, id, 'upsert', 'remote_share')
+    return id
+  })()
 }
 
 /** The account accepts an invitation: its album arrives once its server has heard, and that person's later albums arrive accepted. */
@@ -328,7 +369,7 @@ export async function pull(fed: Federation, db: Db, dataDir: string, shareId: st
 /** More than any album's feed: a server sending more is not to be read to the end. */
 const FEED_MAX_BYTES = 256 * 1024 * 1024
 
-async function capped(res: Response, max: number): Promise<string> {
+export async function capped(res: Response, max: number): Promise<string> {
   const reader = res.body?.getReader()
   if (!reader) return ''
   const chunks: Uint8Array[] = []

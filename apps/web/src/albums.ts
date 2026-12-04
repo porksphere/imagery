@@ -1,6 +1,6 @@
 import type { AlbumSummary, InviteV1, Op } from '@imagery/contracts'
 import { useSyncExternalStore } from 'react'
-import { acceptInvite as accept, albums as fetchAlbums, change, declineInvite as decline, newId, unsharePerson } from './api.ts'
+import { acceptInvite as accept, albums as fetchAlbums, change, declineInvite as decline, joinLink, newId, unsharePerson } from './api.ts'
 
 interface State {
   albums: AlbumSummary[] | null
@@ -89,6 +89,13 @@ export const setAlbumCover = (albumId: string, assetId: string | null) => apply(
 export async function acceptInvite(id: string): Promise<string> {
   const album = await accept(id)
   set({ invites: state.invites?.filter((i) => i.id !== id) ?? null })
+  await refreshAlbums()
+  return album.id
+}
+
+/** Joins the album of a link someone sent, on this server or another; it is then shared with you like any other. */
+export async function joinAlbum(link: string, password?: string): Promise<string> {
+  const album = await joinLink(link, password)
   await refreshAlbums()
   return album.id
 }

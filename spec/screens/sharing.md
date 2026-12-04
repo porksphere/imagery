@@ -183,6 +183,17 @@ Google Photos' partner sharing: your whole library shown to someone on the serve
   with a drop anywhere on the page. A password comes first where there is one. An expired, turned
   off or unknown link says so in words, with nothing of the album. On an iPhone or iPad, Open in the
   Imagery app sits under the title.
+- **Join album** in the page's bar, where the link can be joined (an album, not a few photos, with
+  downloads allowed: a member gets the originals): a dialog asks for "Your Imagery address", finds
+  its server through the address's domain and sends the browser there, to `/join?link=…`; "Your
+  account is on this server? Sign in here" goes to this server's own. A wrong or unknown address
+  says so in the dialog.
+- **`/join?link=…`**, behind sign-in on the account's own server: the link's password first where
+  it has one ("That isn't the password." under the field), then "Join “Porto”?", "Shared by Alice
+  (alice@photos.alice.net) on photos.alice.net · 12 items", what you may do and that it stays
+  shared with you after the link is turned off, and Cancel and Join. Join opens the album, under
+  Shared With You, with a "Joined “Porto”" toast. A link that can't be joined says why, with Open
+  the link to look at it; a dead or expired one says only that.
 
 ### iOS
 
@@ -210,6 +221,13 @@ Google Photos' partner sharing: your whole library shown to someone on the serve
   With You in Collections, read from its link's server each time it opens or is pulled down. A
   link the signed-in account made itself opens the album it shares instead (Shared Links, for a few
   photos), and is never kept under Shared With You.
+  - Signed in to a server that can join the link (its own, or any where both servers share with
+    other servers), an action sheet asks first: "Join “Porto”?", "Shared by Alice
+    (alice@photos.alice.net) on photos.alice.net · 12 items" and what you may do, with Join Album,
+    Look Without Joining and Cancel; a password is asked for before it (This Album Asks for a
+    Password). Join Album opens the album as one shared with you, on every device; Look Without
+    Joining is what follows here. Where joining fails, Couldn't Join the Album says why and offers
+    Look Without Joining; a link the server can't join goes straight to looking.
   - Its page: the album's name as the large title, "Shared by Alice · 12 items" (and "You're
     adding as Sam" once named), and its photos as a square grid, thumbhashes until they load.
     A password is asked for first (Enter Password); an expired or turned-off link says so.

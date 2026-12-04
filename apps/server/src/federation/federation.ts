@@ -201,6 +201,25 @@ export class Federation {
   }
 
   /**
+   * The Imagery server at an address someone pasted a link from, which must answer for itself there.
+   * Checked before anything signed is sent to an address an account typed.
+   */
+  async serverAt(base: string): Promise<{ server: string; instance: string }> {
+    this.#ownServer()
+    this.#refuseIfOff()
+    this.#refuseIfBlocked(base)
+    const host = new URL(base).host
+    let known: WellKnown | null = null
+    try {
+      const res = await this.#fetch(`${base}${federation.wellKnown}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS) })
+      const parsed = WellKnown.safeParse(res.ok ? await res.json() : null)
+      if (parsed.success) known = parsed.data
+    } catch {}
+    if (!known || known.server.replace(/\/+$/, '') !== base) throw new HttpError(404, `${host} doesn’t share albums with other servers`)
+    return { server: base, instance: known.instance }
+  }
+
+  /**
    * A server's keys, found through its `.well-known`: a server answers for itself only, so one that
    * names another address as its own is not it, and its key set is at its own address, holding keys
    * under its own name.

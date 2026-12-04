@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-export type Route = { kind: 'photos' } | { kind: 'albums' } | { kind: 'album'; id: string } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'map' } | { kind: 'search'; q: string } | { kind: 'settings' } | { kind: 'sharing' } | { kind: 'share'; token: string } | { kind: 'partner'; userId: string }
+export type Route = { kind: 'photos' } | { kind: 'albums' } | { kind: 'album'; id: string } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'map' } | { kind: 'search'; q: string } | { kind: 'settings' } | { kind: 'sharing' } | { kind: 'share'; token: string } | { kind: 'partner'; userId: string } | { kind: 'join'; link: string }
 
 const listeners = new Set<() => void>()
 const notify = () => listeners.forEach((listener) => listener())
@@ -39,6 +39,7 @@ function routeOf(where: string): Route {
   if (/^\/sharing\/?$/.test(path)) return { kind: 'sharing' }
   const partner = /^\/partners\/([^/]+)\/?$/.exec(path)
   if (partner) return { kind: 'partner', userId: decodeURIComponent(partner[1]!) }
+  if (/^\/join\/?$/.test(path)) return { kind: 'join', link: url.searchParams.get('link') ?? '' }
   const share = /^\/s\/([A-Za-z0-9_-]{8,})\/?$/.exec(path)
   if (share) return { kind: 'share', token: share[1]! }
   return { kind: 'photos' }

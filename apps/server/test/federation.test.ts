@@ -13,10 +13,12 @@ import {
   type FederationSettings,
   type FeedEvent,
   type InviteV1,
+  type JoinPreview,
   type KeySet,
   type Op,
   type SavedAsset,
   type Session,
+  type ShareLink,
   type TimelineBuckets,
   type WellKnown,
 } from '@imagery/contracts'
@@ -33,6 +35,7 @@ const SECOND = '01900000-0000-7000-8000-00000000f002'
 const THIRD = '01900000-0000-7000-8000-00000000f003'
 const BOBS = '01900000-0000-7000-8000-00000000f004'
 const ERINS = '01900000-0000-7000-8000-00000000f005'
+const PORTO = '01900000-0000-7000-8000-00000000f006'
 
 /** Two servers in one process, each reaching the other by its public address. */
 describe('an album shared with someone on another server', () => {
@@ -135,11 +138,15 @@ describe('an album shared with someone on another server', () => {
   })
 
   it('answers for the server and its accounts at the domain, and publishes its keys as a key set', async () => {
-    const known = (await (await a.server.app.request(`${federation.wellKnown}?user=carol`)).json()) as WellKnown
+    const answer = await a.server.app.request(`${federation.wellKnown}?user=carol`)
+    const known = (await answer.json()) as WellKnown
     assert.equal(known.server, 'https://a.test')
     assert.equal(known.user?.address, 'carol@a.test')
     assert.equal(known.jwksUri, `https://a.test${federation.keys}`)
-    assert.equal((await a.server.app.request(`${federation.wellKnown}?user=nobody`)).status, 404)
+    const nobody = await a.server.app.request(`${federation.wellKnown}?user=nobody`)
+    assert.equal(nobody.status, 404)
+    // A link's page asks from any address: where someone's server is, or that there is no such account.
+    assert.deepEqual([answer.headers.get('access-control-allow-origin'), nobody.headers.get('access-control-allow-origin')], ['*', '*'])
     const { keys } = (await (await a.server.app.request(federation.keys)).json()) as KeySet
     assert.equal(keys.length, 1)
     assert.match(keys[0]!.kid, /^https:\/\/a\.test#/)
@@ -604,6 +611,83 @@ describe('an album shared with someone on another server', () => {
     assert.equal((await bobs()).albums.get(shareId)!.refused, undefined)
     const carols = await as(b, bob, () => b.request('DELETE', api.albumRefused(ALBUM)))
     assert.equal(carols.status, 404, 'only an album of his own from elsewhere')
+  })
+
+  it('joins an album from its link on another server, as someone it is shared with, and from a link here', async () => {
+    for (const [name, color] of [['porto1', 60], ['porto2', 160], ['porto3', 250]] as const) {
+      await makePhoto(a.server, join(a.root, 'Alice', '2026', `${name}.jpg`), { tags: { DateTimeOriginal: `2026:06:0${name.at(-1)} 09:00:00` }, color: { r: 90, g: color, b: 40 } })
+    }
+    await a.settle()
+    const ids = new Map([...(await a.assets()).values()].map((x) => [x.path.split('/').pop()!, x.id]))
+    const [o1, o2, o3] = [ids.get('porto1.jpg')!, ids.get('porto2.jpg')!, ids.get('porto3.jpg')!]
+    await send(a, { type: 'CreateAlbum', opId: opId(), albumId: PORTO, name: 'Porto' }, { type: 'AddToAlbum', opId: opId(), albumId: PORTO, assetIds: [o1, o3] })
+    const link = await a.json<ShareLink>('POST', api.links, { albumId: PORTO, access: 'add', password: 'port wine' })
+    assert.equal(link.url, `https://a.test/s/${link.token}`)
+    const preview = (body: object) => as(b, bob, () => b.request('POST', api.joinPreview, body))
+    const joinAs = (body: object) => as(b, bob, () => b.request('POST', api.join, body))
+
+    const locked = (await (await preview({ link: link.url })).json()) as JoinPreview
+    assert.deepEqual(locked, { server: 'a.test', passwordRequired: true, name: null, owner: null, access: null, count: null })
+    assert.equal((await preview({ link: link.url, password: 'sherry' })).status, 403)
+    const shown = (await (await preview({ link: link.url, password: 'port wine' })).json()) as JoinPreview
+    assert.deepEqual(shown, { server: 'a.test', passwordRequired: true, name: 'Porto', owner: { name: 'Alice', address: 'alice@a.test' }, access: 'add', count: 2 })
+
+    const unasked = await joinAs({ link: link.url })
+    assert.equal(unasked.status, 401)
+    assert.equal(((await unasked.json()) as { passwordRequired?: boolean }).passwordRequired, true)
+    const joined = (await (await joinAs({ link: `${link.url}?from=messages`, password: 'port wine' })).json()) as AlbumV1
+    assert.equal(joined.name, 'Porto')
+    assert.equal(joined.access, 'add')
+    await settle()
+    const album = (await bobs()).albums.get(joined.id)!
+    assert.equal(album.owner?.address, 'alice@a.test')
+    assert.equal(album.assetIds.length, 2, 'its photos arrive with no invitation to answer')
+    assert.equal((await bobs()).invites.size, 0)
+    const member = (await aliceAlbum(PORTO)).sharedWith!.find((x) => x.address === 'bob@b.test')!
+    assert.equal(member.access, 'add')
+    assert.ok(!member.pending, 'accepted on Alice’s side too')
+
+    // A link is a way in, not the membership: turned off, it lets no one else in, and Bob stays.
+    await a.request('DELETE', api.link(link.id))
+    assert.equal((await joinAs({ link: link.url, password: 'port wine' })).status, 404)
+    await send(a, { type: 'AddToAlbum', opId: opId(), albumId: PORTO, assetIds: [o2] })
+    await settle()
+    assert.equal((await bobs()).albums.get(joined.id)!.assetIds.length, 3)
+
+    // Only a link that gives what a member gets can be joined.
+    const few = await a.json<ShareLink>('POST', api.links, { assetIds: [o2], access: 'view' })
+    const fewRes = await preview({ link: few.url })
+    assert.equal(fewRes.status, 403)
+    assert.equal(((await fewRes.json()) as { error: string }).error, 'a link to a few photos can only be looked at')
+    const noOriginals = await a.json<ShareLink>('POST', api.links, { albumId: PORTO, access: 'view', allowDownload: false })
+    assert.equal((await preview({ link: noOriginals.url })).status, 403)
+    const view = await a.json<ShareLink>('POST', api.links, { albumId: PORTO, access: 'view' })
+    a.server.db.prepare('UPDATE share_grant SET expires_at = 1 WHERE id = ?').run(view.id)
+    assert.equal((await preview({ link: view.url })).status, 410)
+    a.server.db.prepare('UPDATE share_grant SET expires_at = NULL WHERE id = ?').run(view.id)
+    assert.equal((await preview({ link: 'https://a.test/photos/123' })).status, 400)
+
+    // Joining from a link that lets him only look leaves him able to add, as he could.
+    assert.equal(((await (await joinAs({ link: view.url })).json()) as AlbumV1).access, 'add')
+
+    // A link here: Fern joins Alice's album on the same server, and Alice can't join her own.
+    await a.json('POST', api.users, { name: 'Fern', password: 'sixth horse' })
+    const fern = await signIn(a, 'Fern', 'sixth horse')
+    const ferns = await as(a, fern, () => a.json<AlbumV1>('POST', api.join, { link: view.url }))
+    assert.equal(ferns.access, 'view')
+    assert.ok((await as(a, fern, () => a.json<AlbumList>('GET', api.albums))).shared?.some((x) => x.id === PORTO))
+    assert.equal((await a.request('POST', api.join, { link: view.url })).status, 409)
+
+    // Off, or blocked, nothing is joined.
+    await a.json('PUT', api.federationSettings, { enabled: false })
+    const off = await preview({ link: view.url })
+    assert.equal(off.status, 404)
+    assert.equal(((await off.json()) as { error: string }).error, 'a.test doesn’t share albums with other servers')
+    await a.json('PUT', api.federationSettings, { enabled: true })
+    await b.json('POST', api.blockedServers, { server: 'a.test' })
+    assert.equal((await preview({ link: view.url })).status, 403)
+    await b.request('DELETE', `${api.blockedServers}/a.test`)
+    await settle()
   })
 
   // What Bob's server sends Alice's for the next hour waits too.

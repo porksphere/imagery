@@ -22,6 +22,7 @@ import {
   type CreateUploadResponse,
   type GuestCompleteResponse,
   type GuestUploadResponse,
+  type JoinPreview,
   type JoinShareResponse,
   type ServerSettings,
   type FederationSettings,
@@ -88,6 +89,8 @@ export const people = () => call<PersonList>('GET', api.people)
 export const sharePerson = (albumId: string, userId: string, access: PersonAccess) => call<AlbumV1>('PUT', api.albumPerson(albumId, userId), { access })
 export const shareAddress = (albumId: string, address: string, access: PersonAccess) => call<AlbumV1>('POST', api.albumPeople(albumId), { address, access })
 export const acceptInvite = (id: string) => call<AlbumV1>('POST', `${api.invite(id)}/accept`)
+export const previewJoin = (link: string, password?: string) => call<JoinPreview>('POST', api.joinPreview, { link, password })
+export const joinLink = (link: string, password?: string) => call<AlbumV1>('POST', api.join, { link, password })
 export const declineInvite = (id: string, block: boolean, blockServer = false) => call<void>('POST', `${api.invite(id)}/decline`, { block, blockServer })
 export const unsharePerson = (albumId: string, userId: string) => call<void>('DELETE', api.albumPerson(albumId, userId))
 export const saveAsset = (id: string) => call<SavedAsset>('POST', api.saveAsset(id))

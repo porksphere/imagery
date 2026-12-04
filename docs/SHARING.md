@@ -5,8 +5,8 @@ passwords, expiry and links to a few photos, on the server, the web and the app,
 by link. Sharing an album between accounts on one server is built on the server, the web and the
 app (2026-12-03). Partner sharing on one server is built on the server, the web and the app
 (2026-12-03). Sharing an album with someone on another server is built on the server, adding photos
-and Save to Library included (2026-12-03); the folder's record of it, and the web and the app, are
-next. It extends
+and Save to Library included (2026-12-03), and so is joining an album from its link, on this
+server or another, from the web and the app (2026-12-04). It extends
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What people want to do
@@ -311,10 +311,10 @@ sequenceDiagram
   points to, are cached, and are rotated by listing the old key and the new one together for a
   while.
 - **Two ways in, one result.** Alice can invite a handle: her server sends a signed `AlbumInvite`,
-  and Bob's server shows it to Bob. Or Alice sends a link, Bob opens it in his app, and his server
-  redeems it. Either way Alice's server ends up holding a grant for `bob@photos.bob.net`, bound to
-  Bob's server's key, which she can revoke on its own. A link made for one person stops working
-  once it is redeemed. A link for anyone keeps working.
+  and Bob's server shows it to Bob. Or Alice sends a link, Bob opens it in his browser or app, and
+  his server redeems it. Either way Alice's server ends up holding a grant for
+  `bob@photos.bob.net`, bound to Bob's server, which she can revoke on its own. The link keeps
+  working for everyone else who holds it.
 - **Pull, prompted by pings.** Bob's server pulls the album's feed from a cursor, exactly as a phone
   pulls its own. When something changes, Alice's server sends a signed `ScopeChanged` ping, and
   Bob's server pulls on the ping or on a timer. Pings carry no data, so a lost or forged one costs
@@ -468,7 +468,38 @@ alice@…" label.
   The account's server rebuilt reads each album again from the start, under ids of its own. A key
   lost with the database is a new one, which the album's server finds within a minute, and the
   public address is entered again, since it is a setting the database holds.
-- **Not yet:** redeeming a link from another server, and partner sharing across servers.
+- **Not yet:** partner sharing across servers.
+
+### Joining from a link
+
+Someone sent a link joins its album from their own Imagery, as someone it is shared with, rather
+than looking at it as a guest: it is then among their albums on every device, follows the album,
+and lets them add photos where the link does.
+
+- **Which links:** a link to an album that offers the originals. A member's server fetches
+  originals, which carry where each photo was taken, so joining gives nothing such a link hasn't
+  already given; a link that holds them back, or a few photos' link, is only for looking at
+  (`joinable` on the link's page).
+- **Where it starts:** the link's page offers Join album, which asks for the visitor's address,
+  finds their server through its domain's `.well-known` (which answers any page, as WebFinger
+  does) and sends the browser to `/join?link=…` there, to sign in and join. The app, signed in to a
+  server, offers Join Album as a link opens, beside Look Without Joining.
+- **On the account's server:** `POST /api/join/preview` says what the link's album is (its password
+  first, where it has one), and `POST /api/join` joins it. A link whose secret this server holds,
+  or one at its own address, is this server's: the account is shared the album as an owner shares
+  it with an account here. Any other is asked of the server at the link's address, which must
+  answer `.well-known` for that very address, and then signed: `POST /federation/v1/links/preview`
+  and `…/redeem`, the secret and password in the body, out of access logs.
+- **On the album's server:** the redeeming account must be on the server that signed, as its
+  domain answers. It is given a grant as an invitation gives one, already accepted, so the album
+  and its photos go into the grant's feed at once and nothing more is sent; a grant it had keeps
+  the more it allows. Wrong passwords and unknown links count against the asking server, as a
+  browser's count against its address. Refusals carry a reason (`FederatedLinkRefusal`) the
+  joining server words for its account.
+- **On the joining server:** the share is recorded accepted, the person is someone the account has
+  accepted from then on, and the album is read at once.
+- **Afterwards** the link and the membership are apart: turning the link off lets no one else in
+  and takes no one out; the owner takes people out under People, as anyone they shared with.
 
 ## "Some other kind of account"
 
@@ -499,7 +530,7 @@ federation ships later.
    media cache, contributions copied in. (Built on the server: discovery, signatures, invitations,
    pull with pings, the media cache, contributions, Save to Library, leaving and revoking, and the
    folder's record of all of it; on the web and the app, sharing by address, invitations and
-   albums from elsewhere. Next: redeeming a link.)
+   albums from elsewhere; and joining an album from its link, on this server or another.)
 6. **Later:** partner sharing across servers, verified-email guests, publishing public albums to the
    fediverse.
 
@@ -537,6 +568,9 @@ server is offline, a revocation, a version mismatch.
     added each photo are past that hand-off, and no photo app shares albums over it. Its signing
     profile is close to ours, though, so ours follows it: a key set at `jwksUri`, a key id that is
     the key's `kid`, the body's length signed, and a tag. A bridge to OCM later then costs little.
+13. **A link is a way in, not the membership (2026-12-04).** Joining from a link makes someone a
+    member as an invitation accepted does, and turning the link off later keeps them. Only a link
+    that already gives the originals can be joined.
 
 ## Sources
 
