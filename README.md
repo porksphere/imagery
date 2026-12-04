@@ -35,6 +35,7 @@ IMAGERY_LIBRARY=/path/to/photos IMAGERY_WEB_DIST=apps/web/dist bun run start
 | `IMAGERY_WEB_DIST` | The built web app to serve at `/`. |
 | `IMAGERY_FFMPEG` | ffmpeg's path, when it isn't on the PATH. |
 | `IMAGERY_HEIF_DEC` | libheif's decoder, when it isn't on the PATH. |
+| `IMAGERY_WORKERS` | How many photos are read and drawn at once. Defaults to the number of cores, up to 4. |
 | `IMAGERY_KEEP_FREE_BYTES` | The disk room uploads from guests and other servers leave free. Defaults to 10 GiB or 5% of the disk, whichever is less. |
 
 ## The iOS app

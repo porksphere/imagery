@@ -1,3 +1,4 @@
+import './threadpool.ts'
 import { serve } from '@hono/node-server'
 import { loadConfig } from './config.ts'
 import { createServer } from './server.ts'

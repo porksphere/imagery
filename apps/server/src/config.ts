@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { availableParallelism, homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { PLACES_URL } from './places.ts'
 
@@ -18,6 +18,7 @@ export interface Config {
   /** Trashing stops for confirmation when more than this share of a library goes missing at once. */
   massMissingRatio: number
   massMissingMin: number
+  /** How many jobs (reading files, drawing previews) run at once. */
   workers: number
   /** Where Imagery's list of places is published, checked weekly; null never to look. */
   placesUrl: string | null
@@ -47,6 +48,11 @@ function builtInPlaces(): string | null {
   return existsSync(file) ? file : null
 }
 
+/** One a core, up to four: past that an import barely quickens and photos are served more slowly. */
+export function workerCount(env: NodeJS.ProcessEnv = process.env): number {
+  return int(env.IMAGERY_WORKERS, Math.min(availableParallelism(), 4))
+}
+
 function int(value: string | undefined, fallback: number): number {
   if (value === undefined || value === '') return fallback
   const n = Number(value)
@@ -68,7 +74,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     scanIntervalMs: int(env.IMAGERY_SCAN_INTERVAL_MS, 15 * 60 * 1000),
     massMissingRatio: 0.1,
     massMissingMin: 25,
-    workers: int(env.IMAGERY_WORKERS, 2),
+    workers: workerCount(env),
     placesUrl: env.IMAGERY_PLACES_URL === undefined ? PLACES_URL : env.IMAGERY_PLACES_URL || null,
     placesFile: env.IMAGERY_PLACES_FILE ? resolve(env.IMAGERY_PLACES_FILE) : builtInPlaces(),
     ...(env.IMAGERY_KEEP_FREE_BYTES ? { keepFreeBytes: int(env.IMAGERY_KEEP_FREE_BYTES, 0) } : {}),
