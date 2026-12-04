@@ -1,7 +1,6 @@
 import {
   type Address,
   type AlbumV1,
-  type AssetV1,
   type FederatedInvite,
   type FederatedJoined,
   type FederatedLinkPreview,
@@ -13,9 +12,9 @@ import {
   type User,
 } from '@imagery/contracts'
 import { loadAlbum } from '../albums.ts'
-import { changeFeed, loadAsset } from '../assets.ts'
+import { changeFeed, type LoadedAsset, loadAsset } from '../assets.ts'
 import { HttpError } from '../auth.ts'
-import { audienceOf, type Db, getState, grantFeed, recordChange, recordChangeFor, setState } from '../db.ts'
+import { audienceOf, cached, type Db, getState, grantFeed, recordChange, recordChangeFor, setState } from '../db.ts'
 import { uuidv7 } from '../ids.ts'
 import type { JobKind } from '../jobs.ts'
 import type { Library } from '../library/library.ts'
@@ -402,10 +401,10 @@ function albumForGrant(db: Db, grant: GrantRow): AlbumV1 | null {
 }
 
 /** A photo as the grant's server is shown it, while it is in the album and not in the trash. */
-export function assetForGrant(db: Db, grant: GrantRow, assetId: string): (AssetV1 & { ready: boolean }) | null {
+export function assetForGrant(db: Db, grant: GrantRow, assetId: string): LoadedAsset | null {
   const asset = loadAsset(db, assetId)
   if (!asset?.ready || asset.deletedAt !== null) return null
-  const member = db.prepare('SELECT 1 FROM album_asset WHERE album_id = ? AND asset_id = ?').get(grant.album_id, assetId)
+  const member = cached(db, 'SELECT 1 FROM album_asset WHERE album_id = ? AND asset_id = ?').get(grant.album_id, assetId)
   return member ? asset : null
 }
 

@@ -192,7 +192,10 @@ taken at 11pm in Tokyo belongs to that day in Tokyo.
 `added_by_guest` and `added_by_name`), `guest` (someone with no account, by the name they gave a link), `share_grant`
 (who may do what to an album: a link's holder now, a person on the server or another server later,
 partner sharing included; see [SHARING.md](SHARING.md)), `identity` (remote, later), `remote_server`, `remote_scope`, `person`, `face` (bounding box, embedding, person),
-`asset_embedding` (model id, vector, in a `sqlite-vec` table), `asset_text` (OCR text, in an FTS5 index), `place` (offline
+`asset_embedding` (model id, vector, in a `sqlite-vec` table), `asset_text` (OCR text, in an FTS5 index), `search_text` (what
+a metadata search reads of each photo, here or from another server: its file's name, description, camera and place, in an
+FTS5 trigram index), `month_count` (how many photos the timeline shows of each month, by library or share; it and
+`search_text` are kept by triggers, whichever write changes a photo), `place` (offline
 reverse geocoding from GeoNames), `device`, `upload`, `upload_part`, `tombstone` (checksums the user
 deleted), `asset_version`, `change_log`, `op_log` (operation ids already applied), and the job queue's tables.
 
@@ -246,6 +249,9 @@ still open (Postgres: `pg_snapshot_xmin(pg_current_snapshot())`).
   be upgraded independently, and an app skips an event type it doesn't know.
 - The device writes events in batches and moves its cursor only after the batch is saved. There is
   no separate ack call, because the next request carries the cursor.
+- The server reads the change log a hundred changes at a time, renders each page whole (its photos
+  in two statements) before sending any of it, and serves other requests between pages: a phone's
+  first sync of 100,000 photos takes about two seconds, and thumbnails keep coming meanwhile.
 - **Waiting reads.** `&wait=N` (up to 30 seconds) holds the request while nothing past the cursor
   has changed in the scopes the user can see, and answers at the first change: each recorded change
   wakes the waiting reads once its transaction has committed. While the app is on screen it always
@@ -572,7 +578,8 @@ resource. The server pairs and extracts them. Previews are SDR at first; HDR pre
   the server itself. Same origin, so no CORS, and no separate container and server-URL injection the way
   comical needs.
 - **The timeline is a justified layout over month buckets.** `GET /timeline/buckets` returns each
-  month's count and aspect ratios. The scroll height is exact before any photo loads, and the
+  month's count, from counts the database keeps as photos come and go, so it costs as little at
+  100,000 photos as at 100. The scroll height is exact before any photo loads, and the
   scrubber can jump to any year at once. Each bucket loads as compact columnar JSON (ids, ratios,
   thumbhashes, flags). This is the approach the Google Photos team described in "Building the Google
   Photos Web UI", and Immich's web app works the same way.
@@ -682,6 +689,11 @@ Two modes behind one storage driver interface:
 One query planner over three indexes: metadata filters (date, place, camera, type, person),
 full-text in FTS5 (filenames, descriptions, OCR text, place names), and `sqlite-vec` similarity over
 the CLIP embedding. Results are ranked together, so "beach Lisbon 2023" works.
+
+What is built is the first two. A word is looked up in `search_text`'s trigram index, so it is found
+anywhere in a name as it is typed ("lis" finds Lisbon, "paulo" São Paulo, whatever the case or
+accents), and only the photos holding it are read; a word of one or two letters, too short for the
+index, is matched in the text itself. Years, months, kinds and favorites are filters beside it.
 
 ---
 

@@ -1,9 +1,8 @@
-import type { AssetKind, AssetV1, SearchResults } from '@imagery/contracts'
+import type { AssetV1, SearchResults } from '@imagery/contracts'
 import { listAlbums } from './albums.ts'
-import { loadAsset } from './assets.ts'
+import { LISTED, loadAssets } from './assets.ts'
 import type { Db } from './db.ts'
-import { remoteAssetFor, remoteRows } from './federation/member.ts'
-import { baseOf } from './library/paths.ts'
+import { remoteAssetFor } from './federation/member.ts'
 import { photosOf } from './partners.ts'
 import { assetFor, type Viewer } from './people.ts'
 
@@ -20,44 +19,88 @@ export function fold(text: string): string {
     .toLowerCase()
 }
 
-interface Row {
+/** Where a search looks, and how a word is tested there: the photos here, or those from other servers as they were sent. */
+interface Source {
+  from: string
+  /** The same, looked up by id: a year's range of the timeline index looked better to SQLite than an id, and was read for every match. */
+  byId: string
+  /** The row's id, which its text in `search_text` is kept under. */
   id: string
-  library_id: string
-  path: string | null
-  description: string | null
-  camera: string | null
-  place_city: string | null
-  place_area: string | null
-  place_region: string | null
-  place_country: string | null
-  taken_local: string
-  kind: AssetKind
-  favorite: number
-  /** Whether the photo is in one of the viewer's own libraries, whose favorites are theirs. */
-  own?: boolean
-  /** A partner's photo from another server, kept as its server sent it. */
-  remote?: boolean
+  select: string
+  where: Condition
+  taken: string
+  kind: string
+  favorite: Condition
 }
 
-type Test = (row: Row, words: string) => boolean
+interface Condition {
+  sql: string
+  params: unknown[]
+  /** Whether it reads the photo's text, under `t`. */
+  text?: boolean
+}
+
+interface Found {
+  id: string
+  library_id: string
+  taken_local: string
+}
+
+const phrase = (word: string) => `"${word.replaceAll('"', '""')}"`
+const indexable = (word: string) => [...word].length >= 3
+
+/**
+ * Whether a photo's text holds the word anywhere: through the index, which holds every three letters,
+ * or by reading the text for a shorter word, which the index can't find.
+ */
+const textHas = (word: string): Condition =>
+  indexable(word)
+    ? { sql: 't.n IN (SELECT rowid FROM search_index WHERE search_index MATCH ?)', params: [phrase(word)], text: true }
+    : { sql: 'instr(lower(t.text), ?) > 0', params: [word], text: true }
 
 /**
  * What one word of a search asks for: a year or a month the photo was taken in, a kind of photo, a
  * favorite, or otherwise a piece of its place, its camera, its file's name or its description.
  */
-function testFor(word: string): Test {
-  if (/^(18|19|20)\d\d$/.test(word)) return (row) => row.taken_local.startsWith(word)
+function conditionFor(word: string, source: Source): Condition | 'text' {
+  if (/^(18|19|20)\d\d$/.test(word)) return { sql: `${source.taken} >= ? AND ${source.taken} < ?`, params: [word, String(Number(word) + 1)] }
   const month = word.length >= 3 ? MONTHS.findIndex((m) => m.startsWith(word)) : -1
   if (month !== -1 && !/\d/.test(word)) {
-    const mm = String(month + 1).padStart(2, '0')
+    const text = textHas(word)
     // A month name is also a word in a place or a file's name ("March", "Mayfair"): either will do.
-    return (row, words) => row.taken_local.slice(5, 7) === mm || words.includes(word)
+    return { sql: `(substr(${source.taken}, 6, 2) = ? OR ${text.sql})`, params: [String(month + 1).padStart(2, '0'), ...text.params], text: true }
   }
-  if (/^videos?$/.test(word)) return (row) => row.kind === 'video'
-  if (/^live$/.test(word)) return (row, words) => row.kind === 'live' || words.includes(word)
-  if (/^(photos?|pictures?)$/.test(word)) return (row) => row.kind !== 'video'
-  if (/^favou?rites?$/.test(word)) return (row) => row.favorite === 1 && row.own === true
-  return (_row, words) => words.includes(word)
+  if (/^videos?$/.test(word)) return { sql: `${source.kind} = 'video'`, params: [] }
+  if (/^live$/.test(word)) {
+    const text = textHas(word)
+    return { sql: `(${source.kind} = 'live' OR ${text.sql})`, params: text.params, text: true }
+  }
+  if (/^(photos?|pictures?)$/.test(word)) return { sql: `${source.kind} <> 'video'`, params: [] }
+  if (/^favou?rites?$/.test(word)) return source.favorite
+  return 'text'
+}
+
+/** The photos of a source matching every word, newest first. */
+function matching(db: Db, words: string[], source: Source): Found[] {
+  const conditions = [source.where]
+  const indexed: string[] = []
+  for (const word of words) {
+    const condition = conditionFor(word, source)
+    if (condition !== 'text') conditions.push(condition)
+    else if (indexable(word)) indexed.push(phrase(word))
+    else conditions.push(textHas(word))
+  }
+  // Led by the index where a word can be looked up in it, so that only the photos holding it are
+  // read; a search of dates and kinds alone reads the timeline, and a photo's text only if a word asks.
+  const from = indexed.length
+    ? `search_index CROSS JOIN search_text t ON t.n = search_index.rowid CROSS JOIN ${source.byId} ON ${source.id} = t.id`
+    : conditions.some((c) => c.text)
+      ? `${source.from} JOIN search_text t ON t.id = ${source.id}`
+      : source.from
+  if (indexed.length) conditions.unshift({ sql: 'search_index MATCH ?', params: [indexed.join(' AND ')] })
+  return db
+    .prepare(`SELECT ${source.select} FROM ${from} WHERE ${conditions.map((c) => c.sql).join(' AND ')} ORDER BY taken_local DESC, id DESC`)
+    .all(...conditions.flatMap((c) => c.params)) as Found[]
 }
 
 /**
@@ -68,52 +111,45 @@ function testFor(word: string): Test {
 export function search(db: Db, viewer: Viewer, query: string): SearchResults {
   const words = fold(query).split(/[\s,]+/).filter(Boolean)
   if (words.length === 0) return { assets: [], total: 0, albums: [] }
-  const tests = words.map(testFor)
   const scope = photosOf(db, viewer)
-  const rows = db
-    .prepare(
-      `SELECT a.id, a.library_id, f.path, a.description, a.camera, a.place_city, a.place_area, a.place_region, a.place_country, a.taken_local, a.kind, a.favorite
-       FROM asset a LEFT JOIN asset_file f ON f.asset_id = a.id AND f.role = 'original'
-       WHERE ${scope.where} AND a.deleted_at IS NULL AND a.ready = 1 AND a.archived = 0 AND a.album_only = 0
-       ORDER BY a.taken_local DESC, a.id DESC`,
-    )
-    .all(...scope.params) as Row[]
-  for (const r of remoteRows(db, scope.remote)) {
-    const a = JSON.parse(r.data) as AssetV1
-    rows.push({
-      id: r.id,
-      library_id: r.share_id,
-      path: a.path,
-      description: a.description,
-      camera: a.camera ?? null,
-      place_city: a.place?.city ?? null,
-      place_area: a.place?.area ?? null,
-      place_region: a.place?.region ?? null,
-      place_country: a.place?.country ?? null,
-      taken_local: a.takenLocal,
-      kind: a.kind,
-      favorite: 0,
-      remote: true,
+  const found = matching(db, words, {
+    from: 'asset a',
+    byId: 'asset a INDEXED BY asset_listed',
+    id: 'a.id',
+    select: 'a.id AS id, a.library_id AS library_id, a.taken_local AS taken_local',
+    where: { sql: `${scope.where} AND ${LISTED}`, params: scope.params },
+    taken: 'a.taken_local',
+    kind: 'a.kind',
+    favorite: { sql: '(a.favorite = 1 AND a.library_id IN (SELECT value FROM json_each(?)))', params: [JSON.stringify([...scope.own])] },
+  })
+  const remote = new Set<string>()
+  if (scope.remote.length) {
+    const theirs = matching(db, words, {
+      from: 'remote_asset r',
+      byId: 'remote_asset r',
+      id: 'r.id',
+      select: 'r.id AS id, r.share_id AS library_id, r.taken_local AS taken_local',
+      where: { sql: 'r.share_id IN (SELECT value FROM json_each(?))', params: [JSON.stringify(scope.remote)] },
+      taken: 'r.taken_local',
+      kind: "json_extract(r.data, '$.kind')",
+      // A favorite there is its owner's, never the viewer's.
+      favorite: { sql: '0', params: [] },
     })
+    for (const r of theirs) {
+      found.push(r)
+      remote.add(r.id)
+    }
+    found.sort((a, b) => (a.taken_local === b.taken_local ? b.id.localeCompare(a.id) : b.taken_local.localeCompare(a.taken_local)))
   }
-  if (scope.remote.length) rows.sort((a, b) => (a.taken_local === b.taken_local ? b.id.localeCompare(a.id) : b.taken_local.localeCompare(a.taken_local)))
-  const matched: Row[] = []
-  for (const row of rows) {
-    row.own = scope.own.has(row.library_id)
-    const text = fold(
-      [row.path ? baseOf(row.path) : '', row.description, row.camera, row.place_area, row.place_city, row.place_region, row.place_country]
-        .filter(Boolean)
-        .join(' '),
-    )
-    if (tests.every((test) => test(row, text))) matched.push(row)
-  }
+  const first = found.slice(0, LIMIT)
+  const loaded = loadAssets(db, first.filter((r) => !remote.has(r.id)).map((r) => r.id))
   const assets: AssetV1[] = []
-  for (const row of matched.slice(0, LIMIT)) {
-    const asset = row.remote ? null : loadAsset(db, row.id)
-    const shown = row.remote ? remoteAssetFor(db, viewer, row.id) : asset && assetFor(db, viewer, asset)
+  for (const { id } of first) {
+    const asset = loaded.get(id)
+    const shown = remote.has(id) ? remoteAssetFor(db, viewer, id) : asset && assetFor(db, viewer, asset)
     if (shown) assets.push(shown)
   }
   const whole = fold(query.trim())
   const albums = listAlbums(db, viewer).albums.filter((a) => fold(a.name).includes(whole))
-  return { assets, total: matched.length, albums }
+  return { assets, total: found.length, albums }
 }

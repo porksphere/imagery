@@ -1,5 +1,5 @@
-import { type Address, type AssetV1, type FederatedPartnerInvite, federation, type FeedEvent, type PartnerV1, type User } from '@imagery/contracts'
-import { loadAsset } from '../assets.ts'
+import { type Address, type FederatedPartnerInvite, federation, type FeedEvent, type PartnerV1, type User } from '@imagery/contracts'
+import { type LoadedAsset, loadAsset } from '../assets.ts'
 import { HttpError, ownLibrary } from '../auth.ts'
 import { type Db, grantFeed, recordChangeFor } from '../db.ts'
 import { uuidv7 } from '../ids.ts'
@@ -195,7 +195,7 @@ export function leavePartnerGrant(db: Db, signer: Verified, id: string): void {
 }
 
 /** A photo as the grant's server is shown it: the library's own, from the grant's day on, never archived or in the trash. */
-export function assetForPartnerGrant(db: Db, grant: PartnerGrantRow, assetId: string): (AssetV1 & { ready: boolean }) | null {
+export function assetForPartnerGrant(db: Db, grant: PartnerGrantRow, assetId: string): LoadedAsset | null {
   const asset = loadAsset(db, assetId)
   if (!asset?.ready || asset.deletedAt !== null || asset.libraryId !== grant.library_id || asset.archived || asset.albumOnly) return null
   return grant.since === null || asset.takenLocal >= grant.since ? asset : null

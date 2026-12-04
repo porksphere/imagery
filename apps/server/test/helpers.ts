@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,7 +14,9 @@ import {
   type Session,
   type UploadFileRole,
 } from '@imagery/contracts'
+import { LISTED } from '../src/assets.ts'
 import type { Config } from '../src/config.ts'
+import { assetText, type Db, remoteText } from '../src/db.ts'
 import { sha256File } from '../src/library/hash.ts'
 import { createServer, type Server } from '../src/server.ts'
 
@@ -77,8 +80,13 @@ export async function harness(overrides: Partial<Config> = {}): Promise<Harness>
     async settle() {
       await server.library.scanAll()
       await server.jobs.drain()
+      assertKeptUp(server.db)
     },
-    request: (method, path, body) => raw(method, path, body, h.token),
+    async request(method, path, body) {
+      const res = await raw(method, path, body, h.token)
+      if (method !== 'GET') assertKeptUp(server.db)
+      return res
+    },
     async json<T>(method: string, path: string, body?: unknown) {
       const res = await h.request(method, path, body)
       if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`)
@@ -128,11 +136,36 @@ export async function harness(overrides: Partial<Config> = {}): Promise<Harness>
       await h.settle()
     },
     async close() {
+      assertKeptUp(server.db)
       await server.stop()
       rmSync(base, { recursive: true, force: true })
     },
   }
   return h
+}
+
+/**
+ * What the database's triggers keep, against what it says worked out again from the photos: checked
+ * after every change a scenario makes and at its end, so that no write goes around them.
+ */
+function assertKeptUp(db: Db): void {
+  const recounted = db
+    .prepare(
+      `SELECT library_id, month, count FROM (
+         SELECT a.library_id, substr(a.taken_local, 1, 7) AS month, count(*) AS count FROM asset a WHERE ${LISTED} GROUP BY 1, 2
+         UNION ALL SELECT share_id, substr(taken_local, 1, 7), count(*) FROM remote_asset GROUP BY 1, 2
+       ) ORDER BY 1, 2`,
+    )
+    .all()
+  assert.deepEqual(db.prepare('SELECT library_id, month, count FROM month_count WHERE count > 0 ORDER BY 1, 2').all(), recounted, 'month counts')
+  const texts = db
+    .prepare(
+      `SELECT id, text FROM (SELECT asset.id, ${assetText('asset.id')} AS text FROM asset
+         UNION ALL SELECT remote_asset.id, ${remoteText('remote_asset')} FROM remote_asset) ORDER BY id`,
+    )
+    .all()
+  assert.deepEqual(db.prepare('SELECT id, text FROM search_text ORDER BY id').all(), texts, 'search text')
+  db.prepare("INSERT INTO search_index (search_index) VALUES ('integrity-check')").run()
 }
 
 let fixtureDir: string | null = null

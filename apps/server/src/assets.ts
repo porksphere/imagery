@@ -1,5 +1,5 @@
 import type { AssetKind, AssetV1, DatePrecision, FeedEvent, MapPoints, TimelineBucket, TimelineBuckets } from '@imagery/contracts'
-import { type Db, getState, onChange, setState } from './db.ts'
+import { cached, type Db, getState, onChange, setState } from './db.ts'
 import { partnerFor, type PhotoScope } from './partners.ts'
 import { albumFor, assetFor, type Viewer } from './people.ts'
 import { inviteFor, type RemoteRow, remoteAlbumFor, remoteAssetFor, remoteRows, shareOwnerName } from './federation/member.ts'
@@ -40,12 +40,41 @@ const SELECT_ASSET = `
   LEFT JOIN asset_file f ON f.asset_id = a.id AND f.role = 'original'
   WHERE a.id = ?`
 
-export function loadAsset(db: Db, id: string): (AssetV1 & { ready: boolean }) | null {
-  const row = db.prepare(SELECT_ASSET).get(id) as AssetJoinRow | undefined
+export type LoadedAsset = AssetV1 & { ready: boolean }
+
+/** A feed's page of photos, loaded at once while the page is rendered; see `changeFeed`. */
+let page: { db: Db; assets: Map<string, LoadedAsset> } | null = null
+
+export function loadAsset(db: Db, id: string): LoadedAsset | null {
+  if (page?.db === db) {
+    const held = page.assets.get(id)
+    if (held) return held
+  }
+  const row = cached(db, SELECT_ASSET).get(id) as AssetJoinRow | undefined
   if (!row) return null
-  const checksums = (
-    db.prepare('SELECT checksum FROM asset_version WHERE asset_id = ? ORDER BY seen_at, rowid').all(id) as { checksum: string }[]
-  ).map((r) => r.checksum)
+  const versions = cached(db, 'SELECT checksum FROM asset_version WHERE asset_id = ? ORDER BY seen_at, rowid').all(id) as { checksum: string }[]
+  return assetOf(row, versions.map((v) => v.checksum))
+}
+
+/** Photos by id, in two statements however many there are. */
+export function loadAssets(db: Db, ids: string[]): Map<string, LoadedAsset> {
+  const json = JSON.stringify(ids)
+  const rows = cached(
+    db,
+    `SELECT a.*, f.path FROM json_each(?) j JOIN asset a ON a.id = j.value
+     LEFT JOIN asset_file f ON f.asset_id = a.id AND f.role = 'original'`,
+  ).all(json) as AssetJoinRow[]
+  const checksums = new Map<string, string[]>()
+  const versions = cached(db, 'SELECT asset_id, checksum FROM asset_version WHERE asset_id IN (SELECT value FROM json_each(?)) ORDER BY seen_at, rowid')
+  for (const v of versions.all(json) as { asset_id: string; checksum: string }[]) {
+    const list = checksums.get(v.asset_id)
+    if (list) list.push(v.checksum)
+    else checksums.set(v.asset_id, [v.checksum])
+  }
+  return new Map(rows.map((row) => [row.id, assetOf(row, checksums.get(row.id) ?? [])]))
+}
+
+function assetOf(row: AssetJoinRow, checksums: string[]): LoadedAsset {
   return {
     id: row.id,
     libraryId: row.library_id,
@@ -78,12 +107,13 @@ export function loadAsset(db: Db, id: string): (AssetV1 & { ready: boolean }) | 
   }
 }
 
-export function toAssetV1(asset: AssetV1 & { ready: boolean }): AssetV1 {
+export function toAssetV1(asset: LoadedAsset): AssetV1 {
   const { ready: _, ...rest } = asset
   return rest
 }
 
-const FEED_PAGE = 500
+/** A page is rendered whole before any of it is sent: at this size it holds other requests up for a couple of milliseconds. */
+const FEED_PAGE = 100
 /** The longest a feed read waits for a change, so no proxy or phone gives up on it first. */
 export const FEED_WAIT_MAX_S = 30
 
@@ -133,19 +163,22 @@ export async function* changeFeed(
     return
   }
   const marks = libraries.map(() => '?').join(', ')
-  const page = db.prepare(
-    `SELECT seq, entity, entity_id, op FROM change_log WHERE seq > ? AND library_id IN (${marks}) ORDER BY seq LIMIT ${FEED_PAGE}`,
-  )
+  const changes = cached(db, `SELECT seq, entity, entity_id, op FROM change_log WHERE seq > ? AND library_id IN (${marks}) ORDER BY seq LIMIT ${FEED_PAGE}`)
   for (;;) {
-    const rows = page.all(cursor, ...libraries) as { seq: number; entity: string; entity_id: string; op: string }[]
+    const rows = changes.all(cursor, ...libraries) as { seq: number; entity: string; entity_id: string; op: string }[]
     if (rows.length === 0) break
     const last = new Map<string, number>()
     for (const r of rows) last.set(`${r.entity}:${r.entity_id}`, r.seq)
-    for (const r of rows) {
-      if (last.get(`${r.entity}:${r.entity_id}`) !== r.seq) continue
-      const event = render(r.entity, r.entity_id, r.op)
-      if (event) yield event
+    const latest = rows.filter((r) => last.get(`${r.entity}:${r.entity_id}`) === r.seq)
+    // Rendered whole before any of it is sent, so the page's photos, loaded together, can't change under it.
+    page = { db, assets: loadAssets(db, latest.filter((r) => r.entity === 'asset' && r.op !== 'delete').map((r) => r.entity_id)) }
+    let events: (FeedEvent | null)[]
+    try {
+      events = latest.map((r) => render(r.entity, r.entity_id, r.op))
+    } finally {
+      page = null
     }
+    for (const event of events) if (event) yield event
     cursor = rows[rows.length - 1]!.seq
     yield { type: 'CursorV1', cursor: String(cursor), done: false }
     if (rows.length < FEED_PAGE) break
@@ -217,7 +250,8 @@ export function compactFeed(db: Db, deleteRetentionMs = DELETE_RETENTION_MS): { 
   })()
 }
 
-const LISTED = 'a.deleted_at IS NULL AND a.ready = 1 AND a.archived = 0 AND a.album_only = 0'
+/** Whether the timeline shows a photo under `a`: the month counts' triggers in db.ts say it again. */
+export const LISTED = 'a.deleted_at IS NULL AND a.ready = 1 AND a.archived = 0 AND a.album_only = 0'
 
 /** Whose each photo is, by its owner's name, where any isn't one of the viewer's own: for a list a partner's photos are in. */
 function sharedByOf(db: Db, scope: PhotoScope, rows: { library_id: string }[]): (string | null)[] | undefined {
@@ -335,20 +369,26 @@ export function listAssets(db: Db, libraries: string[], which: 'archive' | 'tras
   return assets
 }
 
+/**
+ * The months the timeline holds photos in, from the counts the database keeps as photos come and go;
+ * a partner's library shown from a day on has its first month counted from that day.
+ */
 export function timelineBuckets(db: Db, scope: PhotoScope): TimelineBuckets {
-  const remote = scope.remote.length
-    ? `UNION ALL SELECT substr(r.taken_local, 1, 7) AS month, count(*) AS count FROM remote_asset r
-       WHERE r.share_id IN (SELECT value FROM json_each(?)) GROUP BY month`
-    : ''
-  const rows = db
-    .prepare(
-      `SELECT month, sum(count) AS count FROM (
-         SELECT substr(a.taken_local, 1, 7) AS month, count(*) AS count FROM asset a WHERE ${scope.where} AND ${LISTED} GROUP BY month
-         ${remote}
-       ) GROUP BY month ORDER BY month DESC`,
-    )
-    .all(...scope.params, ...(remote ? [JSON.stringify(scope.remote)] : [])) as { month: string; count: number }[]
-  return { buckets: rows }
+  const counts = new Map<string, number>()
+  const add = (rows: unknown[]) => {
+    for (const r of rows as { month: string; count: number }[]) counts.set(r.month, (counts.get(r.month) ?? 0) + r.count)
+  }
+  const whole = [...scope.libraries.filter((l) => l.since === null).map((l) => l.id), ...scope.remote]
+  add(cached(db, 'SELECT month, count FROM month_count WHERE library_id IN (SELECT value FROM json_each(?))').all(JSON.stringify(whole)))
+  for (const { id, since } of scope.libraries) {
+    if (since === null) continue
+    const first = since.slice(0, 7)
+    add(cached(db, 'SELECT month, count FROM month_count WHERE library_id = ? AND month > ?').all(id, first))
+    const from = cached(db, `SELECT count(*) AS count FROM asset a WHERE a.library_id = ? AND a.taken_local >= ? AND a.taken_local < ? AND ${LISTED}`)
+    add([{ month: first, ...(from.get(id, since, `${first}-99`) as { count: number }) }])
+  }
+  const buckets = [...counts].filter(([, count]) => count > 0).map(([month, count]) => ({ month, count }))
+  return { buckets: buckets.sort((a, b) => b.month.localeCompare(a.month)) }
 }
 
 export function timelineBucket(db: Db, scope: PhotoScope, month: string): TimelineBucket {

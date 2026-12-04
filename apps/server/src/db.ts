@@ -550,7 +550,111 @@ const migrations: string[] = [
     OR OLD.since IS NOT NEW.since OR OLD.in_photos IS NOT NEW.in_photos
   BEGIN ${queueFromTrigger('remote', 'SELECT id FROM library WHERE owner_id = NEW.user_id')} END;
   `,
+  `
+  -- What a search reads of each photo, here and from other servers: its file's name, description,
+  -- camera and place. Indexed in pieces of three letters, so a word is found anywhere in it ("paul"
+  -- finds São Paulo) without reading every photo, and kept by the triggers below whichever write
+  -- changes it.
+  CREATE TABLE search_text (
+    n INTEGER PRIMARY KEY,
+    id TEXT NOT NULL UNIQUE,
+    text TEXT NOT NULL
+  );
+  CREATE VIRTUAL TABLE search_index USING fts5 (text, content = 'search_text', content_rowid = 'n', tokenize = 'trigram remove_diacritics 1');
+  INSERT INTO search_text (id, text) SELECT asset.id, ${assetText('asset.id')} FROM asset;
+  INSERT INTO search_text (id, text) SELECT remote_asset.id, ${remoteText('remote_asset')} FROM remote_asset;
+  INSERT INTO search_index (search_index) VALUES ('rebuild');
+
+  -- A search's matches are looked up by id: this says of each whether the timeline shows it, whose
+  -- it is and when it was taken, without reading the photo's row.
+  CREATE INDEX asset_listed ON asset (id, library_id, taken_local) WHERE ${listed('asset')};
+
+  CREATE TRIGGER search_text_added AFTER INSERT ON search_text BEGIN INSERT INTO search_index (rowid, text) VALUES (NEW.n, NEW.text); END;
+  CREATE TRIGGER search_text_changed AFTER UPDATE OF text ON search_text WHEN OLD.text IS NOT NEW.text
+  BEGIN
+    INSERT INTO search_index (search_index, rowid, text) VALUES ('delete', OLD.n, OLD.text);
+    INSERT INTO search_index (rowid, text) VALUES (NEW.n, NEW.text);
+  END;
+  CREATE TRIGGER search_text_gone AFTER DELETE ON search_text
+  BEGIN INSERT INTO search_index (search_index, rowid, text) VALUES ('delete', OLD.n, OLD.text); END;
+
+  CREATE TRIGGER asset_text_added AFTER INSERT ON asset BEGIN INSERT INTO search_text (id, text) VALUES (NEW.id, ${assetText('NEW.id')}); END;
+  CREATE TRIGGER asset_text_changed AFTER UPDATE OF description, camera, place_area, place_city, place_region, place_country ON asset
+  BEGIN UPDATE search_text SET text = ${assetText('NEW.id')} WHERE id = NEW.id; END;
+  CREATE TRIGGER asset_text_gone AFTER DELETE ON asset BEGIN DELETE FROM search_text WHERE id = OLD.id; END;
+  CREATE TRIGGER asset_file_text_added AFTER INSERT ON asset_file WHEN NEW.role = 'original'
+  BEGIN UPDATE search_text SET text = ${assetText('NEW.asset_id')} WHERE id = NEW.asset_id; END;
+  CREATE TRIGGER asset_file_text_changed AFTER UPDATE OF path, role, asset_id ON asset_file
+  BEGIN
+    UPDATE search_text SET text = ${assetText('OLD.asset_id')} WHERE id = OLD.asset_id;
+    UPDATE search_text SET text = ${assetText('NEW.asset_id')} WHERE id = NEW.asset_id;
+  END;
+  CREATE TRIGGER asset_file_text_gone AFTER DELETE ON asset_file WHEN OLD.role = 'original'
+  BEGIN UPDATE search_text SET text = ${assetText('OLD.asset_id')} WHERE id = OLD.asset_id; END;
+  CREATE TRIGGER remote_asset_text_added AFTER INSERT ON remote_asset BEGIN INSERT INTO search_text (id, text) VALUES (NEW.id, ${remoteText('NEW')}); END;
+  CREATE TRIGGER remote_asset_text_changed AFTER UPDATE OF data ON remote_asset BEGIN UPDATE search_text SET text = ${remoteText('NEW')} WHERE id = NEW.id; END;
+  CREATE TRIGGER remote_asset_text_gone AFTER DELETE ON remote_asset BEGIN DELETE FROM search_text WHERE id = OLD.id; END;
+
+  -- How many photos the timeline shows of each month, for a library here or a share from another
+  -- server: the month list is read on every open, and counting it from the photos grew with them.
+  CREATE TABLE month_count (
+    library_id TEXT NOT NULL,
+    month TEXT NOT NULL,
+    count INTEGER NOT NULL,
+    PRIMARY KEY (library_id, month)
+  ) WITHOUT ROWID;
+  INSERT INTO month_count SELECT library_id, substr(taken_local, 1, 7), count(*) FROM asset WHERE ${listed('asset')} GROUP BY 1, 2;
+  INSERT INTO month_count SELECT share_id, substr(taken_local, 1, 7), count(*) FROM remote_asset GROUP BY 1, 2;
+
+  CREATE TRIGGER asset_month_added AFTER INSERT ON asset WHEN ${listed('NEW')}
+  BEGIN ${countMonth('NEW.library_id', 'NEW.taken_local', 1)} END;
+  CREATE TRIGGER asset_month_changed AFTER UPDATE OF library_id, taken_local, deleted_at, ready, archived, album_only ON asset
+  BEGIN
+    ${countMonth('OLD.library_id', 'OLD.taken_local', -1, listed('OLD'))}
+    ${countMonth('NEW.library_id', 'NEW.taken_local', 1, listed('NEW'))}
+  END;
+  CREATE TRIGGER asset_month_gone AFTER DELETE ON asset WHEN ${listed('OLD')}
+  BEGIN ${countMonth('OLD.library_id', 'OLD.taken_local', -1)} END;
+  CREATE TRIGGER remote_asset_month_added AFTER INSERT ON remote_asset BEGIN ${countMonth('NEW.share_id', 'NEW.taken_local', 1)} END;
+  CREATE TRIGGER remote_asset_month_changed AFTER UPDATE OF share_id, data ON remote_asset
+  BEGIN
+    ${countMonth('OLD.share_id', 'OLD.taken_local', -1)}
+    ${countMonth('NEW.share_id', 'NEW.taken_local', 1)}
+  END;
+  CREATE TRIGGER remote_asset_month_gone AFTER DELETE ON remote_asset BEGIN ${countMonth('OLD.share_id', 'OLD.taken_local', -1)} END;
+  `,
 ]
+
+/** A photo here as a search reads it, by its id, which mustn't be named under the aliases inside. */
+export function assetText(id: string): string {
+  const path = `(SELECT tf.path FROM asset_file tf WHERE tf.asset_id = ta.id AND tf.role = 'original' LIMIT 1)`
+  return `coalesce((SELECT concat_ws(' ', ${baseName(path)}, ta.description, ta.camera, ta.place_area, ta.place_city, ta.place_region, ta.place_country)
+    FROM asset ta WHERE ta.id = ${id}), '')`
+}
+
+/** A photo from another server as a search reads it, from what its server sent. */
+export function remoteText(row: string): string {
+  const field = (path: string) => `json_extract(${row}.data, '$.${path}')`
+  return `concat_ws(' ', ${baseName(field('path'))}, ${field('description')}, ${field('camera')}, ${field('place.area')}, ${field('place.city')},
+    ${field('place.region')}, ${field('place.country')})`
+}
+
+/** What follows a path's last slash: everything up to it is what rtrim leaves of it when told to take every other character. */
+function baseName(path: string): string {
+  return `replace(${path}, rtrim(${path}, replace(${path}, '/', '')), '')`
+}
+
+/** Whether the timeline shows a photo, as assets.ts's LISTED says it of a row under its own name. */
+function listed(row: string): string {
+  return `${row}.deleted_at IS NULL AND ${row}.ready = 1 AND ${row}.archived = 0 AND ${row}.album_only = 0`
+}
+
+function countMonth(library: string, taken: string, by: 1 | -1, when = '1'): string {
+  return by === 1
+    ? `INSERT INTO month_count (library_id, month, count) SELECT ${library}, substr(${taken}, 1, 7), 1 WHERE ${when}
+         ON CONFLICT (library_id, month) DO UPDATE SET count = count + 1;`
+    : `UPDATE month_count SET count = count - 1 WHERE library_id = ${library} AND month = substr(${taken}, 1, 7) AND ${when};`
+}
 
 /**
  * A trigger's statements queueing a job for each id the query gives, as `queueJob` does. Not with
@@ -599,7 +703,8 @@ export function setState(db: Db, key: string, value: string | null): void {
 
 const statements = new WeakMap<Db, Map<string, Database.Statement>>()
 
-function cached(db: Db, sql: string): Database.Statement {
+/** A statement prepared once for each database, for one run often enough that compiling it again shows. */
+export function cached(db: Db, sql: string): Database.Statement {
   let map = statements.get(db)
   if (!map) {
     map = new Map()

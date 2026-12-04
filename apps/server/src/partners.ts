@@ -182,6 +182,8 @@ export function setPartnerView(db: Db, user: User, ownerId: string, inPhotos: bo
 export interface PhotoScope {
   where: string
   params: unknown[]
+  /** The libraries here it holds, and the day a partner's is shown from. */
+  libraries: { id: string; since: string | null }[]
   own: Set<string>
   remote: string[]
 }
@@ -193,7 +195,8 @@ function scopeOf(own: string[], partners: { library_id: string; since: string | 
     parts.push(p.since ? '(a.library_id = ? AND a.taken_local >= ?)' : 'a.library_id = ?')
     params.push(p.library_id, ...(p.since ? [p.since] : []))
   }
-  return { where: parts.length ? `(${parts.join(' OR ')})` : '0', params, own: new Set(own), remote }
+  const libraries = [...own.map((id) => ({ id, since: null })), ...partners.map((p) => ({ id: p.library_id, since: p.since }))]
+  return { where: parts.length ? `(${parts.join(' OR ')})` : '0', params, libraries, own: new Set(own), remote }
 }
 
 /** The viewer's Photos: their own libraries, and the partners' they chose to have there. */

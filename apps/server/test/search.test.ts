@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { api, type AssetV1, type SearchResults } from '@imagery/contracts'
@@ -51,6 +52,17 @@ describe('searching photos by what they say about themselves', () => {
     assert.deepEqual(await find('march'), ['Alice/IMG_4321.jpg'])
     assert.deepEqual(await find('videos'), ['Alice/clip.mp4'])
     assert.deepEqual(await find('lis'), ['Alice/lisbon.jpg'], 'a word as it is typed')
+    assert.deepEqual(await find('iphone 15'), ['Alice/lisbon.jpg'], 'a word too short for the index')
+  })
+
+  it('finds a photo by what it says now: a description written, a file renamed', async () => {
+    const tokyo = await at('Alice/tokyo.jpg')
+    await h.json('POST', api.ops, { ops: [{ type: 'SetDescription', opId: `s-${Date.now()}-d`, assetId: tokyo.id, value: 'Cherry blossoms at Yoyogi' }] })
+    assert.deepEqual(await find('yoyogi'), ['Alice/tokyo.jpg'])
+    renameSync(join(h.root, 'Alice', 'IMG_4321.jpg'), join(h.root, 'Alice', 'harbour.jpg'))
+    await h.settle()
+    assert.deepEqual(await find('harbour'), ['Alice/harbour.jpg'])
+    assert.deepEqual(await find('img_4321'), [])
   })
 
   it('finds albums by name, and leaves archived photos out', async () => {

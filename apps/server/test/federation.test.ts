@@ -756,6 +756,12 @@ describe('an album shared with someone on another server', () => {
     const found = await as(b, gus, () => b.json<SearchResults>('GET', `${api.search}?q=porto`))
     assert.deepEqual(found.assets.map(name).sort(), june.filter((n) => n.includes('porto')))
     assert.ok(found.assets.every((x) => x.partner && !x.albumOnly))
+    const first = name(found.assets[0]!)
+    const described = [...(await a.assets()).values()].find((x) => name(x) === first)!
+    await send(a, { type: 'SetDescription', opId: opId(), assetId: described.id, value: 'Ribeira at dusk' })
+    await settle()
+    const ribeira = await as(b, gus, () => b.json<SearchResults>('GET', `${api.search}?q=ribeira`))
+    assert.deepEqual(ribeira.assets.map(name), [first], 'found by what she wrote after it was sent')
     assert.equal((await as(b, gus, () => b.json<MapPoints>('GET', api.map))).ids.length, 0, 'none of them says where it was taken')
     assert.ok([...(await guss()).photos.values()].every((x) => !x.albumOnly))
 

@@ -1,7 +1,8 @@
 import type { AlbumList, AlbumMember, AlbumV1, AssetV1, Person, PersonAccess, User } from '@imagery/contracts'
 import { loadAlbum } from './albums.ts'
+import type { LoadedAsset } from './assets.ts'
 import { HttpError, ownLibrary, visibleLibraries } from './auth.ts'
-import { audienceOf, type Db, getState, recordChange, recordChangeFor } from './db.ts'
+import { audienceOf, cached, type Db, getState, recordChange, recordChangeFor } from './db.ts'
 import { uuidv7 } from './ids.ts'
 import type { JobKind } from './jobs.ts'
 
@@ -79,9 +80,10 @@ export const PARTNER_SEES = 'a.deleted_at IS NULL AND a.archived = 0 AND a.album
 
 /** The reader's grant on the library a photo is in, when it shows them the photo. */
 function partnerSight(db: Db, viewer: Viewer, assetId: string): { in_photos: number } | undefined {
-  return db
-    .prepare(`SELECT p.in_photos FROM asset a JOIN partner p ON p.library_id = a.library_id AND p.user_id = ? WHERE a.id = ? AND ${PARTNER_SEES}`)
-    .get(viewer.userId, assetId) as { in_photos: number } | undefined
+  return cached(db, `SELECT p.in_photos FROM asset a JOIN partner p ON p.library_id = a.library_id AND p.user_id = ? WHERE a.id = ? AND ${PARTNER_SEES}`).get(
+    viewer.userId,
+    assetId,
+  ) as { in_photos: number } | undefined
 }
 
 /**
@@ -93,14 +95,13 @@ export function seesAsset(db: Db, viewer: Viewer, asset: Pick<AssetV1, 'id' | 'l
   if (viewer.libraries.includes(asset.libraryId)) return 'own'
   if (asset.deletedAt !== null) return null
   if (partnerSight(db, viewer, asset.id)) return 'partner'
-  const through = db
-    .prepare(
-      `SELECT 1 FROM album_asset m JOIN album al ON al.id = m.album_id AND al.deleted_at IS NULL AND al.hidden = 0
-       WHERE m.asset_id = ? AND (al.library_id = ?
-         OR EXISTS (SELECT 1 FROM share_grant g WHERE g.album_id = al.id AND g.user_id = ? AND g.token IS NULL))
-       LIMIT 1`,
-    )
-    .get(asset.id, viewer.own, viewer.userId)
+  const through = cached(
+    db,
+    `SELECT 1 FROM album_asset m JOIN album al ON al.id = m.album_id AND al.deleted_at IS NULL AND al.hidden = 0
+     WHERE m.asset_id = ? AND (al.library_id = ?
+       OR EXISTS (SELECT 1 FROM share_grant g WHERE g.album_id = al.id AND g.user_id = ? AND g.token IS NULL))
+     LIMIT 1`,
+  ).get(asset.id, viewer.own, viewer.userId)
   return through ? 'shared' : null
 }
 
@@ -161,7 +162,7 @@ export function albumFor(db: Db, viewer: Viewer, id: string): AlbumV1 | null {
 }
 
 /** A photo as the reader is shown it, or null when they don't see it (or it isn't ready to be shown). */
-export function assetFor(db: Db, viewer: Viewer, asset: AssetV1 & { ready: boolean }): AssetV1 | null {
+export function assetFor(db: Db, viewer: Viewer, asset: LoadedAsset): AssetV1 | null {
   const { ready, ...rest } = asset
   if (!ready) return null
   const sees = seesAsset(db, viewer, rest)

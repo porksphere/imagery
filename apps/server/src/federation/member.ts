@@ -27,7 +27,7 @@ import {
 import { extname, isMedia } from '@imagery/contracts/files'
 import { loadAsset } from '../assets.ts'
 import { HttpError } from '../auth.ts'
-import { type Db, queueJob, recordChangeFor } from '../db.ts'
+import { cached, type Db, queueJob, recordChangeFor } from '../db.ts'
 import { uuidv7 } from '../ids.ts'
 import type { JobKind } from '../jobs.ts'
 import { sha256File } from '../library/hash.ts'
@@ -512,14 +512,12 @@ interface RemoteAssetRow {
 }
 
 function remoteAssetRow(db: Db, viewer: Viewer, id: string): (RemoteAssetRow & ShareRow & { asset_id: string }) | undefined {
-  const row = db
-    .prepare(
-      `SELECT a.id AS asset_id, a.origin_id, a.data, s.*, p.address, p.name AS owner_name, p.server, p.instance
-       FROM remote_asset a JOIN remote_share s ON s.id = a.share_id JOIN remote_person p ON p.id = s.owner_id
-       WHERE a.id = ? AND s.user_id = ? AND s.accepted_at IS NOT NULL`,
-    )
-    .get(id, viewer.userId) as (RemoteAssetRow & ShareRow & { asset_id: string }) | undefined
-  return row
+  return cached(
+    db,
+    `SELECT a.id AS asset_id, a.origin_id, a.data, s.*, p.address, p.name AS owner_name, p.server, p.instance
+     FROM remote_asset a JOIN remote_share s ON s.id = a.share_id JOIN remote_person p ON p.id = s.owner_id
+     WHERE a.id = ? AND s.user_id = ? AND s.accepted_at IS NOT NULL`,
+  ).get(id, viewer.userId) as (RemoteAssetRow & ShareRow & { asset_id: string }) | undefined
 }
 
 const assetOf = (row: { id: string; share_id: string; data: string }): AssetV1 => ({ ...(JSON.parse(row.data) as AssetV1), id: row.id, libraryId: row.share_id })
