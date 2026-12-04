@@ -2,7 +2,7 @@ import type { AssetKind, AssetV1, DatePrecision, FeedEvent, MapPoints, TimelineB
 import { type Db, getState, onChange, setState } from './db.ts'
 import { partnerFor, type PhotoScope } from './partners.ts'
 import { albumFor, assetFor, type Viewer } from './people.ts'
-import { inviteFor, remoteAlbumFor, remoteAssetFor } from './federation/member.ts'
+import { inviteFor, type RemoteRow, remoteAlbumFor, remoteAssetFor, remoteRows, shareOwnerName } from './federation/member.ts'
 
 interface AssetJoinRow {
   id: string
@@ -224,11 +224,40 @@ function sharedByOf(db: Db, scope: PhotoScope, rows: { library_id: string }[]): 
   if (rows.every((r) => scope.own.has(r.library_id))) return undefined
   const names = new Map<string, string>()
   const ownerName = db.prepare('SELECT u.name FROM library l JOIN user u ON u.id = l.owner_id WHERE l.id = ?')
+  const nameOf = (id: string) => (ownerName.get(id) as { name: string } | undefined)?.name ?? shareOwnerName(db, id) ?? ''
   return rows.map((r) => {
     if (scope.own.has(r.library_id)) return null
-    if (!names.has(r.library_id)) names.set(r.library_id, (ownerName.get(r.library_id) as { name: string } | undefined)?.name ?? '')
+    if (!names.has(r.library_id)) names.set(r.library_id, nameOf(r.library_id))
     return names.get(r.library_id)!
   })
+}
+
+/**
+ * A photo of a library from another server as a row of the lists below, from what its server sent:
+ * a favorite there is its owner's, never the viewer's.
+ */
+function remoteListed(r: RemoteRow) {
+  const a = JSON.parse(r.data) as AssetV1
+  return {
+    id: r.id,
+    library_id: r.share_id,
+    kind: a.kind,
+    width: a.width,
+    height: a.height,
+    thumbhash: a.thumbhash,
+    duration_ms: a.durationMs,
+    taken_local: a.takenLocal,
+    checksum: a.checksum,
+    favorite: 0,
+    lat: a.latitude ?? null,
+    lon: a.longitude ?? null,
+  }
+}
+
+/** The library's own rows and those from other servers, newest first as one list. */
+function withRemote<T extends { id: string; taken_local: string }>(rows: T[], remote: T[]): T[] {
+  if (!remote.length) return rows
+  return [...rows, ...remote].sort((a, b) => (a.taken_local === b.taken_local ? b.id.localeCompare(a.id) : b.taken_local.localeCompare(a.taken_local)))
 }
 
 /** A favorite is the account's own mark: a partner's hearts are theirs, so the viewer sees them as plain photos. */
@@ -267,7 +296,10 @@ export function mapPoints(db: Db, scope: PhotoScope): MapPoints {
     taken_local: string
     favorite: number
   }[]
-  for (const r of rows) {
+  const remote = remoteRows(db, scope.remote)
+    .map(remoteListed)
+    .filter((r): r is typeof r & { lat: number; lon: number } => r.lat !== null && r.lon !== null)
+  for (const r of withRemote(rows, remote)) {
     points.ids.push(r.id)
     points.latitudes.push(r.lat)
     points.longitudes.push(r.lon)
@@ -279,7 +311,7 @@ export function mapPoints(db: Db, scope: PhotoScope): MapPoints {
     points.takenLocal.push(r.taken_local)
     points.favorites.push(favoriteIn(scope, r))
   }
-  const sharedBy = sharedByOf(db, scope, rows)
+  const sharedBy = sharedByOf(db, scope, withRemote(rows, remote))
   return sharedBy ? { ...points, sharedBy } : points
 }
 
@@ -304,12 +336,18 @@ export function listAssets(db: Db, libraries: string[], which: 'archive' | 'tras
 }
 
 export function timelineBuckets(db: Db, scope: PhotoScope): TimelineBuckets {
+  const remote = scope.remote.length
+    ? `UNION ALL SELECT substr(r.taken_local, 1, 7) AS month, count(*) AS count FROM remote_asset r
+       WHERE r.share_id IN (SELECT value FROM json_each(?)) GROUP BY month`
+    : ''
   const rows = db
     .prepare(
-      `SELECT substr(a.taken_local, 1, 7) AS month, count(*) AS count FROM asset a
-       WHERE ${scope.where} AND ${LISTED} GROUP BY month ORDER BY month DESC`,
+      `SELECT month, sum(count) AS count FROM (
+         SELECT substr(a.taken_local, 1, 7) AS month, count(*) AS count FROM asset a WHERE ${scope.where} AND ${LISTED} GROUP BY month
+         ${remote}
+       ) GROUP BY month ORDER BY month DESC`,
     )
-    .all(...scope.params) as { month: string; count: number }[]
+    .all(...scope.params, ...(remote ? [JSON.stringify(scope.remote)] : [])) as { month: string; count: number }[]
   return { buckets: rows }
 }
 
@@ -343,7 +381,9 @@ export function timelineBucket(db: Db, scope: PhotoScope, month: string): Timeli
     checksum: string
     favorite: number
   }[]
-  for (const r of rows) {
+  const remote = remoteRows(db, scope.remote, `${month}-00`, `${month}-99`).map(remoteListed)
+  const listed = withRemote(rows, remote)
+  for (const r of listed) {
     bucket.ids.push(r.id)
     bucket.ratios.push(r.width && r.height ? Math.round((r.width / r.height) * 1000) / 1000 : 1)
     bucket.thumbhashes.push(r.thumbhash)
@@ -353,6 +393,6 @@ export function timelineBucket(db: Db, scope: PhotoScope, month: string): Timeli
     bucket.versions.push(r.checksum.slice(0, 12))
     bucket.favorites.push(favoriteIn(scope, r))
   }
-  const sharedBy = sharedByOf(db, scope, rows)
+  const sharedBy = sharedByOf(db, scope, listed)
   return sharedBy ? { ...bucket, sharedBy } : bucket
 }

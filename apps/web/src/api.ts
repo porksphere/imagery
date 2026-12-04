@@ -2,6 +2,7 @@ import {
   type AccountList,
   type AlbumDetail,
   type AlbumList,
+  type AcceptedInvite,
   type AlbumV1,
   type PartnerList,
   type PartnerV1,
@@ -88,7 +89,7 @@ export const dismissRefused = (id: string) => call<void>('DELETE', api.albumRefu
 export const people = () => call<PersonList>('GET', api.people)
 export const sharePerson = (albumId: string, userId: string, access: PersonAccess) => call<AlbumV1>('PUT', api.albumPerson(albumId, userId), { access })
 export const shareAddress = (albumId: string, address: string, access: PersonAccess) => call<AlbumV1>('POST', api.albumPeople(albumId), { address, access })
-export const acceptInvite = (id: string) => call<AlbumV1>('POST', `${api.invite(id)}/accept`)
+export const acceptInvite = (id: string) => call<AcceptedInvite>('POST', `${api.invite(id)}/accept`)
 export const previewJoin = (link: string, password?: string) => call<JoinPreview>('POST', api.joinPreview, { link, password })
 export const joinLink = (link: string, password?: string) => call<AlbumV1>('POST', api.join, { link, password })
 export const declineInvite = (id: string, block: boolean, blockServer = false) => call<void>('POST', `${api.invite(id)}/decline`, { block, blockServer })
@@ -96,6 +97,7 @@ export const unsharePerson = (albumId: string, userId: string) => call<void>('DE
 export const saveAsset = (id: string) => call<SavedAsset>('POST', api.saveAsset(id))
 export const partners = () => call<PartnerList>('GET', api.partners)
 export const sharePartner = (userId: string, since: string | null) => call<PartnerV1>('PUT', api.partner(userId), { since })
+export const sharePartnerAddress = (address: string, since: string | null) => call<PartnerV1>('POST', api.partners, { address, since })
 export const unsharePartner = (userId: string) => call<void>('DELETE', api.partner(userId))
 export const setPartnerView = (userId: string, inPhotos: boolean) => call<PartnerV1>('PUT', api.partnerView(userId), { inPhotos })
 export const leavePartner = (userId: string) => call<void>('DELETE', api.partnerView(userId))

@@ -1,5 +1,6 @@
 import {
   AlbumList,
+  AcceptedInvite,
   AlbumV1,
   api,
   ApplyOpsResponse,
@@ -146,9 +147,9 @@ export class ServerClient {
     return AlbumList.parse(await (await this.#request(api.albums)).json()).invites ?? []
   }
 
-  /** Accepts an album from someone on another server; it is then shared with the account like any other. */
-  async acceptInvite(id: string): Promise<AlbumV1> {
-    return AlbumV1.parse(await (await this.#request(`${api.invite(id)}/accept`, { method: 'POST' })).json())
+  /** Accepts an album or a whole library from someone on another server; it is then shared with the account like any other. */
+  async acceptInvite(id: string): Promise<AcceptedInvite> {
+    return AcceptedInvite.parse(await (await this.#request(`${api.invite(id)}/accept`, { method: 'POST' })).json())
   }
 
   /** What joining a link someone sent would bring; a link with a password says only that until it is given. */
@@ -189,6 +190,11 @@ export class ServerClient {
   /** Shares the account's whole library with someone, from a day on or (null) all of it. */
   async sharePartner(userId: string, since: string | null): Promise<PartnerV1> {
     return PartnerV1.parse(await (await this.#request(api.partner(userId), { method: 'PUT', json: { since } })).json())
+  }
+
+  /** Shares the account's library with an address, on this server or another, where it waits to be accepted. */
+  async sharePartnerAddress(address: string, since: string | null): Promise<PartnerV1> {
+    return PartnerV1.parse(await (await this.#request(api.partners, { json: { address, since } })).json())
   }
 
   async unsharePartner(userId: string): Promise<void> {

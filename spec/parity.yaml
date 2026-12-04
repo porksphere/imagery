@@ -32,3 +32,4 @@ share-people:      { ios: building, android: planned, web: done }  # an album sh
 share-remote:      { ios: building, android: planned, web: done }  # an album shared with someone on another server by address: invitations (Accept, Decline, Block; Block Server for an admin), your address; then as share-people
 join-by-link:      { ios: building, android: planned, web: done }  # a link's album joined from your own server, here or elsewhere: Join Album on its page (web) or as the link opens (iOS); then as share-people
 partner-sharing:   { ios: building, android: planned, web: done }  # a whole library shared with someone on the server, from a day on; their page, Show in Photos, Stop seeing, Save to Library
+partner-remote:    { ios: building, android: planned, web: done }  # a whole library shared with someone on another server by address: an invitation first (Accept, Decline, Block), Invited until then; then as partner-sharing

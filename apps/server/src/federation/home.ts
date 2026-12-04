@@ -422,11 +422,16 @@ export function grantEvent(db: Db, grant: GrantRow, entity: string, id: string, 
 }
 
 /**
- * A grant's feed from its server's cursor, `<epoch>:<seq>`. The epoch is this database's: a cursor
- * from before the database was rebuilt from the folder counts in a change log that is gone, so that
- * server starts again from the beginning.
+ * A grant's feed from its server's cursor, `<epoch>:<seq>`, each change rendered as the grant shows
+ * it. The epoch is this database's: a cursor from before the database was rebuilt from the folder
+ * counts in a change log that is gone, so that server starts again from the beginning.
  */
-export async function* grantFeedFrom(db: Db, grant: GrantRow, cursor: string): AsyncGenerator<FeedEvent> {
+export async function* grantFeedFrom(
+  db: Db,
+  grantId: string,
+  cursor: string,
+  render: (entity: string, id: string, op: string) => FeedEvent,
+): AsyncGenerator<FeedEvent> {
   let epoch = getState(db, 'feed_epoch')
   if (!epoch) {
     epoch = uuidv7()
@@ -437,14 +442,22 @@ export async function* grantFeedFrom(db: Db, grant: GrantRow, cursor: string): A
     yield { type: 'ResetRequiredV1' }
     return
   }
-  for await (const event of changeFeed(db, [grantFeed(grant.id)], at ? Number(at[2]) : 0, (entity, id, op) => grantEvent(db, grant, entity, id, op))) {
+  for await (const event of changeFeed(db, [grantFeed(grantId)], at ? Number(at[2]) : 0, render)) {
     yield event.type === 'CursorV1' ? { ...event, cursor: `${epoch}:${event.cursor}` } : event
   }
 }
 
-/** The 'ping' job: tells a grant's server its album changed. Lost, it costs a pull at that server's next look. */
+/**
+ * The 'ping' job: tells a grant's server its album, or its library, changed. Lost, it costs a pull at
+ * that server's next look.
+ */
 export async function ping(fed: Federation, db: Db, grantId: string): Promise<void> {
-  const grant = loadGrant(db, grantId)
+  const grant = db
+    .prepare(
+      `SELECT p.server, r.accepted_at FROM remote_grant r JOIN remote_person p ON p.id = r.person_id WHERE r.id = @id
+       UNION ALL SELECT p.server, r.accepted_at FROM remote_partner r JOIN remote_person p ON p.id = r.person_id WHERE r.id = @id`,
+    )
+    .get({ id: grantId }) as { server: string; accepted_at: number | null } | undefined
   if (!grant?.accepted_at || !fed.enabled()) return
   try {
     const res = await fed.request(`${grant.server}${federation.pings}`, 'POST', { grants: [grantId] })

@@ -2,6 +2,15 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync
 import type { PartnerLibrary, PartnerList, PartnerV1, User } from '@imagery/contracts'
 import { HttpError, ownLibrary } from './auth.ts'
 import { type Db, recordChangeFor } from './db.ts'
+import { librariesInPhotos, libraryShareOf, remoteLibraries, remotePartnerFor } from './federation/member.ts'
+import {
+  importPartnerGrants,
+  partnerGrantEntries,
+  partnerGrantFor,
+  partnerGrantsOf,
+  readPartnerGrantEntries,
+  type RemotePartnerEntry,
+} from './federation/partners.ts'
 import type { JobKind } from './jobs.ts'
 import type { LibraryRow } from './library/library.ts'
 import { joinRel, META_DIR, sanitizeName, toAbs } from './library/paths.ts'
@@ -10,7 +19,9 @@ import { addressDomain, PARTNER_SEES, personOf, type Viewer } from './people.ts'
 /**
  * Partner sharing (docs/SHARING.md → Partners): an account's whole library shown to someone else on
  * this server, as Google Photos and Immich share one. A `partner` row is the grant; the photos reach
- * the partner's feed through `recordChange`, which adds everyone a library is shared with.
+ * the partner's feed through `recordChange`, which adds everyone a library is shared with. Someone on
+ * another server is shared with through a grant of `federation/partners.ts`, and a library from
+ * another server is a share of `federation/member.ts`: both are listed here beside these.
  */
 
 /** Where each account's partner sharing is kept in the folder, so a rebuild keeps it. */
@@ -56,6 +67,7 @@ function view(db: Db, viewer: Viewer, row: PartnerRow): PartnerV1 | null {
 
 /** A partner grant as the reader is shown it, or null when they are on neither side of it. */
 export function partnerFor(db: Db, viewer: Viewer, id: string): PartnerV1 | null {
+  if (!id.includes(':')) return partnerGrantFor(db, viewer.own, id) ?? remotePartnerFor(db, viewer, id)
   const [libraryId, userId] = id.split(':')
   const row = db.prepare('SELECT * FROM partner WHERE library_id = ? AND user_id = ?').get(libraryId, userId) as PartnerRow | undefined
   return row ? view(db, viewer, row) : null
@@ -80,7 +92,7 @@ export function listPartners(db: Db, viewer: Viewer): PartnerList {
       .get(viewer.userId, row.library_id, viewer.userId, row.library_id) as { count: number; cover: string | null }
     theirs.push({ ...partner, count: shown.count, coverId: shown.cover })
   }
-  return { yours, theirs }
+  return { yours: [...yours, ...partnerGrantsOf(db, viewer.own)], theirs: [...theirs, ...remoteLibraries(db, viewer)] }
 }
 
 /**
@@ -164,22 +176,24 @@ export function setPartnerView(db: Db, user: User, ownerId: string, inPhotos: bo
 /**
  * Where a viewer's photos are, for the lists the server answers itself (the timeline, the map,
  * search): as SQL over an asset under `a`, with what it binds, and which libraries are the
- * viewer's own, whose favorites are theirs to show.
+ * viewer's own, whose favorites are theirs to show; and the libraries from other servers in it, by
+ * their shares, whose photos are kept as their servers sent them.
  */
 export interface PhotoScope {
   where: string
   params: unknown[]
   own: Set<string>
+  remote: string[]
 }
 
-function scopeOf(own: string[], partners: { library_id: string; since: string | null }[]): PhotoScope {
+function scopeOf(own: string[], partners: { library_id: string; since: string | null }[], remote: string[] = []): PhotoScope {
   const parts = own.length ? [`a.library_id IN (${own.map(() => '?').join(', ')})`] : []
   const params: unknown[] = [...own]
   for (const p of partners) {
     parts.push(p.since ? '(a.library_id = ? AND a.taken_local >= ?)' : 'a.library_id = ?')
     params.push(p.library_id, ...(p.since ? [p.since] : []))
   }
-  return { where: parts.length ? `(${parts.join(' OR ')})` : '0', params, own: new Set(own) }
+  return { where: parts.length ? `(${parts.join(' OR ')})` : '0', params, own: new Set(own), remote }
 }
 
 /** The viewer's Photos: their own libraries, and the partners' they chose to have there. */
@@ -188,11 +202,13 @@ export function photosOf(db: Db, viewer: Viewer): PhotoScope {
     library_id: string
     since: string | null
   }[]
-  return scopeOf(viewer.libraries, partners)
+  return scopeOf(viewer.libraries, partners, librariesInPhotos(db, viewer))
 }
 
-/** One partner's library as the viewer is shown it. */
+/** One partner's library as the viewer is shown it, by its owner here or on another server. */
 export function partnerPhotos(db: Db, viewer: Viewer, ownerId: string): PhotoScope {
+  const remote = libraryShareOf(db, viewer, ownerId)
+  if (remote) return scopeOf([], [], [remote])
   const library = libraryOf(db, ownerId)
   const row = library
     ? (db.prepare('SELECT library_id, since FROM partner WHERE library_id = ? AND user_id = ?').get(library, viewer.userId) as
@@ -203,12 +219,16 @@ export function partnerPhotos(db: Db, viewer: Viewer, ownerId: string): PhotoSco
   return scopeOf([], [row])
 }
 
-/** The file an account's partner sharing is kept in: who it shares its library with, and whose it shows in its Photos. */
+/**
+ * The file an account's partner sharing is kept in: who it shares its library with, here and on other
+ * servers, and whose it shows in its Photos.
+ */
 interface PartnersFile {
   imagery: 'partners'
   version: 1
   sharedWith: { account: string; since: string | null }[]
   inPhotos: string[]
+  remote?: RemotePartnerEntry[]
 }
 
 export function writePartnersFile(db: Db, root: string, libraryId: string): void {
@@ -234,12 +254,13 @@ export function writePartnersFile(db: Db, root: string, libraryId: string): void
     sharedWith.push(...before.sharedWith.filter((s) => absent(s.account)))
     inPhotos.push(...before.inPhotos.filter(absent))
   }
-  if (sharedWith.length === 0 && inPhotos.length === 0) {
+  const remote = partnerGrantEntries(db, libraryId)
+  if (sharedWith.length === 0 && inPhotos.length === 0 && remote.length === 0) {
     rmSync(abs, { force: true })
     return
   }
   mkdirSync(toAbs(root, PARTNERS_DIR), { recursive: true })
-  const file: PartnersFile = { imagery: 'partners', version: 1, sharedWith, inPhotos }
+  const file: PartnersFile = { imagery: 'partners', version: 1, sharedWith, inPhotos, ...(remote.length && { remote }) }
   const temp = `${abs}.${process.pid}.tmp`
   writeFileSync(temp, `${JSON.stringify(file, null, 2)}\n`)
   renameSync(temp, abs)
@@ -256,6 +277,7 @@ function readPartnersFile(abs: string): PartnersFile | null {
         .filter((s): s is { account: string; since: string | null } => typeof s === 'object' && s !== null && typeof s.account === 'string')
         .map((s) => ({ account: s.account, since: typeof s.since === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.since) ? s.since : null })),
       inPhotos: (Array.isArray(data.inPhotos) ? data.inPhotos : []).filter((f): f is string => typeof f === 'string'),
+      remote: readPartnerGrantEntries(data.remote),
     }
   } catch {
     return null
@@ -299,6 +321,7 @@ export function importPartnersFiles(db: Db, root: string, libraries: LibraryRow[
         recordChangeFor(db, [library.id, partner.id], partnerId(library.id, userId), 'upsert', 'partner')
       }
     }
+    for (const { library, file } of files) importPartnerGrants(db, library.id, file.remote ?? [])
     for (const { library, owner, file } of files) {
       for (const folder of file.inPhotos) {
         const shared = byFolder(folder)

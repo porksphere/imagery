@@ -311,6 +311,10 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE invite ADD COLUMN server TEXT;`,
   // Photos the account added to an album on another server that the server refused, and why.
   `ALTER TABLE album ADD COLUMN refused TEXT;`,
+  // A whole library someone on another server wants to share, and the account's own shared with
+  // someone there who hasn't accepted it yet.
+  `ALTER TABLE invite ADD COLUMN kind TEXT;
+   ALTER TABLE partner ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;`,
 ]
 
 /** A photo's shape whichever way round, to know it again on the other side. */

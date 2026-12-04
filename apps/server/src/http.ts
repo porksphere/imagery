@@ -18,6 +18,7 @@ import {
   DeclineInviteRequest,
   FederatedAccept,
   FederatedInvite,
+  FederatedPartnerInvite,
   FederatedLink,
   FederatedPing,
   FederatedRedeem,
@@ -37,6 +38,7 @@ import {
   type ServerInfo,
   ServerSettings,
   ShareAddressRequest,
+  SharePartnerAddressRequest,
   SharePartnerRequest,
   SharePersonRequest,
   type Session,
@@ -84,6 +86,7 @@ import {
   acceptGrant,
   assetForGrant,
   checkRemoteRoom,
+  grantEvent,
   grantFeedFrom,
   grantFor,
   isRemoteMember,
@@ -105,16 +108,30 @@ import {
   importRemoteFiles,
   isRemoteShare,
   leaveShare,
+  libraryShareOf,
   receiveInvite,
+  receivePartnerInvite,
   receivePing,
   receiveRevoked,
   remoteAlbumDetail,
   remoteMedia,
   saveRemote,
+  setLibraryView,
   type RemoteMediaKind,
   remoteShares,
   unsentContributions,
 } from './federation/member.ts'
+import {
+  acceptPartnerGrant,
+  assetForPartnerGrant,
+  changePartnerGrant,
+  isPartnerGrant,
+  leavePartnerGrant,
+  partnerGrantEvent,
+  revokePartnerGrant,
+  sharePartnerWithAddress,
+  signedPartnerGrant,
+} from './federation/partners.ts'
 import { joinByLink, type JoinContext, previewJoin } from './federation/join.ts'
 import { blockServer, knownServers, unblockServer } from './federation/servers.ts'
 import type { Server } from './server.ts'
@@ -479,23 +496,39 @@ export function createApp(server: Server): Hono<Env> {
 
   app.get(api.partners, authed, (c) => c.json(listPartners(db, viewerOf(db, c.get('user')))))
 
+  app.post(api.partners, authed, async (c) => {
+    const user = c.get('user')
+    const { address, since } = SharePartnerAddressRequest.parse(await c.req.json())
+    return c.json(await sharePartnerWithAddress(fed, db, user, address, since, (userId) => sharePartner(db, user, userId, since, enqueue)))
+  })
+
+  // Someone on another server is named by the id this server keeps for them, an account here by its own.
   app.put(`${api.partners}/:userId`, authed, async (c) => {
+    const user = c.get('user')
     const { since } = SharePartnerRequest.parse(await c.req.json())
-    return c.json(sharePartner(db, c.get('user'), c.req.param('userId'), since, enqueue))
+    return c.json(changePartnerGrant(db, user, c.req.param('userId'), since) ?? sharePartner(db, user, c.req.param('userId'), since, enqueue))
   })
 
   app.delete(`${api.partners}/:userId`, authed, (c) => {
-    unsharePartner(db, c.get('user'), c.req.param('userId'), enqueue)
+    const user = c.get('user')
+    if (!revokePartnerGrant(db, user, c.req.param('userId'))) unsharePartner(db, user, c.req.param('userId'), enqueue)
     return c.body(null, 204)
   })
 
   app.put(`${api.partners}/:userId/view`, authed, async (c) => {
+    const user = c.get('user')
     const { inPhotos } = PartnerViewRequest.parse(await c.req.json())
-    return c.json(setPartnerView(db, c.get('user'), c.req.param('userId'), inPhotos, enqueue))
+    const viewer = viewerOf(db, user)
+    const remote = libraryShareOf(db, viewer, c.req.param('userId'))
+    return c.json(remote ? setLibraryView(db, viewer, remote, inPhotos) : setPartnerView(db, user, c.req.param('userId'), inPhotos, enqueue))
   })
 
   app.delete(`${api.partners}/:userId/view`, authed, (c) => {
-    leavePartner(db, c.get('user'), c.req.param('userId'), enqueue)
+    const user = c.get('user')
+    const viewer = viewerOf(db, user)
+    const remote = libraryShareOf(db, viewer, c.req.param('userId'))
+    if (remote) leaveShare(db, config.dataDir, viewer, remote, 'library')
+    else leavePartner(db, user, c.req.param('userId'), enqueue)
     return c.body(null, 204)
   })
 
@@ -634,7 +667,15 @@ export function createApp(server: Server): Hono<Env> {
     const { signer, json } = await signed(c)
     slowDown(c, invitesFrom, signer.server)
     invitesFrom.fail(signer.server)
-    await receiveInvite(fed, db, signer, FederatedInvite.parse(json()))
+    await receiveInvite(fed, db, config.dataDir, signer, FederatedInvite.parse(json()))
+    return c.body(null, 202)
+  })
+
+  app.post(federation.partnerInvites, async (c) => {
+    const { signer, json } = await signed(c)
+    slowDown(c, invitesFrom, signer.server)
+    invitesFrom.fail(signer.server)
+    await receivePartnerInvite(fed, db, config.dataDir, signer, FederatedPartnerInvite.parse(json()))
     return c.body(null, 202)
   })
 
@@ -650,27 +691,38 @@ export function createApp(server: Server): Hono<Env> {
     return c.body(null, 204)
   })
 
+  // A grant shares an album or a whole library, read at the same paths either way.
   app.post(federation.accept(':id'), async (c) => {
     const { signer, json } = await signed(c)
-    acceptGrant(db, signer, c.req.param('id')!, FederatedAccept.parse(json()).address)
+    const [id, { address }] = [c.req.param('id')!, FederatedAccept.parse(json())]
+    if (isPartnerGrant(db, id)) acceptPartnerGrant(db, signer, id, address)
+    else acceptGrant(db, signer, id, address)
     return c.body(null, 204)
   })
 
   app.delete(federation.grant(':id'), async (c) => {
     const { signer } = await signed(c)
-    leaveGrant(db, library, signer, c.req.param('id')!, enqueue)
+    const id = c.req.param('id')!
+    if (isPartnerGrant(db, id)) leavePartnerGrant(db, signer, id)
+    else leaveGrant(db, library, signer, id, enqueue)
     return c.body(null, 204)
   })
 
   app.get(federation.feed(':id'), async (c) => {
     const { signer } = await signed(c)
-    return jsonLines(c, grantFeedFrom(db, grantFor(db, signer, c.req.param('id')!), c.req.query('cursor') ?? '0'))
+    const [id, cursor] = [c.req.param('id')!, c.req.query('cursor') ?? '0']
+    if (isPartnerGrant(db, id)) {
+      const grant = signedPartnerGrant(db, signer, id)
+      return jsonLines(c, grantFeedFrom(db, id, cursor, (entity, entityId, op) => partnerGrantEvent(db, grant, entity, entityId, op)))
+    }
+    const grant = grantFor(db, signer, id)
+    return jsonLines(c, grantFeedFrom(db, id, cursor, (entity, entityId, op) => grantEvent(db, grant, entity, entityId, op)))
   })
 
   app.get(federation.asset(':id', ':assetId', ':kind{thumbnail|preview|original|paired-video}' as 'original'), async (c) => {
     const { signer } = await signed(c)
-    const grant = grantFor(db, signer, c.req.param('id')!)
-    const asset = assetForGrant(db, grant, c.req.param('assetId')!)
+    const [id, assetId] = [c.req.param('id')!, c.req.param('assetId')!]
+    const asset = isPartnerGrant(db, id) ? assetForPartnerGrant(db, signedPartnerGrant(db, signer, id), assetId) : assetForGrant(db, grantFor(db, signer, id), assetId)
     if (!asset) throw new HttpError(404, 'no such asset')
     const kind = c.req.param('kind') as RemoteMediaKind
     if (kind === 'thumbnail' || kind === 'preview') return sendDerivative(c, asset.id, kind)

@@ -196,18 +196,22 @@ made-up day.
   an album the database already has is the database's, and a file nobody's album claims is never
   written over. Two albums with one name get `Lisbon 2026 (2).json`. Folders appear in the app as
   their own section, and any folder can become an album.
-- **Partner sharing** (a whole library shared with someone on the server, docs/SHARING.md →
-  Partners) is a file per account, `.imagery/partners/Alice.json`, naming accounts by folder:
+- **Partner sharing** (a whole library shared with someone on the server or another,
+  docs/SHARING.md → Partners) is a file per account, `.imagery/partners/Alice.json`, naming
+  accounts by folder:
 
   ```json
   { "imagery": "partners", "version": 1,
-    "sharedWith": [{ "account": "Bob", "since": "2024-01-01" }], "inPhotos": ["Bob"] }
+    "sharedWith": [{ "account": "Bob", "since": "2024-01-01" }], "inPhotos": ["Bob"],
+    "remote": [{ "address": "gus@b.example", "name": "Gus", "server": "https://b.example",
+      "instance": "0190…", "since": null, "grant": "0190…", "accepted": "2026-12-04T10:00:00.000Z" }] }
   ```
 
-  `sharedWith` is who sees Alice's library, from a day on or (`null`) all of it; `inPhotos` is whose
-  libraries Alice has in her own Photos. Imagery rewrites it when either changes and removes it when
-  both are empty. A rebuilt database takes the sharing back from it, keeping an account not made yet
-  in the file until it is.
+  `sharedWith` is who here sees Alice's library, from a day on or (`null`) all of it; `remote` is
+  who elsewhere does, by the grant their server holds (`accepted` null while invited); `inPhotos`
+  is whose libraries here Alice has in her own Photos. Imagery rewrites it when any of them changes
+  and removes it when all are empty. A rebuilt database takes the sharing back from it, keeping an
+  account not made yet in the file until it is, and the same grant for each person elsewhere.
 - **Albums from other servers** (docs/SHARING.md → Between servers) are a file per account,
   `.imagery/remote/Bob.json`: each album shared with Bob from elsewhere, by its owner and the grant
   they gave, whether Bob accepted, and the photos of Bob's own he added to it, by path, with the id
@@ -223,9 +227,13 @@ made-up day.
       "instance": "0190…", "state": "blocked" }] }
   ```
 
+  A whole library shared with Bob from elsewhere (docs/SHARING.md → Partners between servers) is
+  one of the shares too, with `"kind": "library"`, its owner's name, the day it starts from
+  (`since`) and whether Bob has it in his Photos (`inPhotos`).
+
   Imagery rewrites it when any of that changes and removes it when it is empty. A rebuilt database
-  takes it back and reads each accepted album again from the start; the album's photos themselves
-  are the other server's, and only the small copies kept of them are lost.
+  takes it back and reads each accepted album and library again from the start; their photos
+  themselves are the other server's, and only the small copies kept of them are lost.
 
 ## Writing changes into the photos (off by default)
 

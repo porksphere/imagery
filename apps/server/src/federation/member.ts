@@ -11,12 +11,15 @@ import {
   type CreateUploadRequest,
   type FederatedInvite,
   type FederatedJoined,
+  type FederatedPartnerInvite,
   FederatedRefusal,
   FederatedUpload,
   FederatedUploaded,
   federation,
   FeedEvent,
   type InviteV1,
+  type PartnerLibrary,
+  type PartnerV1,
   type Person,
   type PersonAccess,
   type User,
@@ -39,17 +42,23 @@ import { sendLater } from './outbox.ts'
 /**
  * An album on another server shared with an account here (docs/SHARING.md → Between servers): the
  * invitation, the answer, and the album read from its server's feed, which this server's own feed
- * hands on to the account's devices with ids of its own.
+ * hands on to the account's devices with ids of its own. A whole library shared from another server
+ * is a share of the kind `library`, read the same way, whose photos are a partner's.
  */
+
+type ShareKind = 'album' | 'library'
 
 interface ShareRow {
   id: string
   user_id: string
   owner_id: string
   grant_id: string
+  kind: ShareKind
   name: string
   access: PersonAccess
   album: string | null
+  since: string | null
+  in_photos: number
   accepted_at: number | null
   cursor: string
   created_at: number
@@ -76,13 +85,17 @@ const inviteOf = (share: ShareRow): InviteV1 => ({
   access: share.access,
   createdAt: share.created_at,
   ...(hostOf(share.server) && { server: hostOf(share.server)! }),
+  ...(share.kind === 'library' && { kind: 'library' as const }),
 })
 
-/** The account's own share, by its id here: an invitation, or once accepted, an album. */
-function ownShare(db: Db, viewer: Viewer, id: string, accepted: boolean): ShareRow {
+/** What the account's devices hear an accepted share as: an album, or a partner's library. */
+const entityOf = (share: Pick<ShareRow, 'kind' | 'accepted_at'>) => (share.accepted_at === null ? 'invite' : share.kind === 'library' ? 'partner' : 'remote_share')
+
+/** The account's own share, by its id here: an invitation, or once accepted, an album or a library. */
+function ownShare(db: Db, viewer: Viewer, id: string, accepted: boolean, kind?: ShareKind): ShareRow {
   const share = loadShare(db, id)
-  if (!share || share.user_id !== viewer.userId || (share.accepted_at !== null) !== accepted) {
-    throw new HttpError(404, accepted ? 'no such album' : 'no such invitation')
+  if (!share || share.user_id !== viewer.userId || (share.accepted_at !== null) !== accepted || (kind && share.kind !== kind)) {
+    throw new HttpError(404, !accepted ? 'no such invitation' : kind === 'library' ? "that library isn't shared with you" : 'no such album')
   }
   return share
 }
@@ -90,7 +103,7 @@ function ownShare(db: Db, viewer: Viewer, id: string, accepted: boolean): ShareR
 /** Whether an id here is an album on another server shared with the account. */
 export const isRemoteShare = (db: Db, viewer: Viewer, id: string) => {
   const share = loadShare(db, id)
-  return share?.user_id === viewer.userId && share.accepted_at !== null
+  return share?.user_id === viewer.userId && share.accepted_at !== null && share.kind === 'album'
 }
 
 /**
@@ -98,30 +111,61 @@ export const isRemoteShare = (db: Db, viewer: Viewer, id: string) => {
  * the sender's own domain names. Someone the account accepted before is accepted again at once;
  * someone it blocked is never heard.
  */
-export async function receiveInvite(fed: Federation, db: Db, signer: Verified, invite: FederatedInvite): Promise<void> {
+export function receiveInvite(fed: Federation, db: Db, dataDir: string, signer: Verified, invite: FederatedInvite): Promise<void> {
+  return receive(fed, db, dataDir, signer, invite, { kind: 'album', name: invite.album.name, access: invite.access, since: null })
+}
+
+/**
+ * Another server's account shares its whole library with one here, as `receiveInvite` an album. A
+ * person's library is shared once: a new grant for it, as after their database was rebuilt without
+ * its folder, takes the place of the one before.
+ */
+export function receivePartnerInvite(fed: Federation, db: Db, dataDir: string, signer: Verified, invite: FederatedPartnerInvite): Promise<void> {
+  return receive(fed, db, dataDir, signer, invite, { kind: 'library', name: invite.from.name, access: 'view', since: invite.since })
+}
+
+async function receive(
+  fed: Federation,
+  db: Db,
+  dataDir: string,
+  signer: Verified,
+  invite: { grant: string; from: { address: string }; to: string },
+  shared: { kind: ShareKind; name: string; access: PersonAccess; since: string | null },
+): Promise<void> {
   const account = fed.localAccount(invite.to)
   if (!account) throw new HttpError(404, 'there is no such account here')
   const from = await fed.discover(invite.from.address)
   if (from.server !== signer.server || from.instance !== signer.instance) throw new HttpError(403, `${invite.from.address} is not on the server that sent this`)
-  db.transaction(() => {
+  const replaced = db.transaction(() => {
     const personId = rememberPerson(db, from)
     const contact = db.prepare('SELECT state FROM remote_contact WHERE user_id = ? AND person_id = ?').get(account.id, personId) as
       | { state: 'accepted' | 'blocked' }
       | undefined
-    if (contact?.state === 'blocked') return
+    if (contact?.state === 'blocked') return []
     const now = Date.now()
-    const existing = db.prepare('SELECT id FROM remote_share WHERE owner_id = ? AND grant_id = ?').get(personId, invite.grant) as { id: string } | undefined
+    const existing = db.prepare('SELECT id, kind FROM remote_share WHERE owner_id = ? AND grant_id = ?').get(personId, invite.grant) as
+      | { id: string; kind: ShareKind }
+      | undefined
+    if (existing && existing.kind !== shared.kind) throw new HttpError(409, 'that grant shares something else')
+    const before =
+      shared.kind === 'library'
+        ? (db.prepare(`${SHARE} WHERE s.user_id = ? AND s.owner_id = ? AND s.kind = 'library' AND s.grant_id != ?`).all(account.id, personId, invite.grant) as ShareRow[])
+        : []
+    for (const share of before) drop(db, share)
     const id = existing?.id ?? uuidv7()
-    if (existing) db.prepare('UPDATE remote_share SET name = ?, access = ?, updated_at = ? WHERE id = ?').run(invite.album.name, invite.access, now, id)
-    else {
+    if (existing) {
+      db.prepare('UPDATE remote_share SET name = ?, access = ?, since = ?, updated_at = ? WHERE id = ?').run(shared.name, shared.access, shared.since, now, id)
+    } else {
       db.prepare(
-        'INSERT INTO remote_share (id, user_id, owner_id, grant_id, name, access, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      ).run(id, account.id, personId, invite.grant, invite.album.name, invite.access, now, now)
+        'INSERT INTO remote_share (id, user_id, owner_id, grant_id, kind, name, access, since, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).run(id, account.id, personId, invite.grant, shared.kind, shared.name, shared.access, shared.since, now, now)
     }
     const share = loadShare(db, id)!
     if (contact?.state === 'accepted' && share.accepted_at === null) accept(db, share, account)
-    else recordChangeFor(db, [libraryOf(db, account.id)], id, 'upsert', share.accepted_at === null ? 'invite' : 'remote_share')
+    else recordChangeFor(db, [libraryOf(db, account.id)], id, 'upsert', entityOf(share))
+    return before.map((b) => b.id)
   })()
+  for (const id of replaced) forgetShare(dataDir, id)
 }
 
 function accept(db: Db, share: ShareRow, user: Pick<User, 'id' | 'name'>): void {
@@ -134,7 +178,7 @@ function accept(db: Db, share: ShareRow, user: Pick<User, 'id' | 'name'>): void 
   sendLater(db, share.server, 'POST', federation.accept(share.grant_id), { address: ownAddress(db, user) }, share.id)
   const lib = [libraryOf(db, user.id)]
   recordChangeFor(db, lib, share.id, 'delete', 'invite')
-  recordChangeFor(db, lib, share.id, 'upsert', 'remote_share')
+  recordChangeFor(db, lib, share.id, 'upsert', entityOf({ ...share, accepted_at: now }))
 }
 
 /**
@@ -177,11 +221,15 @@ export async function receiveJoined(fed: Federation, db: Db, user: User, at: { s
   })()
 }
 
-/** The account accepts an invitation: its album arrives once its server has heard, and that person's later albums arrive accepted. */
-export function acceptInvite(db: Db, user: User, viewer: Viewer, id: string): AlbumV1 {
+/**
+ * The account accepts an invitation: its album, or its library, arrives once its server has heard,
+ * and what that person shares later arrives accepted.
+ */
+export function acceptInvite(db: Db, user: User, viewer: Viewer, id: string): AlbumV1 | PartnerV1 {
   return db.transaction(() => {
-    accept(db, ownShare(db, viewer, id, false), user)
-    return remoteAlbumFor(db, viewer, id)!
+    const share = ownShare(db, viewer, id, false)
+    accept(db, share, user)
+    return share.kind === 'library' ? remotePartnerFor(db, viewer, id)! : remoteAlbumFor(db, viewer, id)!
   })()
 }
 
@@ -209,7 +257,7 @@ function drop(db: Db, share: ShareRow): void {
     recordChangeFor(db, lib, id, 'delete', 'remote_asset')
   }
   db.prepare('DELETE FROM remote_share WHERE id = ?').run(share.id)
-  recordChangeFor(db, lib, share.id, 'delete', share.accepted_at === null ? 'invite' : 'remote_share')
+  recordChangeFor(db, lib, share.id, 'delete', entityOf(share))
 }
 
 const cacheDir = (dataDir: string, shareId: string) => join(dataDir, 'remote', shareId)
@@ -228,10 +276,10 @@ export function dropSharesFrom(db: Db, blocked: (server: string) => boolean): st
   return shares.map((share) => share.id)
 }
 
-/** The account leaves an album shared from another server; its server is told. */
-export function leaveShare(db: Db, dataDir: string, viewer: Viewer, id: string): void {
+/** The account leaves an album shared from another server, or stops seeing a library; its server is told. */
+export function leaveShare(db: Db, dataDir: string, viewer: Viewer, id: string, kind: ShareKind = 'album'): void {
   db.transaction(() => {
-    const share = ownShare(db, viewer, id, true)
+    const share = ownShare(db, viewer, id, true, kind)
     drop(db, share)
     sendLater(db, share.server, 'DELETE', federation.grant(share.grant_id))
   })()
@@ -259,7 +307,7 @@ export function receivePing(db: Db, signer: Verified, grants: string[], enqueue:
   for (const share of sharesOf(db, signer, grants)) if (share.accepted_at !== null) enqueue('pull', share.id)
 }
 
-/** Shares whose albums are read on a timer as well as on pings, since a ping may never arrive. */
+/** Shares whose albums and libraries are read on a timer as well as on pings, since a ping may never arrive. */
 export const acceptedShares = (db: Db) => (db.prepare('SELECT id FROM remote_share WHERE accepted_at IS NOT NULL').all() as { id: string }[]).map((r) => r.id)
 
 /** A photo from another server, as this server keeps it: the owner's own marks gone, only its file name. */
@@ -288,11 +336,16 @@ function apply(db: Db, shareId: string, events: FeedEvent[]): { again: boolean; 
         db.prepare("UPDATE remote_share SET cursor = '0', updated_at = ? WHERE id = ?").run(Date.now(), shareId)
         return { again: true, stale, gone: false }
       }
-      if (event.type === 'AlbumDeleteV1') {
+      if (event.type === 'AlbumDeleteV1' || event.type === 'PartnerDeleteV1') {
         drop(db, share)
         return { again: false, stale, gone: true }
       }
-      if (event.type === 'AlbumV1') {
+      if (event.type === 'PartnerV1') {
+        if (share.kind !== 'library') continue
+        db.prepare('UPDATE remote_share SET name = ?, since = ?, updated_at = ? WHERE id = ?').run(event.data.person.name, event.data.since, Date.now(), shareId)
+        recordChangeFor(db, lib, shareId, 'upsert', 'partner')
+      } else if (event.type === 'AlbumV1') {
+        if (share.kind !== 'album') continue
         db.prepare('UPDATE remote_share SET album = ?, name = ?, access = ?, updated_at = ? WHERE id = ?').run(
           JSON.stringify(event.data),
           event.data.name,
@@ -328,19 +381,19 @@ function apply(db: Db, shareId: string, events: FeedEvent[]): { again: boolean; 
       } else if (event.type === 'CursorV1') cursor = event.cursor
     }
     db.prepare('UPDATE remote_share SET cursor = ? WHERE id = ?').run(cursor, shareId)
-    if (changed) recordChangeFor(db, lib, shareId, 'upsert', 'remote_share')
+    if (changed && share.kind === 'album') recordChangeFor(db, lib, shareId, 'upsert', 'remote_share')
     return { again: false, stale, gone: false }
   })()
 }
 
 /**
- * The 'pull' job: reads a share's album from its server, from the cursor, exactly as a phone reads
- * its own feed. A server that no longer knows the grant took the album away, if it is Imagery that
- * says so.
+ * The 'pull' job: reads a share's album or library from its server, from the cursor, exactly as a
+ * phone reads its own feed. A server that no longer knows the grant took it away, if it is Imagery
+ * that says so.
  */
 export async function pull(fed: Federation, db: Db, dataDir: string, shareId: string): Promise<void> {
   if (!fed.enabled()) return
-  for (let round = 0; round < 3; round++) {
+  for (let round = 0; round < PULL_ROUNDS; round++) {
     const share = loadShare(db, shareId)
     if (!share?.accepted_at) return
     const res = await fed.request(`${share.server}${federation.feed(share.grant_id)}?cursor=${encodeURIComponent(share.cursor)}`, 'GET')
@@ -355,20 +408,70 @@ export async function pull(fed: Federation, db: Db, dataDir: string, shareId: st
       return
     }
     if (!res.ok) throw new Error(`${share.server} answered ${res.status}`)
-    const events = (await capped(res, FEED_MAX_BYTES))
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => FeedEvent.parse(JSON.parse(line)))
-    const done = apply(db, shareId, events)
-    if (done.gone) forgetShare(dataDir, shareId)
-    else for (const id of done.stale) forget(dataDir, shareId, id)
-    if (!done.again) return
+    const read = await readPages(res, (events) => {
+      const done = apply(db, shareId, events)
+      if (done.gone) forgetShare(dataDir, shareId)
+      else for (const id of done.stale) forget(dataDir, shareId, id)
+      return done.gone ? 'gone' : done.again ? 'again' : null
+    })
+    if (read === 'done' || read === 'gone') return
   }
 }
 
-/** More than any album's feed: a server sending more is not to be read to the end. */
+/** Requests one pull makes at most: a library's first read can take several. */
+const PULL_ROUNDS = 20
+
+/** What one request of a pull reads before it asks again from the last cursor. */
 const FEED_MAX_BYTES = 256 * 1024 * 1024
 
+/** More than any line of a feed: a server sending more is not to be read to the end. */
+const LINE_MAX_BYTES = 16 * 1024 * 1024
+
+/**
+ * Reads a feed as it arrives, handing `take` each page as its cursor comes, so what was read is kept
+ * however long the feed runs. Past `FEED_MAX_BYTES` it stops, for the next request to go on from the
+ * last cursor; `take` stops it too, when what it applied says so.
+ */
+async function readPages(res: Response, take: (events: FeedEvent[]) => 'gone' | 'again' | null): Promise<'done' | 'more' | 'gone' | 'again'> {
+  const reader = res.body?.getReader()
+  if (!reader) return 'done'
+  const decoder = new TextDecoder()
+  let pending = ''
+  let page: FeedEvent[] = []
+  let size = 0
+  let pages = 0
+  for (;;) {
+    const { value, done } = await reader.read()
+    if (done) break
+    size += value.length
+    pending += decoder.decode(value, { stream: true })
+    const lines = pending.split('\n')
+    pending = lines.pop()!
+    if (size > FEED_MAX_BYTES || pending.length > LINE_MAX_BYTES) {
+      await reader.cancel()
+      if (pages === 0 || pending.length > LINE_MAX_BYTES) throw new Error('the server sent more than any page of a feed holds')
+      return 'more'
+    }
+    for (const line of lines) {
+      if (!line) continue
+      const event = FeedEvent.parse(JSON.parse(line))
+      page.push(event)
+      if (event.type !== 'CursorV1' && event.type !== 'ResetRequiredV1') continue
+      const said = take(page)
+      page = []
+      pages++
+      if (said) {
+        await reader.cancel()
+        return said
+      }
+    }
+  }
+  pending += decoder.decode()
+  if (pending) page.push(FeedEvent.parse(JSON.parse(pending)))
+  return (page.length && take(page)) || 'done'
+}
+
+/** A response's body as text, refused past `max` bytes: any server can send anything. */
 export async function capped(res: Response, max: number): Promise<string> {
   const reader = res.body?.getReader()
   if (!reader) return ''
@@ -380,7 +483,7 @@ export async function capped(res: Response, max: number): Promise<string> {
     size += value.length
     if (size > max) {
       await reader.cancel()
-      throw new Error('the album’s server sent more than any album holds')
+      throw new Error('the server sent more than this server reads from it')
     }
     chunks.push(value)
   }
@@ -421,10 +524,15 @@ function remoteAssetRow(db: Db, viewer: Viewer, id: string): (RemoteAssetRow & S
 
 const assetOf = (row: { id: string; share_id: string; data: string }): AssetV1 => ({ ...(JSON.parse(row.data) as AssetV1), id: row.id, libraryId: row.share_id })
 
-/** A photo from an album on another server, as the account's devices are shown it. */
+/**
+ * A photo from an album on another server, as the account's devices are shown it; from a library, a
+ * partner's photo, in the account's Photos where it chose.
+ */
 export function remoteAssetFor(db: Db, viewer: Viewer, id: string): AssetV1 | null {
   const row = remoteAssetRow(db, viewer, id)
-  return row ? assetOf({ id: row.asset_id, share_id: row.id, data: row.data }) : null
+  if (!row) return null
+  const asset = assetOf({ id: row.asset_id, share_id: row.id, data: row.data })
+  return row.kind === 'library' ? { ...asset, albumOnly: row.in_photos !== 1, partner: true } : asset
 }
 
 function photosOf(db: Db, shareId: string): AssetV1[] {
@@ -475,7 +583,7 @@ function albumOf(db: Db, share: ShareRow): AlbumV1 {
 /** The account has read why its photos were refused: the album stops saying so. */
 export function dismissRefusals(db: Db, viewer: Viewer, id: string): void {
   db.transaction(() => {
-    const share = ownShare(db, viewer, id, true)
+    const share = ownShare(db, viewer, id, true, 'album')
     if (db.prepare('DELETE FROM remote_refusal WHERE share_id = ?').run(share.id).changes) {
       recordChangeFor(db, [libraryOf(db, share.user_id)], share.id, 'upsert', 'remote_share')
     }
@@ -485,7 +593,7 @@ export function dismissRefusals(db: Db, viewer: Viewer, id: string): void {
 /** An accepted album from another server, as the account's devices are shown it. */
 export function remoteAlbumFor(db: Db, viewer: Viewer, id: string): AlbumV1 | null {
   const share = loadShare(db, id)
-  return share?.user_id === viewer.userId && share.accepted_at !== null ? albumOf(db, share) : null
+  return share?.user_id === viewer.userId && share.accepted_at !== null && share.kind === 'album' ? albumOf(db, share) : null
 }
 
 /** An invitation as the account's devices are shown it. */
@@ -527,6 +635,7 @@ export function remoteShares(db: Db, viewer: Viewer): { shared: AlbumSummary[]; 
       invites.push(inviteOf(share))
       continue
     }
+    if (share.kind !== 'album') continue
     const album = albumOf(db, share)
     const shown = shownIn(db, viewer, album)
     const newest = shown[0]
@@ -542,6 +651,85 @@ export function remoteShares(db: Db, viewer: Viewer): { shared: AlbumSummary[]; 
   }
   return { shared, invites }
 }
+
+/** A library from another server as the account's devices are shown it: a partner's, theirs. */
+function partnerOf(share: ShareRow): PartnerV1 {
+  return { id: share.id, library: 'theirs', libraryId: share.id, person: ownerOf(share), since: share.since, inPhotos: share.in_photos === 1 }
+}
+
+/** An accepted library from another server, as the account's devices are shown it. */
+export function remotePartnerFor(db: Db, viewer: Viewer, id: string): PartnerV1 | null {
+  const share = loadShare(db, id)
+  return share?.user_id === viewer.userId && share.accepted_at !== null && share.kind === 'library' ? partnerOf(share) : null
+}
+
+/** The libraries from other servers shared with the account, with what each holds for a card. */
+export function remoteLibraries(db: Db, viewer: Viewer): PartnerLibrary[] {
+  const rows = db.prepare(`${SHARE} WHERE s.user_id = ? AND s.kind = 'library' AND s.accepted_at IS NOT NULL ORDER BY s.created_at, s.rowid`).all(viewer.userId) as ShareRow[]
+  return rows.map((share) => {
+    const held = db
+      .prepare(
+        `SELECT count(*) AS count, (SELECT id FROM remote_asset WHERE share_id = @id ORDER BY taken_local DESC, id DESC LIMIT 1) AS cover
+         FROM remote_asset WHERE share_id = @id`,
+      )
+      .get({ id: share.id }) as { count: number; cover: string | null }
+    return { ...partnerOf(share), count: held.count, coverId: held.cover }
+  })
+}
+
+/** The account's library from someone on another server, by the id it knows them by. */
+export function libraryShareOf(db: Db, viewer: Viewer, personId: string): string | null {
+  const row = db
+    .prepare("SELECT id FROM remote_share WHERE user_id = ? AND owner_id = ? AND kind = 'library' AND accepted_at IS NOT NULL")
+    .get(viewer.userId, personId) as { id: string } | undefined
+  return row?.id ?? null
+}
+
+/** The libraries from other servers the account has in its Photos. */
+export const librariesInPhotos = (db: Db, viewer: Viewer) =>
+  (
+    db.prepare("SELECT id FROM remote_share WHERE user_id = ? AND kind = 'library' AND accepted_at IS NOT NULL AND in_photos = 1").all(viewer.userId) as {
+      id: string
+    }[]
+  ).map((r) => r.id)
+
+/** Puts a library from another server in the account's Photos, or keeps it on its own page: its photos are sent again as they are now shown. */
+export function setLibraryView(db: Db, viewer: Viewer, id: string, inPhotos: boolean): PartnerV1 {
+  return db.transaction(() => {
+    const share = ownShare(db, viewer, id, true, 'library')
+    if ((share.in_photos === 1) !== inPhotos) {
+      db.prepare('UPDATE remote_share SET in_photos = ?, updated_at = ? WHERE id = ?').run(inPhotos ? 1 : 0, Date.now(), id)
+      const lib = [libraryOf(db, share.user_id)]
+      for (const { id: assetId } of db.prepare('SELECT id FROM remote_asset WHERE share_id = ?').all(id) as { id: string }[]) {
+        recordChangeFor(db, lib, assetId, 'upsert', 'remote_asset')
+      }
+      recordChangeFor(db, lib, id, 'upsert', 'partner')
+    }
+    return remotePartnerFor(db, viewer, id)!
+  })()
+}
+
+/** A row of a library from another server, for the lists the server answers itself: its timeline, map and search. */
+export interface RemoteRow {
+  id: string
+  share_id: string
+  data: string
+}
+
+/** The photos of these shares that the account's devices hold, newest first, each with the day it was taken for a range. */
+export function remoteRows(db: Db, shareIds: string[], from?: string, to?: string): RemoteRow[] {
+  if (!shareIds.length) return []
+  const range = from !== undefined ? 'AND taken_local >= ? AND taken_local < ?' : ''
+  return db
+    .prepare(
+      `SELECT id, share_id, data FROM remote_asset WHERE share_id IN (SELECT value FROM json_each(?)) ${range} ORDER BY taken_local DESC, id DESC`,
+    )
+    .all(JSON.stringify(shareIds), ...(from !== undefined ? [from, to] : [])) as RemoteRow[]
+}
+
+/** Whose each share is, by its owner's name. */
+export const shareOwnerName = (db: Db, shareId: string) =>
+  (db.prepare('SELECT p.name FROM remote_share s JOIN remote_person p ON p.id = s.owner_id WHERE s.id = ?').get(shareId) as { name: string } | undefined)?.name
 
 export type RemoteMediaKind = 'thumbnail' | 'preview' | 'original' | 'paired-video'
 
@@ -593,7 +781,7 @@ export async function remoteMedia(fed: Federation, db: Db, dataDir: string, view
  * added; anything else is the owner's. Returns why it was refused, or null.
  */
 export function applyRemoteAlbumOp(db: Db, viewer: Viewer, op: AlbumOp, enqueue: (kind: JobKind, id: string) => void): string | null {
-  const share = ownShare(db, viewer, op.albumId, true)
+  const share = ownShare(db, viewer, op.albumId, true, 'album')
   if (share.access !== 'add' || (op.type !== 'AddToAlbum' && op.type !== 'RemoveFromAlbum')) return "only the album's owner can do that"
   const ids = JSON.stringify([...new Set(op.assetIds)])
   if (op.type === 'AddToAlbum') {
@@ -786,7 +974,7 @@ export async function saveRemote(fed: Federation, db: Db, uploads: Uploads, user
     const limit = new Transform({
       transform(chunk: Buffer, _, done) {
         size += chunk.length
-        done(size > ORIGINAL_MAX_BYTES ? new HttpError(502, 'the album’s server sent more than any photo holds') : null, chunk)
+        done(size > ORIGINAL_MAX_BYTES ? new HttpError(502, 'the photo’s server sent more than any photo holds') : null, chunk)
       },
     })
     await pipeline(Readable.fromWeb(res.body as never), limit, createWriteStream(to))
@@ -811,15 +999,20 @@ interface RemotePersonEntry {
   instance: string
 }
 
-/** The file an account's albums from other servers are kept in, enough to read them again after a rebuild. */
+/** The file an account's albums and libraries from other servers are kept in, enough to read them again after a rebuild. */
 interface RemoteFile {
   imagery: 'remote'
   version: 1
   shares: {
     owner: RemotePersonEntry
     grant: string
+    /** `library` for a whole library; absent for an album. */
+    kind?: 'library'
     name: string
     access: PersonAccess
+    /** A library's: from which day its photos are shared, and whether the account has them in its Photos. */
+    since?: string | null
+    inPhotos?: boolean
     /** When the account accepted, or null while it is an invitation. */
     accepted: string | null
     /** The account's own photos it added, by path, and the album's server's id for each once it has it. */
@@ -841,8 +1034,10 @@ export function writeRemoteFile(db: Db, root: string, libraryId: string): void {
   const shares = (db.prepare(`${SHARE} WHERE s.user_id = ? ORDER BY s.created_at, s.rowid`).all(library.owner_id) as ShareRow[]).map((share) => ({
     owner: { address: share.address, name: share.owner_name, server: share.server, instance: share.instance },
     grant: share.grant_id,
+    ...(share.kind === 'library' && { kind: 'library' as const }),
     name: share.name,
     access: share.access,
+    ...(share.kind === 'library' && { since: share.since, inPhotos: share.in_photos === 1 }),
     accepted: share.accepted_at === null ? null : new Date(share.accepted_at).toISOString(),
     added: added.all(share.id) as { photo: string; origin: string | null }[],
   }))
@@ -881,6 +1076,9 @@ function readRemoteFile(abs: string): RemoteFile | null {
         .filter((s) => typeof s === 'object' && s !== null && person(s.owner) && text(s.grant) && text(s.name) && access(s.access))
         .map((s) => ({
           ...s,
+          kind: s.kind === 'library' ? ('library' as const) : undefined,
+          since: text(s.since) && /^\d{4}-\d{2}-\d{2}$/.test(s.since) ? s.since : null,
+          inPhotos: s.inPhotos === true,
           accepted: text(s.accepted) ? s.accepted : null,
           added: (Array.isArray(s.added) ? s.added : []).filter((a) => typeof a === 'object' && a !== null && text(a.photo)).map((a) => ({ photo: a.photo, origin: text(a.origin) ? a.origin : null })),
         })),
@@ -892,7 +1090,7 @@ function readRemoteFile(abs: string): RemoteFile | null {
 }
 
 /**
- * Reads the accounts' albums from other servers back from the folder, for a database rebuilt from it:
+ * Reads the accounts' albums and libraries from other servers back from the folder, for a database rebuilt from it:
  * run after a scan, and again when an account is made. Only adds, and never while the account's file
  * is about to be written: a share the database lacks then is one just left. Each album is read again
  * from its server from the start.
@@ -926,14 +1124,16 @@ export function importRemoteFiles(db: Db, root: string, libraries: LibraryRow[])
         const id = uuidv7()
         const now = Date.now()
         const accepted = share.accepted === null ? null : Date.parse(share.accepted) || now
+        const kind: ShareKind = share.kind ?? 'album'
         db.prepare(
-          'INSERT INTO remote_share (id, user_id, owner_id, grant_id, name, access, accepted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        ).run(id, owner, personId, share.grant, share.name, share.access, accepted, now, now)
+          `INSERT INTO remote_share (id, user_id, owner_id, grant_id, kind, name, access, since, in_photos, accepted_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(id, owner, personId, share.grant, kind, share.name, share.access, share.since ?? null, share.inPhotos ? 1 : 0, accepted, now, now)
         for (const [i, a] of share.added.entries()) {
           const asset = photo.get(a.photo, library.id) as { id: string } | undefined
           if (asset) db.prepare('INSERT OR IGNORE INTO remote_contribution (share_id, asset_id, origin_id, added_at) VALUES (?, ?, ?, ?)').run(id, asset.id, a.origin, now + i)
         }
-        recordChangeFor(db, lib, id, 'upsert', accepted === null ? 'invite' : 'remote_share')
+        recordChangeFor(db, lib, id, 'upsert', entityOf({ kind, accepted_at: accepted }))
         if (accepted !== null) queueJob(db, 'pull', id)
       }
     })()

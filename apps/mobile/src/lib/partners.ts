@@ -7,7 +7,7 @@ import { database } from '@/core/db'
 import { savePartner } from '@/core/sync'
 import { timelineChanged, useTimelineGeneration } from './library'
 
-/** A library shared whole between this account and someone on the server (docs/SHARING.md → Partners). */
+/** A library shared whole between this account and someone on the server or another (docs/SHARING.md → Partners). */
 export interface Partner {
   id: string
   /** Whose library it is: the account's own, shared with `person`, or `person`'s, shared with the account. */
@@ -18,6 +18,8 @@ export interface Partner {
   since: string | null
   /** The partner's photos are in the Library, not only on their library's page. */
   inPhotos: boolean
+  /** The account's own, with someone on another server who hasn't accepted it yet. */
+  pending: boolean
 }
 
 interface PartnerRow {
@@ -27,6 +29,7 @@ interface PartnerRow {
   person: string
   since: string | null
   in_photos: number
+  pending: number
 }
 
 const partnerOf = (row: PartnerRow): Partner => ({
@@ -36,6 +39,7 @@ const partnerOf = (row: PartnerRow): Partner => ({
   person: JSON.parse(row.person) as Person,
   since: row.since,
   inPhotos: row.in_photos === 1,
+  pending: row.pending === 1,
 })
 
 function readPartners(): { yours: Partner[]; theirs: Partner[] } {
@@ -130,11 +134,34 @@ export async function shareLibrary(person: Person, since: string | null): Promis
   }
 }
 
+/**
+ * Shares the account's whole library with an address, here or on another server, where it waits for
+ * them to accept, and says so.
+ */
+export async function shareLibraryWith(address: string, since: string | null): Promise<boolean> {
+  const server = serverClient()
+  if (!server) return false
+  const typed = address.trim().toLowerCase()
+  try {
+    const partner = await server.sharePartnerAddress(typed, since)
+    savePartner(partner)
+    timelineChanged()
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+    if (partner.pending) Alert.alert(`Invited ${partner.person.name}`, `${partner.person.name} sees your library once they accept it.`)
+    return true
+  } catch (error) {
+    failed(`Couldn’t Share with ${typed}`, error)
+    return false
+  }
+}
+
 export function confirmStopSharing(partner: Partner): void {
-  Alert.alert(`Stop Sharing with ${partner.person.name}?`, `Your photos leave ${partner.person.name}’s Imagery. What they saved stays theirs.`, [
+  const title = partner.pending ? `Withdraw the Invitation to ${partner.person.name}?` : `Stop Sharing with ${partner.person.name}?`
+  const message = partner.pending ? undefined : `Your photos leave ${partner.person.name}’s Imagery. What they saved stays theirs.`
+  Alert.alert(title, message, [
     { text: 'Cancel', style: 'cancel' },
     {
-      text: 'Stop Sharing',
+      text: partner.pending ? 'Withdraw' : 'Stop Sharing',
       style: 'destructive',
       onPress: async () => {
         const server = serverClient()

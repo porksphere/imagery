@@ -1794,8 +1794,12 @@ a.quiet {
   padding: 8px 10px;
 }
 
-.partner-add select:first-child {
+.partner-add input:first-child {
   flex: 1 1 200px;
+}
+
+.partner-error {
+  padding: 0 16px 10px;
 }
 
 .partner-add input[type='date'] {

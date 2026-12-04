@@ -6,8 +6,8 @@ by link. Sharing an album between accounts on one server is built on the server,
 app (2026-12-03). Partner sharing on one server is built on the server, the web and the app
 (2026-12-03). Sharing an album with someone on another server is built on the server, adding photos
 and Save to Library included (2026-12-03), and so is joining an album from its link, on this
-server or another, from the web and the app (2026-12-04). It extends
-[ARCHITECTURE.md](ARCHITECTURE.md).
+server or another, from the web and the app (2026-12-04), and so is partner sharing with someone
+on another server (2026-12-04). It extends [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## What people want to do
 
@@ -151,7 +151,8 @@ naming it makes it one of your albums. Turning off its last link removes it; the
 ### Partners, as built
 
 Google Photos' partner sharing and Immich's, put together: a whole library shared view-only with
-someone on the same server, as a family shares one between two phones.
+someone on the same server, as a family shares one between two phones. With someone on another
+server it is the same, asked about first (Partners between servers, below).
 
 - **A grant per partner:** a `partner` row, the library shared and the account it is shared with,
   with an optional `since` day (photos taken on it or after, by `taken_local`). One account can
@@ -468,7 +469,46 @@ alice@…" label.
   The account's server rebuilt reads each album again from the start, under ids of its own. A key
   lost with the database is a new one, which the album's server finds within a minute, and the
   public address is entered again, since it is a setting the database holds.
-- **Not yet:** partner sharing across servers.
+
+### Partners between servers
+
+A whole library shared with someone on another server, as Partners above has it on one: the same
+photos from the same day on, in their library's view or in their Photos as they choose, read the way
+an album from afar is read. Everything an album between servers does that isn't about adding photos
+holds here too, by the same requests: the outbox, pings and pulls, the media through the partner's
+own server, Save to Library, the off switch, blocking, and the folder.
+
+- **Sharing:** Partner sharing takes an address as well as someone here
+  (`POST /api/partners` with `address` and `since`). One here is an account here, shared at once.
+  Any other is found as an album's person is and given a `remote_partner` grant, invited until their
+  server accepts (`POST /federation/v1/partners`, a `FederatedPartnerInvite`), and listed under
+  `yours` as `pending` until then. `PUT` and `DELETE /api/partners/:id` change the day or stop, by
+  the person's id here, as for an account here.
+- **Their invitation** is a `remote_share` of kind `library`, and their devices get an `InviteV1`
+  with `kind: 'library'`, named for its owner; Accept, Decline and Decline and Block are the album's
+  (decided 11), and Accept answers with a `PartnerV1` rather than an album. Someone accepted before
+  is accepted again at once. **One library a person:** a newer grant from the same person replaces
+  the share this server had of their library, and what was kept of it.
+- **Reading it:** accepted, the grant has a feed of its own on the sharer's server (`fed:<grant>`),
+  which starts with a `PartnerV1` for the library and then every photo it shows, and from then on
+  follows the library as a partner's feed on one server does (`partnersOf` names the grant's feed
+  beside the partners here): a photo archived, trashed or before the day leaves, one taken after it
+  arrives, the day changed sends the library again. The feed is pinged and pulled as an album's,
+  and the pull applies it a page at a time, so a library larger than one request's 256 MB comes in
+  over several requests, each picking up from the last page kept.
+- **On the partner's devices** it is a `PartnerV1` (`library: 'theirs'`, the grant's share as its
+  `libraryId`) and its photos `AssetV1`s that are `shared` and `partner`, under ids of this server's
+  own, as an album's from afar are. With `inPhotos` off they are `albumOnly` and listed by
+  `GET /api/partners/:id/buckets` as a partner's library here is; on, they join the partner's
+  timeline, map and search (`PhotoScope.remote`), and each says whose it is (`sharedBy`).
+- **Stopping:** the sharer stops (told as a revocation), the partner stops seeing it (told as
+  leaving), or either server blocks the other: the photos and what was kept of them leave the
+  partner's server, as an album from afar does.
+- **In the folder:** the sharer's `.imagery/partners/<account>.json` lists the people elsewhere
+  under `remote`, each with the grant they hold, and the partner's `.imagery/remote/<account>.json`
+  lists the library among its shares, with its day and whether it is in their Photos
+  (docs/LIBRARY.md). Either database rebuilt keeps the same grant; the partner's server reads the
+  library again from the start.
 
 ### Joining from a link
 
@@ -530,9 +570,9 @@ federation ships later.
    media cache, contributions copied in. (Built on the server: discovery, signatures, invitations,
    pull with pings, the media cache, contributions, Save to Library, leaving and revoking, and the
    folder's record of all of it; on the web and the app, sharing by address, invitations and
-   albums from elsewhere; and joining an album from its link, on this server or another.)
-6. **Later:** partner sharing across servers, verified-email guests, publishing public albums to the
-   fediverse.
+   albums from elsewhere; joining an album from its link, on this server or another; and partner
+   sharing with someone on another server.)
+6. **Later:** verified-email guests, publishing public albums to the fediverse.
 
 Steps 1 to 4 need no trust between servers and cover most real use. Step 5 is the large one. The
 conformance suite gets a second server in Docker to test it: an invite, a contribution while one
@@ -571,6 +611,10 @@ server is offline, a revocation, a version mismatch.
 13. **A link is a way in, not the membership (2026-12-04).** Joining from a link makes someone a
     member as an invitation accepted does, and turning the link off later keeps them. Only a link
     that already gives the originals can be joined.
+14. **A partner elsewhere is asked first, and holds one library of each person (2026-12-04).** A
+    whole library is more than an album, so it follows decided 11 as an album does, rather than
+    the trust an account on your own server gets. A person shares one library, so a second grant
+    from them is their library shared again, and replaces the first.
 
 ## Sources
 

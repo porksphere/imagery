@@ -9,6 +9,9 @@ import { toast } from './toast.tsx'
 
 const items = (n: number) => (n === 1 ? '1 item' : `${n.toLocaleString()} items`)
 
+/** What an invitation offers: an album by its name, or someone's whole library. */
+const offered = (invite: InviteV1) => (invite.kind === 'library' ? `${invite.owner.name}’s library` : `“${invite.name}”`)
+
 function AlbumCard({ album }: { album: AlbumSummary }) {
   const sharedBy = album.owner !== undefined
   return (
@@ -27,16 +30,16 @@ function AlbumCard({ album }: { album: AlbumSummary }) {
   )
 }
 
-/** An album someone on another server wants to share, to accept, decline, or decline and block them. */
+/** An album or a whole library someone on another server wants to share, to accept, decline, or decline and block them. */
 function Invitation({ invite, onBlock }: { invite: InviteV1; onBlock: () => void }) {
   const [busy, setBusy] = useState(false)
   const answer = async (accept: boolean) => {
     setBusy(true)
     try {
-      if (accept) navigate(`/albums/${await acceptInvite(invite.id)}`)
+      if (accept) navigate(await acceptInvite(invite.id))
       else {
         await declineInvite(invite.id, false)
-        toast(`Declined “${invite.name}”`)
+        toast(`Declined ${offered(invite)}`)
       }
     } catch (err) {
       toast(`Couldn't answer: ${err instanceof Error ? err.message : String(err)}`)
@@ -47,11 +50,13 @@ function Invitation({ invite, onBlock }: { invite: InviteV1; onBlock: () => void
     <li>
       <Mail size={20} aria-hidden="true" />
       <span className="invite-text">
-        <strong>{invite.name}</strong>
+        <strong>{invite.kind === 'library' ? offered(invite) : invite.name}</strong>
         <small>
           {invite.owner.name}
-          {invite.owner.address && ` (${invite.owner.address})`} wants to share an album with you
-          {invite.access === 'add' ? ', and lets you add photos' : ''}
+          {invite.owner.address && ` (${invite.owner.address})`}
+          {invite.kind === 'library'
+            ? ' wants to share their library with you. You choose whether it joins your Photos'
+            : ` wants to share an album with you${invite.access === 'add' ? ', and lets you add photos' : ''}`}
         </small>
       </span>
       <button className="quiet small" onClick={onBlock} disabled={busy}>
@@ -68,7 +73,7 @@ function Invitation({ invite, onBlock }: { invite: InviteV1; onBlock: () => void
 }
 
 /**
- * Albums people on other servers want to share, first, waiting for an answer; then every album as a
+ * Albums and libraries people on other servers want to share, first, waiting for an answer; then every album as a
  * card, the most recently changed first, and a card that makes a new one; then the albums others
  * share with this one.
  */
@@ -125,8 +130,8 @@ export function AlbumsPage({ isAdmin }: { isAdmin: boolean }) {
           title={wholeServer ? `Block ${blocking.server}?` : `Block ${blocking.owner.address ?? blocking.owner.name}?`}
           message={
             wholeServer
-              ? `“${blocking.name}” is declined, and nothing anyone on ${blocking.server} shares reaches anyone here. Albums shared with people there end, and what they added leaves them. ${blocking.server} isn’t told.`
-              : `“${blocking.name}” is declined, and nothing ${blocking.owner.name} shares with you from now on reaches you.`
+              ? `${offered(blocking)} is declined, and nothing anyone on ${blocking.server} shares reaches anyone here. What is shared with people there ends, and what they added leaves it. ${blocking.server} isn’t told.`
+              : `${offered(blocking)} is declined, and nothing ${blocking.owner.name} shares with you from now on reaches you.`
           }
           confirm={wholeServer ? 'Decline and Block Server' : 'Decline and Block'}
           onClose={() => setBlocking(null)}

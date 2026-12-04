@@ -519,6 +519,37 @@ const migrations: string[] = [
     PRIMARY KEY (share_id, asset_id)
   );
   `,
+  `
+  -- Partner sharing between servers (docs/SHARING.md → Partners between servers). A library here
+  -- shared whole with someone on another server, invited until their server accepts it, then read
+  -- through a feed of its own as an album's grant is, 'fed:<id>'.
+  CREATE TABLE remote_partner (
+    id TEXT PRIMARY KEY,
+    library_id TEXT NOT NULL REFERENCES library(id) ON DELETE CASCADE,
+    person_id TEXT NOT NULL REFERENCES remote_person(id),
+    since TEXT,
+    accepted_at INTEGER,
+    created_at INTEGER NOT NULL,
+    UNIQUE (library_id, person_id)
+  );
+  CREATE TRIGGER remote_partner_added AFTER INSERT ON remote_partner BEGIN ${queueFromTrigger('partners', 'SELECT NEW.library_id AS id')} END;
+  CREATE TRIGGER remote_partner_changed AFTER UPDATE OF since, accepted_at ON remote_partner
+  BEGIN ${queueFromTrigger('partners', 'SELECT NEW.library_id AS id')} END;
+  CREATE TRIGGER remote_partner_gone AFTER DELETE ON remote_partner BEGIN ${queueFromTrigger('partners', 'SELECT OLD.library_id AS id')} END;
+
+  -- A library on another server shared with an account here is a share as an album is, its photos
+  -- read and kept the same way; the account chooses whether they are in its Photos.
+  ALTER TABLE remote_share ADD COLUMN kind TEXT NOT NULL DEFAULT 'album' CHECK (kind IN ('album', 'library'));
+  ALTER TABLE remote_share ADD COLUMN since TEXT;
+  ALTER TABLE remote_share ADD COLUMN in_photos INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE remote_asset ADD COLUMN taken_local TEXT GENERATED ALWAYS AS (json_extract(data, '$.takenLocal')) VIRTUAL;
+  CREATE INDEX remote_asset_taken ON remote_asset (share_id, taken_local);
+  DROP TRIGGER remote_share_changed;
+  CREATE TRIGGER remote_share_changed AFTER UPDATE OF name, access, accepted_at, since, in_photos ON remote_share
+  WHEN OLD.name IS NOT NEW.name OR OLD.access IS NOT NEW.access OR OLD.accepted_at IS NOT NEW.accepted_at
+    OR OLD.since IS NOT NEW.since OR OLD.in_photos IS NOT NEW.in_photos
+  BEGIN ${queueFromTrigger('remote', 'SELECT id FROM library WHERE owner_id = NEW.user_id')} END;
+  `,
 ]
 
 /**
@@ -608,11 +639,15 @@ export function audienceOf(db: Db, entity: string, id: string): string[] {
 /** The feed another server reads for a grant of an album here. */
 export const grantFeed = (grantId: string) => `fed:${grantId}`
 
-const PARTNERS = 'SELECT l.id AS lib FROM partner p JOIN library l ON l.owner_id = p.user_id WHERE p.library_id = ?'
+const PARTNERS = `SELECT l.id AS lib FROM partner p JOIN library l ON l.owner_id = p.user_id WHERE p.library_id = @id
+  UNION SELECT 'fed:' || r.id FROM remote_partner r WHERE r.library_id = @id AND r.accepted_at IS NOT NULL`
 
-/** The libraries of everyone a library is shared with whole: found by the library, so a photo gone for good still reaches them. */
+/**
+ * The libraries of everyone a library is shared with whole, and the feeds of those on other servers:
+ * found by the library, so a photo gone for good still reaches them.
+ */
 export function partnersOf(db: Db, libraryId: string): string[] {
-  return (cached(db, PARTNERS).all(libraryId) as { lib: string }[]).map((r) => r.lib)
+  return (cached(db, PARTNERS).all({ id: libraryId }) as { lib: string }[]).map((r) => r.lib)
 }
 
 export function recordChange(db: Db, libraryId: string, entityId: string, op: 'upsert' | 'delete', entity = 'asset'): void {

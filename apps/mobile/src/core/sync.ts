@@ -136,26 +136,28 @@ export function onFeedApplied(listener: () => void): () => void {
 /** A library shared whole, this account's with someone or someone's with this account. */
 export function savePartner(partner: PartnerV1): void {
   database().runSync(
-    'INSERT OR REPLACE INTO partner (id, library, library_id, person, since, in_photos) VALUES (?, ?, ?, ?, ?, ?)',
+    'INSERT OR REPLACE INTO partner (id, library, library_id, person, since, in_photos, pending) VALUES (?, ?, ?, ?, ?, ?, ?)',
     partner.id,
     partner.library,
     partner.libraryId,
     JSON.stringify(partner.person),
     partner.since,
     partner.inPhotos ? 1 : 0,
+    partner.pending ? 1 : 0,
   )
 }
 
-/** An album someone on another server wants to share, until it is answered. */
+/** An album or a whole library someone on another server wants to share, until it is answered. */
 export function saveInvite(invite: InviteV1): void {
   database().runSync(
-    'INSERT OR REPLACE INTO invite (id, name, owner, access, created_at, server) VALUES (?, ?, ?, ?, ?, ?)',
+    'INSERT OR REPLACE INTO invite (id, name, owner, access, created_at, server, kind) VALUES (?, ?, ?, ?, ?, ?, ?)',
     invite.id,
     invite.name,
     JSON.stringify(invite.owner),
     invite.access,
     invite.createdAt,
     invite.server ?? null,
+    invite.kind ?? null,
   )
 }
 

@@ -6,24 +6,26 @@ import type { Library } from '../library/library.ts'
 import { blockedBy, type Federation, hostOf } from './federation.ts'
 import { endGrantsTo } from './home.ts'
 import { dropSharesFrom, forgetShare } from './member.ts'
+import { endPartnerGrantsTo } from './partners.ts'
 
 /** The servers this one shares with or has blocked, by host, as Settings → Other servers lists them. */
 export function knownServers(db: Db): FederatedServer[] {
   const servers = new Map<string, FederatedServer>()
   const entry = (host: string) => {
     let found = servers.get(host)
-    if (!found) servers.set(host, (found = { host, sharedTo: 0, sharedFrom: 0, blockedAt: null }))
+    if (!found) servers.set(host, (found = { host, sharedTo: 0, sharedFrom: 0, librariesTo: 0, librariesFrom: 0, blockedAt: null }))
     return found
   }
-  const counted = (sql: string) => db.prepare(sql).all() as { server: string; n: number }[]
-  for (const { server, n } of counted('SELECT p.server, count(DISTINCT g.album_id) AS n FROM remote_grant g JOIN remote_person p ON p.id = g.person_id GROUP BY p.server')) {
-    const host = hostOf(server)
-    if (host) entry(host).sharedTo += n
+  const count = (key: 'sharedTo' | 'sharedFrom' | 'librariesTo' | 'librariesFrom', sql: string) => {
+    for (const { server, n } of db.prepare(sql).all() as { server: string; n: number }[]) {
+      const host = hostOf(server)
+      if (host) entry(host)[key]! += n
+    }
   }
-  for (const { server, n } of counted('SELECT p.server, count(*) AS n FROM remote_share s JOIN remote_person p ON p.id = s.owner_id GROUP BY p.server')) {
-    const host = hostOf(server)
-    if (host) entry(host).sharedFrom += n
-  }
+  count('sharedTo', 'SELECT p.server, count(DISTINCT g.album_id) AS n FROM remote_grant g JOIN remote_person p ON p.id = g.person_id GROUP BY p.server')
+  count('sharedFrom', "SELECT p.server, count(*) AS n FROM remote_share s JOIN remote_person p ON p.id = s.owner_id WHERE s.kind = 'album' GROUP BY p.server")
+  count('librariesTo', 'SELECT p.server, count(DISTINCT g.library_id) AS n FROM remote_partner g JOIN remote_person p ON p.id = g.person_id GROUP BY p.server')
+  count('librariesFrom', "SELECT p.server, count(*) AS n FROM remote_share s JOIN remote_person p ON p.id = s.owner_id WHERE s.kind = 'library' GROUP BY p.server")
   for (const { host, blocked_at } of db.prepare('SELECT host, blocked_at FROM blocked_server').all() as { host: string; blocked_at: number }[]) {
     entry(host).blockedAt = blocked_at
   }
@@ -31,10 +33,10 @@ export function knownServers(db: Db): FederatedServer[] {
 }
 
 /**
- * Blocks a server and every host under it, and says nothing to it: the albums shared with people
- * there end, as if each were taken out (what they added leaves with them), the albums and
- * invitations from there leave the accounts here, and what was waiting to be sent there is not
- * sent. From then on it can't be shared with, and what it asks is answered as if nothing were here.
+ * Blocks a server and every host under it, and says nothing to it: the albums and libraries shared
+ * with people there end, as if each were taken out (what they added leaves with them), the albums,
+ * libraries and invitations from there leave the accounts here, and what was waiting to be sent there
+ * is not sent. From then on it can't be shared with, and what it asks is answered as if nothing were here.
  */
 export function blockServer(fed: Federation, db: Db, folder: Library, dataDir: string, server: string, enqueue: (kind: JobKind, id: string) => void): void {
   const host = hostOf(server)
@@ -46,6 +48,7 @@ export function blockServer(fed: Federation, db: Db, folder: Library, dataDir: s
     db.prepare('INSERT INTO blocked_server (host, blocked_at) VALUES (?, ?) ON CONFLICT (host) DO NOTHING').run(host, Date.now())
     const blocked = (s: string) => blockedBy(db, s) !== null
     endGrantsTo(db, folder, blocked, enqueue)
+    endPartnerGrantsTo(db, blocked)
     const shares = dropSharesFrom(db, blocked)
     for (const { id, server: to } of db.prepare('SELECT id, server FROM outbox').all() as { id: number; server: string }[]) {
       if (blocked(to)) db.prepare('DELETE FROM outbox WHERE id = ?').run(id)

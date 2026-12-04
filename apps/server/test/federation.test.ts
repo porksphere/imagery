@@ -15,15 +15,21 @@ import {
   type InviteV1,
   type JoinPreview,
   type KeySet,
+  type MapPoints,
   type Op,
+  type PartnerList,
+  type PartnerV1,
   type SavedAsset,
   type Session,
+  type SearchResults,
   type ShareLink,
+  type TimelineBucket,
   type TimelineBuckets,
   type WellKnown,
 } from '@imagery/contracts'
 import { REMOTE_CONTRIBUTION_LIMITS } from '../src/federation/home.ts'
-import { acceptedShares, unsentContributions } from '../src/federation/member.ts'
+import { acceptedShares, importRemoteFiles, unsentContributions } from '../src/federation/member.ts'
+import { importPartnersFiles } from '../src/partners.ts'
 import { sendLater } from '../src/federation/outbox.ts'
 import type { Server } from '../src/server.ts'
 import { type Harness, harness, makePhoto, outside } from './helpers.ts'
@@ -490,7 +496,7 @@ describe('an album shared with someone on another server', () => {
     await as(b, bob, () => b.json('POST', api.albumPeople(BOBS), { address: 'alice@a.test', access: 'view' }))
     await settle()
     const shareId = [...(await bobs()).albums.keys()][0]!
-    assert.deepEqual((await a.json<FederationSettings>('GET', api.federationSettings)).servers, [{ host: 'b.test', sharedTo: 1, sharedFrom: 1, blockedAt: null }])
+    assert.deepEqual((await a.json<FederationSettings>('GET', api.federationSettings)).servers, [{ host: 'b.test', sharedTo: 1, sharedFrom: 1, librariesTo: 0, librariesFrom: 0, blockedAt: null }])
     assert.equal((await a.json<AlbumList>('GET', api.albums)).invites?.[0]?.server, 'b.test')
 
     await a.json('POST', api.users, { name: 'Dana', password: 'fourth horse' })
@@ -687,6 +693,150 @@ describe('an album shared with someone on another server', () => {
     await b.json('POST', api.blockedServers, { server: 'a.test' })
     assert.equal((await preview({ link: view.url })).status, 403)
     await b.request('DELETE', `${api.blockedServers}/a.test`)
+    await settle()
+  })
+
+  it('shares a whole library with someone on another server, who chooses whether it is in their Photos', async () => {
+    await b.json('POST', api.users, { name: 'Gus', password: 'seventh horse' })
+    const gus = await signIn(b, 'Gus', 'seventh horse')
+    const name = (x: AssetV1) => x.path.split('/').pop()!
+    /** Alice's own photos in her Photos, by file name, from a day on. */
+    const alices = async (since: string) =>
+      [...(await a.assets()).values()].filter((x) => !x.shared && !x.albumOnly && !x.archived && x.deletedAt === null && x.takenLocal >= since).map(name).sort()
+    /** What Gus's devices hold of the libraries shared with him, having followed his feed from the start. */
+    const guss = async () => {
+      const partners = new Map<string, PartnerV1>()
+      const photos = new Map<string, AssetV1>()
+      for (const e of (await as(b, gus, () => b.feed())).events) {
+        if (e.type === 'PartnerV1') partners.set(e.data.id, e.data)
+        if (e.type === 'PartnerDeleteV1') partners.delete(e.data.id)
+        if (e.type === 'AssetV1' && e.data.partner) photos.set(e.data.id, e.data)
+        if (e.type === 'AssetDeleteV1') photos.delete(e.data.id)
+      }
+      return { partners, photos, names: [...photos.values()].map(name).sort() }
+    }
+    const gusLists = () => as(b, gus, () => b.json<PartnerList>('GET', api.partners))
+    const june = await alices('2026-06-01')
+    assert.ok(june.length >= 3)
+
+    // An invitation first, which Gus answers.
+    const shared = await a.json<PartnerV1>('POST', api.partners, { address: 'gus@b.test', since: '2026-06-01' })
+    assert.deepEqual([shared.library, shared.person.address, shared.since, shared.pending], ['yours', 'gus@b.test', '2026-06-01', true])
+    await settle()
+    const invite = (await as(b, gus, () => b.json<AlbumList>('GET', api.albums))).invites!.find((i) => i.kind === 'library')!
+    assert.deepEqual([invite.name, invite.owner.address, invite.server], ['Alice', 'alice@a.test', 'a.test'])
+    assert.deepEqual((await gusLists()).theirs, [])
+    assert.equal((await guss()).photos.size, 0)
+    const accepted = await as(b, gus, () => b.json<PartnerV1>('POST', `${api.invite(invite.id)}/accept`))
+    assert.deepEqual([accepted.library, accepted.person.address, accepted.inPhotos], ['theirs', 'alice@a.test', false])
+    await settle()
+
+    // Her photos from that day on reach his devices as a partner's, out of his Photos.
+    let now = await guss()
+    assert.deepEqual(now.names, june)
+    const partner = [...now.partners.values()][0]!
+    assert.deepEqual([partner.library, partner.libraryId, partner.since, partner.inPhotos], ['theirs', accepted.libraryId, '2026-06-01', false])
+    assert.ok([...now.photos.values()].every((x) => x.albumOnly && x.shared && x.libraryId === partner.libraryId && !x.favorite))
+    const library = (await gusLists()).theirs[0]!
+    assert.deepEqual([library.count, library.person.name], [june.length, 'Alice'])
+    assert.ok(!(await a.json<PartnerList>('GET', api.partners)).yours.find((p) => p.person.address === 'gus@b.test')!.pending, 'accepted on her side')
+    const alice = library.person.id
+    const page = await as(b, gus, () => b.json<TimelineBuckets>('GET', api.partnerBuckets(alice)))
+    assert.deepEqual(page.buckets, [{ month: '2026-06', count: june.length }])
+    const month = await as(b, gus, () => b.json<TimelineBucket>('GET', api.partnerBucket(alice, '2026-06')))
+    assert.deepEqual(new Set(month.sharedBy), new Set(['Alice']))
+    assert.deepEqual((await as(b, gus, () => b.json<TimelineBuckets>('GET', api.buckets))).buckets, [], 'not in his Photos')
+    const thumb = await as(b, gus, () => b.request('GET', `/api/assets/${month.ids[0]}/thumbnail`))
+    assert.equal(thumb.status, 200)
+    assert.equal(thumb.headers.get('content-type'), 'image/webp')
+
+    // In his Photos, they are in his timeline and search, and his devices hear so.
+    assert.equal((await as(b, gus, () => b.json<PartnerV1>('PUT', api.partnerView(alice), { inPhotos: true }))).inPhotos, true)
+    assert.deepEqual((await as(b, gus, () => b.json<TimelineBuckets>('GET', api.buckets))).buckets, [{ month: '2026-06', count: june.length }])
+    const found = await as(b, gus, () => b.json<SearchResults>('GET', `${api.search}?q=porto`))
+    assert.deepEqual(found.assets.map(name).sort(), june.filter((n) => n.includes('porto')))
+    assert.ok(found.assets.every((x) => x.partner && !x.albumOnly))
+    assert.equal((await as(b, gus, () => b.json<MapPoints>('GET', api.map))).ids.length, 0, 'none of them says where it was taken')
+    assert.ok([...(await guss()).photos.values()].every((x) => !x.albumOnly))
+
+    // She shares from an earlier day, and archives one: his devices follow.
+    const onA = (await a.json<PartnerList>('GET', api.partners)).yours.find((p) => p.person.address === 'gus@b.test')!.person.id
+    assert.equal((await a.json<PartnerV1>('PUT', api.partner(onA), { since: '2026-05-01' })).since, '2026-05-01')
+    const porto2 = [...(await a.assets()).values()].find((x) => name(x) === 'porto2.jpg')!
+    await send(a, { type: 'SetArchived', opId: opId(), assetId: porto2.id, value: true })
+    await settle()
+    now = await guss()
+    assert.deepEqual(now.names, await alices('2026-05-01'))
+    assert.ok(!now.names.includes('porto2.jpg'))
+    assert.equal([...now.partners.values()][0]!.since, '2026-05-01')
+    await send(a, { type: 'SetArchived', opId: opId(), assetId: porto2.id, value: false })
+    await settle()
+
+    // He saves one into his own library.
+    const one = [...(await guss()).photos.values()].find((x) => name(x) === 'porto1.jpg')!
+    const saved = await as(b, gus, () => b.json<SavedAsset>('POST', api.saveAsset(one.id)))
+    assert.equal(saved.already, false)
+    await b.settle()
+    assert.equal((await as(b, gus, () => b.assets())).get(saved.assetId)?.checksum, one.checksum)
+
+    // Both folders say so, and either database rebuilt reads it back: the grant keeps its id.
+    const grant = a.server.db.prepare('SELECT id FROM remote_partner').get() as { id: string }
+    const alicesFile = JSON.parse(readFileSync(join(a.root, '.imagery', 'partners', 'Alice.json'), 'utf8')) as { remote: { address: string; grant: string; since: string }[] }
+    assert.deepEqual(alicesFile.remote.map((r) => [r.address, r.grant, r.since]), [['gus@b.test', grant.id, '2026-05-01']])
+    const gusFile = JSON.parse(readFileSync(join(b.root, '.imagery', 'remote', 'Gus.json'), 'utf8')) as {
+      shares: { kind?: string; grant: string; inPhotos?: boolean; since?: string }[]
+    }
+    assert.deepEqual(gusFile.shares.map((s) => [s.kind, s.grant, s.inPhotos, s.since]), [['library', grant.id, true, '2026-05-01']])
+    a.server.db.transaction(() => {
+      a.server.db.prepare('DELETE FROM remote_partner').run()
+      a.server.db.prepare("DELETE FROM job WHERE kind = 'partners'").run()
+    })()
+    importPartnersFiles(a.server.db, a.root, a.server.library.libraries())
+    assert.deepEqual(a.server.db.prepare('SELECT id, since, accepted_at IS NOT NULL AS accepted FROM remote_partner').get(), { id: grant.id, since: '2026-05-01', accepted: 1 })
+    b.server.db.transaction(() => {
+      b.server.db.prepare("DELETE FROM remote_share WHERE kind = 'library'").run()
+      b.server.db.prepare("DELETE FROM job WHERE kind = 'remote'").run()
+    })()
+    importRemoteFiles(b.server.db, b.root, b.server.library.libraries())
+    await settle()
+    now = await guss()
+    assert.deepEqual(now.names, await alices('2026-05-01'))
+    assert.ok([...now.photos.values()].every((x) => !x.albumOnly), 'still in his Photos')
+
+    // He stops seeing it, and her server hears.
+    const hers = (await gusLists()).theirs[0]!.person.id
+    await as(b, gus, () => b.request('DELETE', api.partnerView(hers)))
+    await settle()
+    now = await guss()
+    assert.deepEqual([now.partners.size, now.photos.size], [0, 0])
+    assert.ok(!(await a.json<PartnerList>('GET', api.partners)).yours.some((p) => p.person.address === 'gus@b.test'))
+
+    // Bob, accepted before, has it at once; she stops sharing, and it leaves him.
+    const toBob = await a.json<PartnerV1>('POST', api.partners, { address: 'bob@b.test', since: null })
+    await settle()
+    assert.deepEqual((await as(b, bob, () => b.json<PartnerList>('GET', api.partners))).theirs.map((p) => [p.person.address, p.count]), [
+      ['alice@a.test', (await alices('0000')).length],
+    ])
+    await a.request('DELETE', api.partner(toBob.person.id))
+    await settle()
+    assert.deepEqual((await as(b, bob, () => b.json<PartnerList>('GET', api.partners))).theirs, [])
+
+    // A blocked server's people lose it without a word, and its server lets it go.
+    await a.json<PartnerV1>('POST', api.partners, { address: 'bob@b.test', since: null })
+    await settle()
+    assert.equal((await as(b, bob, () => b.json<PartnerList>('GET', api.partners))).theirs.length, 1)
+    await a.json('POST', api.blockedServers, { server: 'b.test' })
+    assert.deepEqual((await a.json<PartnerList>('GET', api.partners)).yours.filter((p) => p.person.address?.endsWith('@b.test')), [])
+    assert.equal(outbox(a, 'https://b.test'), 0, 'not told')
+    for (const id of acceptedShares(b.server.db)) b.server.jobs.enqueue('pull', id)
+    await settle()
+    assert.deepEqual((await as(b, bob, () => b.json<PartnerList>('GET', api.partners))).theirs, [])
+    await a.request('DELETE', `${api.blockedServers}/b.test`)
+
+    // An address here is an account here.
+    const fern = await a.json<PartnerV1>('POST', api.partners, { address: 'fern@a.test', since: null })
+    assert.deepEqual([fern.person.name, fern.pending], ['Fern', undefined])
+    await a.request('DELETE', api.partner(fern.person.id))
     await settle()
   })
 

@@ -21,7 +21,7 @@ import {
 } from './api.ts'
 import { ConfirmDialog, FormDialog } from './Dialog.tsx'
 import { dayTitle, formatBytes } from './format.ts'
-import { refreshPartners, shareLibrary, showInPhotos, stopSeeing, stopSharingLibrary, usePartners } from './partners.ts'
+import { refreshPartners, shareLibrary, shareLibraryWith, showInPhotos, stopSeeing, stopSharingLibrary, usePartners } from './partners.ts'
 import { linkTo } from './router.ts'
 import { copyText } from './ShareDialog.tsx'
 import { toast } from './toast.tsx'
@@ -338,41 +338,63 @@ export function SettingsPage({ user }: { user: User }) {
 const failed = (what: string) => (err: unknown) => toast(`Couldn't ${what}: ${err instanceof Error ? err.message : String(err)}`)
 
 /**
- * The account's whole library shared with people on this server, from a day on or all of it, and the
- * libraries others share with it, each in Photos or only on its own page as the account chooses.
+ * The account's whole library shared with people on this server or another, from a day on or all of
+ * it, and the libraries others share with it, each in Photos or only on its own page as the account
+ * chooses.
  */
 function PartnerSharing() {
   const partners = usePartners()
   const [everyone, setEveryone] = useState<Person[] | null>(null)
+  const [address, setAddress] = useState<string | null>(null)
   const [adding, setAdding] = useState('')
   const [from, setFrom] = useState<'all' | 'day'>('all')
   const [day, setDay] = useState('')
+  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    void fetchPeople().then(({ people }) => setEveryone(people))
+    void fetchPeople().then(({ people, you }) => {
+      setEveryone(people)
+      setAddress(you?.address ?? null)
+    })
     void refreshPartners().catch(() => {})
   }, [])
 
   if (!partners || !everyone) return null
-  // The only account on the server has nobody here to share with.
-  if (everyone.length === 0 && partners.theirs.length === 0) return null
+  // The only account on a server with no public address has nobody to share with.
+  if (everyone.length === 0 && !address && partners.theirs.length === 0 && partners.yours.length === 0) return null
   const others = everyone.filter((p) => !partners.yours.some((y) => y.person.id === p.id))
   const since = from === 'day' ? day : null
+  const share = () => {
+    const typed = adding.trim()
+    if (!typed || (from === 'day' && !day)) return
+    const here = others.find((p) => p.name.toLowerCase() === typed.toLowerCase() || p.address === typed.toLowerCase())
+    if (!here && !typed.includes('@')) return setError(`Nobody here is called ${typed}. For someone on another server, type their address, like name@photos.example.com.`)
+    setError(null)
+    const shared = here ? shareLibrary(here.id, since).then(() => ({ name: here.name, pending: false })) : shareLibraryWith(typed, since).then((p) => ({ name: p.person.name, pending: p.pending ?? false }))
+    shared
+      .then(({ name, pending }) => {
+        toast(pending ? `Invited ${name}. They see your library once they accept.` : `${name} sees your library now`)
+        setAdding('')
+      })
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+  }
   return (
     <>
       <Section
         title="Partner sharing"
-        footer="Your whole library, for someone on this server, as a family shares one: they see your photos from the day you choose, never your archive or your trash, and can't change anything. They choose whether your photos join their own."
+        footer={`Your whole library, for someone on this server or another, as a family shares one: they see your photos from the day you choose, never your archive or your trash, and can't change anything. They choose whether your photos join their own.${address ? ` For someone on another Imagery server, type their address; yours is ${address}.` : ''}`}
       >
         {partners.yours.map((p) => (
           <Row key={p.id} label={p.person.name}>
+            {p.person.address && <small>{p.person.address}</small>}
+            {p.pending && <span className="person-tag">Invited</span>}
             {p.since ? `Photos from ${dayTitle(p.since)}` : 'All photos'}
             <span className="spacer" />
             <button
               className="quiet small"
               onClick={() =>
                 stopSharingLibrary(p.person.id)
-                  .then(() => toast(`${p.person.name} no longer sees your library`))
+                  .then(() => toast(p.pending ? `${p.person.name} is no longer invited` : `${p.person.name} no longer sees your library`))
                   .catch(failed('stop sharing'))
               }
             >
@@ -380,44 +402,50 @@ function PartnerSharing() {
             </button>
           </Row>
         ))}
-        {others.length > 0 && (
+        {(others.length > 0 || address) && (
           <form
             className="settings-form partner-add"
             onSubmit={(e) => {
               e.preventDefault()
-              const person = others.find((p) => p.id === adding)
-              if (!person || (from === 'day' && !day)) return
-              shareLibrary(person.id, since)
-                .then(() => {
-                  toast(`${person.name} sees your library now`)
-                  setAdding('')
-                })
-                .catch(failed('share your library'))
+              share()
             }}
           >
-            <select value={adding} onChange={(e) => setAdding(e.target.value)} aria-label="Person to share your library with">
-              <option value="">Share your library with…</option>
+            <input
+              list="partner-people"
+              value={adding}
+              onChange={(e) => {
+                setAdding(e.target.value)
+                setError(null)
+              }}
+              placeholder={!address ? 'Share your library with…' : others.length > 0 ? 'Name or address' : 'Address, like name@photos.example.com'}
+              aria-label="Person to share your library with"
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <datalist id="partner-people">
               {others.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
+                <option key={p.id} value={p.name}>
+                  {p.address ?? ''}
                 </option>
               ))}
-            </select>
+            </datalist>
             <select value={from} onChange={(e) => setFrom(e.target.value as 'all' | 'day')} aria-label="Which photos">
               <option value="all">All photos</option>
               <option value="day">Photos from a day on</option>
             </select>
             {from === 'day' && <input type="date" value={day} onChange={(e) => setDay(e.target.value)} aria-label="The first day" required />}
-            <button type="submit" className="primary" disabled={!adding || (from === 'day' && !day)}>
+            <button type="submit" className="primary" disabled={!adding.trim() || (from === 'day' && !day)}>
               Share
             </button>
           </form>
         )}
+        {error && <p className="error partner-error">{error}</p>}
       </Section>
       {partners.theirs.length > 0 && (
         <Section title="Libraries shared with you" footer="A library in your Photos shows beside your own photos, in the map and in search, with its own page in the sidebar either way.">
           {partners.theirs.map((p) => (
             <Row key={p.id} label={p.person.name}>
+              {p.person.address && <small>{p.person.address}</small>}
               <a {...linkTo(`/partners/${p.person.id}`)}>{p.count === 1 ? '1 item' : `${p.count.toLocaleString()} items`}</a>
               <span className="spacer" />
               <label className="toggle">
@@ -447,6 +475,7 @@ function PartnerSharing() {
 }
 
 const albumCount = (n: number) => (n === 1 ? '1 album' : `${n} albums`)
+const libraryCount = (n: number) => (n === 1 ? '1 library' : `${n} libraries`)
 
 /** What a block would end, for the dialog that asks first. */
 function blockMessage(server: FederatedServer | undefined, host: string): string {
@@ -454,6 +483,8 @@ function blockMessage(server: FederatedServer | undefined, host: string): string
     server?.sharedTo &&
       `${albumCount(server.sharedTo)} shared with people there ${server.sharedTo === 1 ? 'ends' : 'end'}, and what they added leaves ${server.sharedTo === 1 ? 'it' : 'them'}`,
     server?.sharedFrom && `${albumCount(server.sharedFrom)} from there ${server.sharedFrom === 1 ? 'leaves' : 'leave'} everyone here`,
+    server?.librariesTo && `${libraryCount(server.librariesTo)} shared with people there ${server.librariesTo === 1 ? 'ends' : 'end'}`,
+    server?.librariesFrom && `${libraryCount(server.librariesFrom)} from there ${server.librariesFrom === 1 ? 'leaves' : 'leave'} everyone here`,
   ].filter(Boolean)
   return `${ends.length ? `${ends.join('; ')}. ` : ''}Nothing more from ${host} or anything under it reaches anyone here, and nobody here can share with it. It isn’t told.`
 }
@@ -479,7 +510,12 @@ function OtherServers({ settings, onChanged }: { settings: FederationSettings; o
     }
   }
   const shared = (server: FederatedServer) =>
-    [server.sharedTo && `${albumCount(server.sharedTo)} shared there`, server.sharedFrom && `${albumCount(server.sharedFrom)} from there`]
+    [
+      server.sharedTo && `${albumCount(server.sharedTo)} shared there`,
+      server.sharedFrom && `${albumCount(server.sharedFrom)} from there`,
+      server.librariesTo && `${libraryCount(server.librariesTo)} shared there`,
+      server.librariesFrom && `${libraryCount(server.librariesFrom)} from there`,
+    ]
       .filter(Boolean)
       .join(' · ')
   const target = blocking?.trim().toLowerCase().replace(/^.*@/, '').replace(/^https?:\/\//, '').replace(/[/:].*$/, '') ?? ''
@@ -487,7 +523,7 @@ function OtherServers({ settings, onChanged }: { settings: FederationSettings; o
     <>
       <Section
         title="Other servers"
-        footer="People here can share albums with people on other Imagery servers, which check what this one sends against its key; a new key is made every 90 days, and can be made now if it may have been copied. Blocking a server ends what is shared with it either way, and it isn’t told."
+        footer="People here can share albums and their libraries with people on other Imagery servers, which check what this one sends against its key; a new key is made every 90 days, and can be made now if it may have been copied. Blocking a server ends what is shared with it either way, and it isn’t told."
       >
         <Row label="Share with other servers">
           <span className="spacer" />

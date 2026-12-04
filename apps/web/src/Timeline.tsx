@@ -192,7 +192,7 @@ export function Timeline({ partner }: { partner?: PartnerLibrary }) {
         ) : partner ? (
           <>
             <div className="album-title">
-              <h1>{partner.person.name}</h1>
+              <h1 title={partner.person.address ?? undefined}>{partner.person.name}</h1>
               <span className="hint">
                 {partner.count === 1 ? '1 item' : `${partner.count.toLocaleString()} items`} · Their library, shared with you
                 {partner.since ? ` from ${dayTitle(partner.since)}` : ''}

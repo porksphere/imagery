@@ -105,11 +105,15 @@ Between servers).
 
 ## Partners
 
-Google Photos' partner sharing: your whole library shown to someone on the server.
+Google Photos' partner sharing: your whole library shown to someone on the server, or on another
+server by their address.
 
 - **What they see:** your photos from the day you choose, or all of them; never your archive, your
   trash, or what guests added through a link. They can look, play, download and Save to Library,
-  and change nothing. There is no accepting: someone on your own server is trusted.
+  and change nothing. Someone on your own server is trusted, so there is no accepting; someone on
+  another server gets an invitation first, as for an album ("Alice’s Library", Accept, Decline,
+  Block), and you see them as Invited until they accept. Someone they accepted before is accepted
+  again at once.
 - **Where they see them:** on your library's own page, and in their Photos (with the map and search)
   only if they turn on Show in Photos. A partner's photo never has your favorite.
 - **Stopping:** you Stop Sharing, or they Stop Seeing; either way your photos leave their Photos and
@@ -117,13 +121,20 @@ Google Photos' partner sharing: your whole library shown to someone on the serve
 
 ### Web
 
-- **Settings → Partner Sharing:** each person you share with, "All photos" or "Photos from 3 May
-  2026", with Stop sharing; then Share Your Library With…, All Photos or Photos From a Day On (a
-  date), and Share. **Libraries Shared With You** below it: each person, their count linking to the
-  page, a Show in Photos checkbox and Stop seeing. Nothing shows to the only account on a server.
+- **Settings → Partner Sharing:** each person you share with, their address under someone
+  elsewhere, Invited until they accept, "All photos" or "Photos from 3 May 2026", with Stop
+  sharing; then one field for a name or an address (people here suggested as you type), All Photos
+  or Photos From a Day On (a date), and Share. A name nobody here has asks for an address; an error
+  from the other server shows under the field. The footer gives your own address. **Libraries
+  Shared With You** below it: each person, their address under someone elsewhere, their count
+  linking to the page, a Show in Photos checkbox and Stop seeing. Nothing shows to the only account
+  on a server with no public address.
+- **Albums → invitations:** a library from someone elsewhere is listed with the albums waiting,
+  as "Alice’s library", "Alice (alice@a.example) wants to share their library with you. You choose
+  whether it joins your Photos". Accept opens the library's page.
 - **The sidebar** lists each library shared with you first under Shared With You, a people icon,
   the person's name and the count, at `/partners/<their id>`.
-- **A partner's page:** "Alice", with "4 items · Their library, shared with you from 3 May 2026",
+- **A partner's page:** "Alice" (the address on hover), with "4 items · Their library, shared with you from 3 May 2026",
   Select, Show in Photos and Stop seeing (confirmed); the months as Photos lays them out. In the
   viewer a partner's photo has Save to Library and no heart, and in Photos, the map and search it
   says "Shared by Alice". Select in Photos offers Save to Library for partners' photos, and Share,
@@ -132,14 +143,21 @@ Google Photos' partner sharing: your whole library shown to someone on the serve
 ### iOS
 
 - **The account sheet → Partner Sharing,** above Sign Out: each person you share with, their name
-  and "All Photos" or "From 3 May 2026", whose row's action sheet offers Change Which Photos… and
-  Stop Sharing (confirmed, saying what they saved stays theirs); then Add Partner…, an action sheet
-  of the server's other accounts and then which photos: All Photos, From Today On, From 2026 On,
-  From a Year Ago, or Another Day… (typed as 2024-01-31). The footer says what they see. With no
-  one else on the server it says so. **Shared With You** follows: each library shared with you,
-  with a Show in Library switch.
+  and "All Photos" or "From 3 May 2026", or "Invited" until someone elsewhere accepts, whose row's
+  action sheet (titled with their address where they have one) offers Change Which Photos… and
+  Stop Sharing (confirmed, saying what they saved stays theirs), or Withdraw Invitation; then Add
+  Partner…, an action sheet of the server's other accounts and Someone on Another Server…, which
+  asks for the address in an alert (straight away when there is no one else here), and then which
+  photos: All Photos, From Today On, From 2026 On, From a Year Ago, or Another Day… (typed as
+  2024-01-31). Someone invited gets an alert saying they see it once they accept. The footer says
+  what they see and gives your own address. With no one to share with it says so. **Shared With
+  You** follows: each library shared with you, with a Show in Library switch.
 - **Collections → Shared With You** lists each library shared with you first, as "Alice’s Library"
-  with its newest photo as the cover and a people badge.
+  with its newest photo as the cover and a people badge. A library someone elsewhere wants to
+  share is an invitation, first there as an album's is: "Alice’s Library" over their address and an
+  envelope; its action sheet says they want to share their library, that it can join your Library,
+  and offers Accept, Decline and Decline and Block (and Block Server for an admin). Accept opens
+  the library.
 - **A partner's library:** "Alice’s Library" as the title, "120 Items · From 3 May 2026" under it,
   the photos as the Library's grid lays them out, and the ⋯ menu's Show in Library (checked while
   on) and Stop Seeing (confirmed; goes back to Collections). Empty, it says "Alice has no photos to

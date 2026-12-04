@@ -1,6 +1,6 @@
-import type { PartnerList } from '@imagery/contracts'
+import type { PartnerList, PartnerV1 } from '@imagery/contracts'
 import { useSyncExternalStore } from 'react'
-import { leavePartner, partners as fetchPartners, setPartnerView, sharePartner, unsharePartner } from './api.ts'
+import { leavePartner, partners as fetchPartners, setPartnerView, sharePartner, sharePartnerAddress, unsharePartner } from './api.ts'
 import { libraryChanged } from './library.ts'
 
 let list: PartnerList | null = null
@@ -34,6 +34,13 @@ export function refreshPartners(): Promise<void> {
 export async function shareLibrary(userId: string, since: string | null): Promise<void> {
   await sharePartner(userId, since)
   await refreshPartners()
+}
+
+/** Shares the library with an address, here or on another server, where it waits for them to accept. */
+export async function shareLibraryWith(address: string, since: string | null): Promise<PartnerV1> {
+  const shared = await sharePartnerAddress(address, since)
+  await refreshPartners()
+  return shared
 }
 
 export async function stopSharingLibrary(userId: string): Promise<void> {

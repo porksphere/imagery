@@ -20,8 +20,9 @@ Everything grouped: Apple Photos' Collections tab (iOS 26/27) is the reference.
     Album asks for a name and opens the new album. An album's bar menu renames it or deletes it
     (its photos stay in the library); in Select, its trash button offers Remove from Album or
     Delete, as Photos' does;
-  - **Shared With You:** libraries partners on the server share with this account ("Alice’s
-    Library"), then albums people there share with it, with the owner's name on each card, then
+  - **Shared With You:** invitations from people on other servers first (an album, or someone's
+    whole library), then libraries partners on the server or another share with this account
+    ("Alice’s Library"), then albums people share with it, with the owner's name on each card, then
     albums other people shared by link and opened here, with or without a server of this iPhone's
     own (spec/screens/sharing.md), each read from its link's server;
   - **On This iPhone:** the iPhone's own albums, from the photo library, to look at only;

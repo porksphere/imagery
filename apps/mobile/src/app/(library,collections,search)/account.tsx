@@ -4,7 +4,7 @@ import { SymbolView } from 'expo-symbols'
 import { type ReactNode, useEffect, useState } from 'react'
 import { ActionSheetIOS, ActivityIndicator, Alert, PlatformColor, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
 import { serverClient, setupNeeded, signIn, signOut, useAccount } from '@/core/account'
-import { askSince, confirmStopSharing, type Partner, setShowInLibrary, shareLibrary, sinceTitle, usePartners } from '@/lib/partners'
+import { askSince, confirmStopSharing, type Partner, setShowInLibrary, shareLibrary, shareLibraryWith, sinceTitle, usePartners } from '@/lib/partners'
 import { diagnosticsReport } from '@/lib/diagnostics'
 import { checkPlacesNow, usePlacesStatus } from '@/lib/places'
 import * as Clipboard from 'expo-clipboard'
@@ -246,47 +246,83 @@ export default function AccountScreen() {
 
 /**
  * Partner sharing, as Google Photos offers it: the account's whole library for someone on the
- * server, from a day on or all of it, and the libraries others share with it, each in the Library
- * or only in Collections.
+ * server or another, from a day on or all of it, and the libraries others share with it, each in the
+ * Library or only in Collections.
  */
 function PartnerSharing() {
   const { yours, theirs } = usePartners()
   const [everyone, setEveryone] = useState<Person[] | null>(null)
+  const [you, setYou] = useState<Person | null>(null)
 
   useEffect(() => {
     serverClient()
       ?.people()
-      .then(({ people }) => setEveryone(people), () => setEveryone([]))
+      .then(
+        ({ people, you }) => {
+          setEveryone(people)
+          setYou(you ?? null)
+        },
+        () => setEveryone([]),
+      )
   }, [])
 
-  if (everyone === null || (everyone.length === 0 && yours.length === 0 && theirs.length === 0)) return null
+  const elsewhere = you?.address != null
+  if (everyone === null || (everyone.length === 0 && !elsewhere && yours.length === 0 && theirs.length === 0)) return null
   const others = everyone.filter((p) => !yours.some((y) => y.person.id === p.id))
 
   const change = (partner: Partner) =>
     ActionSheetIOS.showActionSheetWithOptions(
-      { title: partner.person.name, options: ['Change Which Photos…', 'Stop Sharing', 'Cancel'], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
+      {
+        title: partner.person.address ?? partner.person.name,
+        message: partner.pending ? 'Invited. They see your library once they accept it.' : undefined,
+        options: ['Change Which Photos…', partner.pending ? 'Withdraw Invitation' : 'Stop Sharing', 'Cancel'],
+        destructiveButtonIndex: 1,
+        cancelButtonIndex: 2,
+      },
       (index) => {
         if (index === 0) askSince(`Which Photos Does ${partner.person.name} See?`, (since) => void shareLibrary(partner.person, since))
         else if (index === 1) confirmStopSharing(partner)
       },
     )
-  const add = () =>
-    ActionSheetIOS.showActionSheetWithOptions(
-      { title: 'Share Your Library With', options: [...others.map((p) => p.name), 'Cancel'], cancelButtonIndex: others.length },
-      (index) => {
-        const person = others[index]
-        if (person) askSince(`Which Photos Does ${person.name} See?`, (since) => void shareLibrary(person, since))
-      },
+  const addByAddress = () =>
+    Alert.prompt(
+      'Someone on Another Server',
+      'Type their address, like name@photos.example.com. They see your library once they accept it.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Next',
+          onPress: (typed?: string) => {
+            const address = typed?.trim() ?? ''
+            if (!address) return
+            if (!address.includes('@')) return Alert.alert('That Isn’t an Address', 'An address looks like name@photos.example.com.')
+            askSince(`Which Photos Does ${address} See?`, (since) => void shareLibraryWith(address, since))
+          },
+        },
+      ],
+      'plain-text',
+      '',
+      'email-address',
     )
+  const add = () => {
+    if (others.length === 0) return addByAddress()
+    const options = [...others.map((p) => p.name), ...(elsewhere ? ['Someone on Another Server…'] : []), 'Cancel']
+    ActionSheetIOS.showActionSheetWithOptions({ title: 'Share Your Library With', options, cancelButtonIndex: options.length - 1 }, (index) => {
+      const person = others[index]
+      if (person) askSince(`Which Photos Does ${person.name} See?`, (since) => void shareLibrary(person, since))
+      else if (elsewhere && index === others.length) addByAddress()
+    })
+  }
+  const canAdd = others.length > 0 || elsewhere
 
   return (
     <>
       <Section
         title="Partner Sharing"
         footer={
-          everyone.length === 0
-            ? "There's no one else on this server yet. An admin adds people on the web app's Server page."
-            : 'Your whole library, for someone on this server: they see your photos from the day you choose, never your archive or your trash, and change nothing. They choose whether your photos join their own Library.'
+          !canAdd
+            ? "There's no one else on this server yet. An admin adds people on the web app's Server page, and sets the server's public address there to share with people on other servers."
+            : `Your whole library, for someone on this server or another: they see your photos from the day you choose, never your archive or your trash, and change nothing. They choose whether your photos join their own Library; someone on another server accepts it first.${you?.address ? ` Your address is ${you.address}.` : ''}`
         }
       >
         {yours.map((partner) => (
@@ -299,23 +335,18 @@ function PartnerSharing() {
             <Text style={styles.label} numberOfLines={1}>
               {partner.person.name}
             </Text>
-            <Text style={styles.value}>{sinceTitle(partner.since)}</Text>
+            <Text style={styles.value}>{partner.pending ? 'Invited' : sinceTitle(partner.since)}</Text>
             <SymbolView name="chevron.up.chevron.down" tintColor={PlatformColor('tertiaryLabel')} size={13} style={styles.chevron} />
           </Pressable>
         ))}
         <Pressable
           style={({ pressed }) => [styles.row, pressed && styles.pressed]}
           onPress={add}
-          disabled={others.length === 0}
+          disabled={!canAdd}
           accessibilityRole="button"
         >
-          <SymbolView
-            name="plus.circle.fill"
-            tintColor={others.length === 0 ? PlatformColor('tertiaryLabel') : PlatformColor('systemGreen')}
-            size={22}
-            style={styles.plus}
-          />
-          <Text style={[styles.label, others.length === 0 ? styles.off : styles.link]}>Add Partner…</Text>
+          <SymbolView name="plus.circle.fill" tintColor={canAdd ? PlatformColor('systemGreen') : PlatformColor('tertiaryLabel')} size={22} style={styles.plus} />
+          <Text style={[styles.label, canAdd ? styles.link : styles.off]}>Add Partner…</Text>
         </Pressable>
       </Section>
       {theirs.length > 0 && (

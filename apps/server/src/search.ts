@@ -2,6 +2,7 @@ import type { AssetKind, AssetV1, SearchResults } from '@imagery/contracts'
 import { listAlbums } from './albums.ts'
 import { loadAsset } from './assets.ts'
 import type { Db } from './db.ts'
+import { remoteAssetFor, remoteRows } from './federation/member.ts'
 import { baseOf } from './library/paths.ts'
 import { photosOf } from './partners.ts'
 import { assetFor, type Viewer } from './people.ts'
@@ -34,6 +35,8 @@ interface Row {
   favorite: number
   /** Whether the photo is in one of the viewer's own libraries, whose favorites are theirs. */
   own?: boolean
+  /** A partner's photo from another server, kept as its server sent it. */
+  remote?: boolean
 }
 
 type Test = (row: Row, words: string) => boolean
@@ -75,7 +78,26 @@ export function search(db: Db, viewer: Viewer, query: string): SearchResults {
        ORDER BY a.taken_local DESC, a.id DESC`,
     )
     .all(...scope.params) as Row[]
-  const matched: string[] = []
+  for (const r of remoteRows(db, scope.remote)) {
+    const a = JSON.parse(r.data) as AssetV1
+    rows.push({
+      id: r.id,
+      library_id: r.share_id,
+      path: a.path,
+      description: a.description,
+      camera: a.camera ?? null,
+      place_city: a.place?.city ?? null,
+      place_area: a.place?.area ?? null,
+      place_region: a.place?.region ?? null,
+      place_country: a.place?.country ?? null,
+      taken_local: a.takenLocal,
+      kind: a.kind,
+      favorite: 0,
+      remote: true,
+    })
+  }
+  if (scope.remote.length) rows.sort((a, b) => (a.taken_local === b.taken_local ? b.id.localeCompare(a.id) : b.taken_local.localeCompare(a.taken_local)))
+  const matched: Row[] = []
   for (const row of rows) {
     row.own = scope.own.has(row.library_id)
     const text = fold(
@@ -83,12 +105,12 @@ export function search(db: Db, viewer: Viewer, query: string): SearchResults {
         .filter(Boolean)
         .join(' '),
     )
-    if (tests.every((test) => test(row, text))) matched.push(row.id)
+    if (tests.every((test) => test(row, text))) matched.push(row)
   }
   const assets: AssetV1[] = []
-  for (const id of matched.slice(0, LIMIT)) {
-    const asset = loadAsset(db, id)
-    const shown = asset && assetFor(db, viewer, asset)
+  for (const row of matched.slice(0, LIMIT)) {
+    const asset = row.remote ? null : loadAsset(db, row.id)
+    const shown = row.remote ? remoteAssetFor(db, viewer, row.id) : asset && assetFor(db, viewer, asset)
     if (shown) assets.push(shown)
   }
   const whole = fold(query.trim())

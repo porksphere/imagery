@@ -1,6 +1,7 @@
 import type { AlbumSummary, InviteV1, Op } from '@imagery/contracts'
 import { useSyncExternalStore } from 'react'
 import { acceptInvite as accept, albums as fetchAlbums, change, declineInvite as decline, joinLink, newId, unsharePerson } from './api.ts'
+import { refreshPartners } from './partners.ts'
 
 interface State {
   albums: AlbumSummary[] | null
@@ -85,12 +86,19 @@ export async function removePerson(albumId: string, userId: string): Promise<voi
 
 export const setAlbumCover = (albumId: string, assetId: string | null) => apply([{ type: 'SetAlbumCover', opId: newId(), albumId, assetId }])
 
-/** Accepts an album from someone on another server; it is then shared with you like any other. */
+/**
+ * Accepts an album or a whole library from someone on another server, which is then shared with you
+ * like any other; answers the page it is on.
+ */
 export async function acceptInvite(id: string): Promise<string> {
-  const album = await accept(id)
+  const accepted = await accept(id)
   set({ invites: state.invites?.filter((i) => i.id !== id) ?? null })
+  if ('library' in accepted) {
+    await refreshPartners()
+    return `/partners/${accepted.person.id}`
+  }
   await refreshAlbums()
-  return album.id
+  return `/albums/${accepted.id}`
 }
 
 /** Joins the album of a link someone sent, on this server or another; it is then shared with you like any other. */
@@ -100,7 +108,7 @@ export async function joinAlbum(link: string, password?: string): Promise<string
   return album.id
 }
 
-/** Declines an album from someone on another server, with `block` anything more from them, and with `blockServer` from their server. */
+/** Declines an album or a library from someone on another server, with `block` anything more from them, and with `blockServer` from their server. */
 export async function declineInvite(id: string, block: boolean, blockServer = false): Promise<void> {
   await decline(id, block, blockServer)
   set({ invites: state.invites?.filter((i) => i.id !== id) ?? null })

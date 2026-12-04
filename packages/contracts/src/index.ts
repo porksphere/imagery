@@ -127,6 +127,11 @@ export const InviteV1 = z.object({
   createdAt: z.number().int(),
   /** The host of the server it came from, which an admin can block along with everyone on it. */
   server: z.string().optional(),
+  /**
+   * `library` for someone's whole library rather than an album (docs/SHARING.md → Partners between
+   * servers), whose name is then its owner's. Absent for an album.
+   */
+  kind: z.enum(['album', 'library']).optional(),
 })
 export type InviteV1 = z.infer<typeof InviteV1>
 
@@ -134,8 +139,9 @@ export type InviteV1 = z.infer<typeof InviteV1>
 export const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 
 /**
- * A whole library shared with someone on this server (docs/SHARING.md → Partners): yours with them,
- * or theirs with you. Their archive, their trash and what guests added to their albums stay theirs.
+ * A whole library shared with someone (docs/SHARING.md → Partners): yours with them, or theirs with
+ * you, on this server or between two. Their archive, their trash and what guests added to their
+ * albums stay theirs.
  */
 export const PartnerV1 = z.object({
   /** The grant's id: the shared library's and the partner's, together. */
@@ -149,6 +155,8 @@ export const PartnerV1 = z.object({
   since: Day.nullable(),
   /** Theirs: whether their photos are in your Photos too, which is yours to choose. */
   inPhotos: z.boolean(),
+  /** Yours, with someone on another server who hasn't accepted it yet. */
+  pending: z.boolean().optional(),
 })
 export type PartnerV1 = z.infer<typeof PartnerV1>
 
@@ -447,9 +455,17 @@ export type PartnerList = z.infer<typeof PartnerList>
 export const SharePartnerRequest = z.object({ since: Day.nullable() })
 export type SharePartnerRequest = z.infer<typeof SharePartnerRequest>
 
+/** Shares your library with someone by their address, here or on another server. */
+export const SharePartnerAddressRequest = z.object({ address: Address, since: Day.nullable() })
+export type SharePartnerAddressRequest = z.infer<typeof SharePartnerAddressRequest>
+
 /** Puts a partner's photos in your Photos, or keeps them in their library's view. */
 export const PartnerViewRequest = z.object({ inPhotos: z.boolean() })
 export type PartnerViewRequest = z.infer<typeof PartnerViewRequest>
+
+/** What an accepted invitation became: an album shared with you, or a partner's library. */
+export const AcceptedInvite = z.union([AlbumV1, PartnerV1])
+export type AcceptedInvite = z.infer<typeof AcceptedInvite>
 
 /** A photo saved from a shared album into your library: the copy that is yours. */
 export const SavedAsset = z.object({ assetId: z.string(), already: z.boolean() })
@@ -639,6 +655,10 @@ export const FederatedServer = z.object({
   sharedTo: z.number().int(),
   /** Albums from people on it that accounts here hold, invitations included. */
   sharedFrom: z.number().int(),
+  /** Libraries here shared with people on it, invitations included. */
+  librariesTo: z.number().int().optional(),
+  /** Libraries of people on it shared with accounts here, invitations included. */
+  librariesFrom: z.number().int().optional(),
   blockedAt: z.number().int().nullable(),
 })
 export type FederatedServer = z.infer<typeof FederatedServer>
@@ -721,15 +741,27 @@ export const FederatedInvite = z.object({
 })
 export type FederatedInvite = z.infer<typeof FederatedInvite>
 
-/** The receiving server's account accepts the album its grant shares. */
+/**
+ * A whole library shared with an account on the receiving server, from a day on or all of it. Its
+ * grant is read as an album's is, a feed of the library's photos that opens with a `PartnerV1`.
+ */
+export const FederatedPartnerInvite = z.object({
+  grant: z.string().max(100),
+  from: z.object({ address: Address, name: z.string().max(200) }),
+  to: z.string().max(200),
+  since: Day.nullable(),
+})
+export type FederatedPartnerInvite = z.infer<typeof FederatedPartnerInvite>
+
+/** The receiving server's account accepts the album, or the library, its grant shares. */
 export const FederatedAccept = z.object({ address: Address })
 export type FederatedAccept = z.infer<typeof FederatedAccept>
 
-/** These grants' albums changed: pull their feeds. A ping carries nothing, so a lost or forged one costs nothing. */
+/** These grants' albums or libraries changed: pull their feeds. A ping carries nothing, so a lost or forged one costs nothing. */
 export const FederatedPing = z.object({ grants: z.array(z.string().max(100)).min(1).max(1000) })
 export type FederatedPing = z.infer<typeof FederatedPing>
 
-/** The album's owner took the receiving server's account out of it. */
+/** The album's owner took the receiving server's account out of it, or stopped sharing their library with it. */
 export const FederatedRevoked = z.object({ grant: z.string().max(100) })
 export type FederatedRevoked = z.infer<typeof FederatedRevoked>
 
@@ -803,6 +835,8 @@ export const federation = {
   wellKnown: '/.well-known/imagery',
   keys: '/federation/v1/keys',
   invites: '/federation/v1/invites',
+  /** A library shared with an account on the receiving server, as `invites` shares an album. */
+  partnerInvites: '/federation/v1/partners',
   pings: '/federation/v1/pings',
   revoked: '/federation/v1/revoked',
   linkPreview: '/federation/v1/links/preview',
@@ -866,10 +900,11 @@ export const api = {
   albumPeople: (id: string) => `/api/albums/${id}/people`,
   /** DELETE: the photos an album from another server refused, dismissed. */
   albumRefused: (id: string) => `/api/albums/${id}/refused`,
-  /** An album someone on another server wants to share: POST …/accept, or …/decline. */
+  /** An album or a library someone on another server wants to share: POST …/accept, or …/decline. */
   invite: (id: string) => `/api/invites/${id}`,
   people: '/api/people',
   saveAsset: (id: string) => `/api/assets/${id}/save`,
+  /** GET both sides; POST shares your library with an address, here or on another server. */
   partners: '/api/partners',
   /** Your library shared with someone: PUT to share it, DELETE to stop. */
   partner: (userId: string) => `/api/partners/${userId}`,

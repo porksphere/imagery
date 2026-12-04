@@ -13,7 +13,7 @@ import { promptNewAlbum, type ServerAlbum, useServerAlbums, useSharedAlbums } fr
 import { linkCover, refreshLinks, useLinks } from '@/lib/share-links'
 import { type Partner, partnerTitle, usePartners } from '@/lib/partners'
 import { forgetOwnLinks, type JoinedLink, linkMedia, refreshLink, useJoinedLinks } from '@/lib/joined-links'
-import { answerInvite, refreshInvites, useInvites } from '@/lib/invites'
+import { answerInvite, inviteTitle, refreshInvites, useInvites } from '@/lib/invites'
 
 const SPACING = 10
 /** How much of the next card shows past the screen's edge, as in Photos, so a row reads as one that scrolls. */
@@ -67,16 +67,16 @@ function ServerAlbumTile({ album, size }: { album: ServerAlbum; size: number }) 
   )
 }
 
-/** An album someone on another server wants to share: nothing of it shows until it is accepted. */
+/** An album or a library someone on another server wants to share: nothing of it shows until it is accepted. */
 function InviteTile({ invite, size }: { invite: InviteV1; size: number }) {
   return (
     <AlbumCard
-      title={invite.name}
-      subtitle={`From ${invite.owner.name}`}
+      title={inviteTitle(invite)}
+      subtitle={invite.kind === 'library' ? invite.owner.address ?? undefined : `From ${invite.owner.name}`}
       cover={undefined}
       empty="envelope"
       size={size}
-      onPress={() => answerInvite(invite, (id, name) => open({ kind: 'serverAlbum', id }, name))}
+      onPress={() => answerInvite(invite, open)}
     />
   )
 }
