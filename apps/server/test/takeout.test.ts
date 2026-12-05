@@ -102,6 +102,8 @@ describe('importing a Google Takeout through the API, as a browser does', () => 
     assert.deepEqual(files, [
       { role: 'original', path: 'Alice/2019/2019-06/IMG_0003.jpg' },
       { role: 'rendition', path: 'Alice/2019/2019-06/IMG_0003 (edited).jpg' },
+      // Google's date, since the photo has none of its own.
+      { role: 'sidecar', path: 'Alice/2019/2019-06/IMG_0003.jpg.xmp' },
     ])
     assert.equal(await named('IMG_0003 (edited).jpg'), undefined)
     assert.equal((await named('IMG_0004.jpg')).kind, 'live')
@@ -135,8 +137,7 @@ describe('importing a Google Takeout through the API, as a browser does', () => 
     const third = await named('IMG_0003.jpg')
     assert.equal((h.server.db.prepare("SELECT count(*) AS n FROM asset_file WHERE asset_id = ? AND role = 'rendition'").get(third.id) as { n: number }).n, 1)
     const beach = await named('IMG_0001.jpg')
-    // Its date was the upload's, which only the database keeps (docs/IMPORTING.md → What isn't kept).
-    assert.deepEqual([beach.description, beach.favorite, beach.takenLocal.slice(0, 7)], ['At the beach', false, '2019-06'])
+    assert.deepEqual([beach.description, beach.favorite, beach.takenLocal], ['At the beach', false, '2019-06-01T12:00:00'])
     assert.equal((await named('IMG_0002.jpg')).takenLocal, '2015-05-05T10:00:00')
     assert.deepEqual(await albums(), { summer: 2, 'Lisbon 2019': 1 })
   })

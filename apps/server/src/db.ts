@@ -623,6 +623,13 @@ const migrations: string[] = [
   END;
   CREATE TRIGGER remote_asset_month_gone AFTER DELETE ON remote_asset BEGIN ${countMonth('OLD.share_id', 'OLD.taken_local', -1)} END;
   `,
+  `
+  -- The date an upload gave a photo with none of its own was kept only here, so a database rebuilt
+  -- from the folder lost it. The metadata job now writes it to the sidecar; these were filed before.
+  UPDATE asset SET sidecar_pending = (SELECT json_group_array(value) FROM (SELECT value FROM json_each(coalesce(asset.sidecar_pending, '[]')) UNION SELECT 'date'))
+    WHERE date_source = 'device' AND deleted_at IS NULL;
+  ${queueFromTrigger('sidecar', "SELECT id FROM asset WHERE date_source = 'device' AND deleted_at IS NULL")}
+  `,
 ]
 
 /** A photo here as a search reads it, by its id, which mustn't be named under the aliases inside. */

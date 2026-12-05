@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { api, type ApplyOpsResponse, type AssetV1, type Op, type TimelineBucket } from '@imagery/contracts'
-import { type Harness, harness, makePhoto } from './helpers.ts'
+import { type Harness, harness, makePhoto, outside } from './helpers.ts'
 
 let next = 0
 const opId = () => `op-${Date.now()}-${next++}`
@@ -102,6 +102,18 @@ describe('changes made in Imagery live in sidecars', () => {
     assert.equal((await sidecarTags('Alice/2026/b.jpg.xmp')).Rating, 4)
   })
 
+  it('writes the date an upload gave a photo with none of its own to its sidecar, and no other upload date', async () => {
+    const plain = await makePhoto(h.server, outside('plain.jpg'), { color: { r: 70, g: 7, b: 7 } })
+    await h.upload(plain, 'plain.jpg', [], { takenAt: Date.UTC(2025, 6, 4, 23, 30), takenOffset: -240 })
+    const dated = await makePhoto(h.server, outside('dated.jpg'), { color: { r: 7, g: 70, b: 7 }, tags: { DateTimeOriginal: '2024:02:02 08:00:00' } })
+    await h.upload(dated, 'dated.jpg', [], { takenAt: Date.UTC(2025, 6, 4, 23, 30), takenOffset: -240 })
+    await h.server.jobs.drain()
+    assert.equal(((await sidecarTags('Alice/2025/2025-07/plain.jpg.xmp')).DateTimeOriginal as { rawValue: string }).rawValue, '2025:07:04 19:30:00-04:00')
+    assert.ok(!existsSync(join(h.root, 'Alice', '2024', '2024-02', 'dated.jpg.xmp')), 'a photo with a date of its own keeps it, with nothing beside it')
+    await h.settle()
+    assert.deepEqual([(await at('Alice/2025/2025-07/plain.jpg')).takenLocal, (await at('Alice/2025/2025-07/plain.jpg')).takenOffset], ['2025-07-04T19:30:00', -240])
+  })
+
   it('rebuilds favorites, ratings and corrected dates from the folder alone', async () => {
     const b = await at('Alice/2026/b.jpg')
     await send({ type: 'SetFavorite', opId: opId(), assetId: b.id, value: true })
@@ -115,5 +127,7 @@ describe('changes made in Imagery live in sidecars', () => {
     assert.equal(rebuilt.rating, 4)
     assert.equal(a.takenLocal, '2019-05-05T10:00:00')
     assert.equal(a.rating, 3)
+    const plain = await at('Alice/2025/2025-07/plain.jpg')
+    assert.deepEqual([plain.takenLocal, plain.takenOffset], ['2025-07-04T19:30:00', -240], "an upload's date, from the sidecar")
   })
 })

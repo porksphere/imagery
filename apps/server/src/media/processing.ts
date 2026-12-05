@@ -107,12 +107,16 @@ export class Processing {
       // The file wins over the database, except for what was changed here and isn't written yet.
       const pending = parsePending(current.sidecar_pending)
       const keepDate = pending.has('date')
+      // A date the upload gave a photo with none of its own is otherwise only in the database, and
+      // one rebuilt from the folder would date the photo by the month of the folder it chose.
+      const fromUpload = !keepDate && date.source === 'device'
+      if (fromUpload) pending.add('date')
       this.#db
         .prepare(
           `UPDATE asset SET mime = coalesce(?, mime), width = ?, height = ?, duration_ms = ?, lat = ?, lon = ?,
              taken_local = ?, taken_offset = ?, taken_precision = ?, date_source = ?,
              rating = ?, description = ?, favorite = ?, archived = ?, camera = ?,
-             place_city = ?, place_area = ?, place_region = ?, place_country = ?, ready = 1, updated_at = ?
+             place_city = ?, place_area = ?, place_region = ?, place_country = ?, sidecar_pending = ?, ready = 1, updated_at = ?
            WHERE id = ?`,
         )
         .run(
@@ -135,11 +139,13 @@ export class Processing {
           place?.area ?? null,
           place?.region ?? null,
           place?.country ?? '',
+          formatPending(pending),
           Date.now(),
           assetId,
         )
       recordChange(this.#db, current.library_id, assetId, 'upsert')
       this.#enqueue('derivatives', assetId)
+      if (fromUpload) this.#enqueue('sidecar', assetId)
     })()
   }
 

@@ -142,9 +142,11 @@ made-up day.
 - **A change made in Imagery is written to a sidecar beside the photo,** such as a date, a place, a
   description, a favorite, a rating or a person's name. The sidecar is `IMG_1234.HEIC.xmp`, and the
   photo itself is not touched. Lightroom, darktable, digiKam, Capture One and exiftool all read XMP.
-- **A sidecar appears only when you change something.** Indexing writes nothing, and ML results
-  aren't written out. A person's name is written only once you have named or confirmed them, not
-  for every face detected.
+- **A sidecar appears only when you change something,** or when an upload brings a date the photo
+  doesn't carry: a phone's or a browser's date for a file with none of its own is written there as
+  the photo's date, since it would otherwise be only in the database and a rebuild would lose it.
+  Indexing writes nothing, and ML results aren't written out. A person's name is written only once
+  you have named or confirmed them, not for every face detected.
 - **Sidecar names:** `photo.ext.xmp` (darktable, digiKam) by default. `photo.xmp` (Adobe) is read
   too, and if one exists Imagery writes into it instead. Immich reads both and prefers the first.
 - **Fields are the standard ones wherever a standard exists:**
@@ -169,7 +171,8 @@ made-up day.
   6. a date in the folder's name, as an approximate month or year;
   7. the file's own date. Filenames carry dates often enough to be worth reading: `IMG_20261128_…`,
   `PXL_20261128…`, `Screenshot 2026-11-28 at …`. An upload's date comes before the folder's,
-  because the folder is chosen from that date.
+  because the folder is chosen from that date. The phone's or the browser's date (3 and 5) is
+  then written to the sidecar, so a rebuilt library reads it there first.
 - **Writing changes into the photos themselves** is an opt-in setting per library, off by default
   (see [below](#writing-changes-into-the-photos-off-by-default)).
 - **Albums are not folders,** because a photo can be in many albums. Each album is a readable file,

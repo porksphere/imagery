@@ -72,7 +72,7 @@ used meanwhile; closing the tab stops the import, and importing again carries on
 | In Google Photos | In Imagery |
 |---|---|
 | The photo or video, as uploaded | Uploaded as any upload is, byte for byte, filed by its date with `Google Photos` as the device |
-| The date taken | The date of a photo with no date of its own. Over a day from the photo's own date, it is one set by hand in Google, and is written as a corrected date, to the sidecar; nearer than that the photo's own is kept, since the two are only readings of one time zone. Google's date is UTC, read in the browser's time zone |
+| The date taken | The date of a photo with no date of its own, which the server writes to its sidecar as it does any upload's date for such a photo. Over a day from the photo's own date, it is one set by hand in Google, and is written as a corrected date, to the sidecar; nearer than that the photo's own is kept, since the two are only readings of one time zone. Google's date is UTC, read in the browser's time zone |
 | Favorite | Favorite |
 | Archived | Archived |
 | Description | Description, unless the photo already has one in Imagery |
@@ -99,11 +99,6 @@ off. It keeps no record between runs, so it reads and hashes every file again to
 - **An edited video's original.** A version is a photo's, so an edited video comes over as a video
   of its own beside its original.
 - **A date set by hand to within a day of the photo's own.**
-- **Google's date for a photo with no date of its own, through a rebuild.** It is the date given
-  with the upload, and the server keeps that, as it keeps a phone's for such a photo, only in the
-  database for now: a database rebuilt from the folder dates the photo by its folder's month.
-  Keeping an upload's date in the folder is a change to the server, not to the importer (it would
-  write that date to the sidecar, as a corrected date is).
 
 ## References
 
