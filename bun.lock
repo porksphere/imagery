@@ -58,6 +58,7 @@
         "zod": "^4.6.7",
       },
       "devDependencies": {
+        "@imagery/takeout": "workspace:*",
         "@types/better-sqlite3": "^9.6.0",
         "@types/node": "^22.20.7",
         "typescript": "^7.0.2",
@@ -68,6 +69,7 @@
       "dependencies": {
         "@imagery/contracts": "workspace:*",
         "@imagery/places": "workspace:*",
+        "@imagery/takeout": "workspace:*",
         "hash-wasm": "^4.13.0",
         "leaflet": "^1.9.4",
         "leaflet.markercluster": "^1.5.3",
@@ -98,6 +100,17 @@
     },
     "packages/places": {
       "name": "@imagery/places",
+      "devDependencies": {
+        "@types/node": "^22.20.7",
+        "typescript": "^7.0.2",
+      },
+    },
+    "packages/takeout": {
+      "name": "@imagery/takeout",
+      "dependencies": {
+        "@imagery/contracts": "workspace:*",
+        "hash-wasm": "^4.13.0",
+      },
       "devDependencies": {
         "@types/node": "^22.20.7",
         "typescript": "^7.0.2",
@@ -339,6 +352,8 @@
     "@imagery/places": ["@imagery/places@workspace:packages/places"],
 
     "@imagery/server": ["@imagery/server@workspace:apps/server"],
+
+    "@imagery/takeout": ["@imagery/takeout@workspace:packages/takeout"],
 
     "@imagery/web": ["@imagery/web@workspace:apps/web"],
 

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { AlbumPage } from './AlbumPage.tsx'
 import { AlbumsPage } from './AlbumsPage.tsx'
 import { useAlbums, useSharedAlbums } from './albums.ts'
+import { ImportPage } from './ImportPage.tsx'
 import { JoinPage } from './JoinPage.tsx'
 import { ListPage } from './ListPage.tsx'
 import { MapPage } from './MapPage.tsx'
@@ -119,13 +120,15 @@ export function App() {
           {route.kind === 'map' && <MapPage />}
           {route.kind === 'search' && <SearchPage q={route.q} />}
           {route.kind === 'settings' && <SettingsPage user={gate.user} />}
+          {route.kind === 'import' && <ImportPage />}
           {route.kind === 'sharing' && <SharingPage />}
           {route.kind === 'partner' && <PartnerPage key={route.userId} userId={route.userId} partners={partners} />}
           {route.kind === 'join' && <JoinPage key={route.link} link={route.link} />}
         </div>
       </div>
       <UploadTray />
-      <DropTarget target={{ kind: 'library', albumId }} into={albumName} />
+      {/* A Takeout dropped on its page is read there, not uploaded as plain photos without what Google knew. */}
+      <DropTarget target={route.kind === 'import' ? null : { kind: 'library', albumId }} into={albumName} />
       <Toasts />
     </div>
   )

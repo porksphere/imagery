@@ -78,6 +78,9 @@ D:\Pictures\Imagery\                 the root: you choose it
   - a Live Photo's HEIC and MOV;
   - an iPhone edit as `IMG_E1234.HEIC` beside its original, with the `.AAE` file, which is how
     Apple's own exports name them;
+  - an edited copy as `IMG_1234 (edited).jpg` beside its original, which is how Imagery files an
+    edit made elsewhere (Google Photos' edits, by the [importer](IMPORTING.md)) and how its own
+    editor will file one;
   - a RAW and JPEG pair (`DSC_0001.NEF` and `DSC_0001.JPG`), shown in the app as one photo.
 
   Pairing goes by folder and base name, plus the content identifiers the formats carry. Apple's
@@ -314,9 +317,9 @@ new photo, and the phone's timeline shows the newer version.
 ## Editing and deleting from Imagery
 
 - **Imagery's editor never overwrites the photo.** Saving writes a new file beside it
-  (`IMG_1234 (edited).jpg`), shown stacked with the original in the app. The recipe goes in the
-  sidecar so the edit can be reopened, even after the database is rebuilt. What Explorer shows is
-  what Imagery shows.
+  (`IMG_1234 (edited).jpg`), which the app shows in the original's place, the original kept with
+  it, as it shows an iPhone edit. The recipe goes in the sidecar so the edit can be reopened, even
+  after the database is rebuilt. What Explorer shows is what Imagery shows.
 - **Delete moves the file into `.imagery/trash/`,** together with its sidecar and its paired files,
   under its original path inside a folder named for the asset (`.imagery/trash/<asset id>/Alice/2026/
   IMG_1234.HEIC`), so two deleted photos of the same name never collide and a Live Photo's halves

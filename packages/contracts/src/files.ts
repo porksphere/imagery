@@ -51,6 +51,16 @@ const RAW_COMPANION = new Set(['.jpg', '.jpeg', '.heic', '.heif'])
 
 /** Apple names an edited photo's rendition `IMG_E1234` beside `IMG_1234`. */
 const APPLE_EDIT = /^img_e(\d{4})(.*)$/
+/** Imagery names one `IMG_1234 (edited)` beside `IMG_1234`, the suffix a clash adds kept at the end. */
+const EDITED_COPY = /^(.*) \(edited\)((?: \(\d+\))?)$/
+
+/** The stem of the photo an edited rendition belongs to, or null for a name that isn't one. */
+function editedFrom(stem: string): string | null {
+  const apple = APPLE_EDIT.exec(stem)
+  if (apple) return `img_${apple[1]}${apple[2]}`
+  const copy = EDITED_COPY.exec(stem)
+  return copy ? `${copy[1]}${copy[2]}` : null
+}
 
 /**
  * The files of one folder, grouped the way they belong together: a Live Photo's still and its
@@ -66,7 +76,7 @@ export function groupFolder<F extends { name: string }>(files: F[]): FileGroup<F
   const byStem = new Map<string, F[]>()
   for (const f of media) {
     const stem = stemOf(f.name)
-    if (APPLE_EDIT.test(stem) && classify(f.name) === 'image') {
+    if (editedFrom(stem) !== null && classify(f.name) === 'image') {
       renditions.push(f)
       continue
     }
@@ -97,8 +107,7 @@ export function groupFolder<F extends { name: string }>(files: F[]): FileGroup<F
   }
 
   for (const r of renditions) {
-    const m = APPLE_EDIT.exec(stemOf(r.name))!
-    const base = groupsByStem.get(`img_${m[1]}${m[2]}`)?.find((g) => !g.rendition && classify(g.original.name) !== 'video')
+    const base = groupsByStem.get(editedFrom(stemOf(r.name))!)?.find((g) => !g.rendition && classify(g.original.name) !== 'video')
     if (base) base.rendition = r
     else add(stemOf(r.name), { original: r })
   }

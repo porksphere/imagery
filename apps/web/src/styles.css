@@ -1729,6 +1729,83 @@ a.quiet {
   color: var(--text);
 }
 
+.import-page {
+  max-width: 560px;
+  margin: 8vh auto 64px;
+  padding: 0 16px;
+  display: grid;
+  gap: 12px;
+}
+
+.import-page h1 {
+  font-size: 22px;
+  margin: 0;
+}
+
+.import-page p {
+  margin: 0;
+}
+
+.import-what {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.import-steps {
+  margin: 0;
+  padding-left: 22px;
+  display: grid;
+  gap: 6px;
+}
+
+.import-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.import-bar div {
+  height: 100%;
+  background: var(--accent);
+  transition: width 200ms linear;
+}
+
+.import-counts {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.import-failures h2 {
+  font-size: 15px;
+  margin: 8px 0 6px;
+}
+
+.import-failures ul {
+  margin: 0;
+  padding: 8px 12px 8px 28px;
+  max-height: 280px;
+  overflow-y: auto;
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 13px;
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.import-drop {
+  text-align: right;
+}
+
+.import-choose {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .join-page .open-app {
   justify-self: start;
 }

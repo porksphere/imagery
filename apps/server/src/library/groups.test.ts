@@ -31,6 +31,16 @@ describe('groupFolder', () => {
 
   it('keeps the suffix a clash added when matching an edit', () => {
     assert.deepEqual(shape(['IMG_1234 (2).HEIC', 'IMG_E1234 (2).HEIC']), [{ original: 'IMG_1234 (2).HEIC', rendition: 'IMG_E1234 (2).HEIC' }])
+    assert.deepEqual(shape(['beach (2).jpg', 'beach (edited) (2).jpg']), [{ original: 'beach (2).jpg', rendition: 'beach (edited) (2).jpg' }])
+  })
+
+  it('puts an edited copy with its original, a Live Photo included, and leaves one without an original alone', () => {
+    assert.deepEqual(shape(['PXL_0001.jpg', 'PXL_0001 (edited).jpg']), [{ original: 'PXL_0001.jpg', rendition: 'PXL_0001 (edited).jpg' }])
+    assert.deepEqual(shape(['IMG_1234.HEIC', 'IMG_1234.MP4', 'IMG_1234 (edited).jpg']), [
+      { original: 'IMG_1234.HEIC', pairedVideo: 'IMG_1234.MP4', rendition: 'IMG_1234 (edited).jpg' },
+    ])
+    assert.deepEqual(shape(['beach (edited).jpg']), [{ original: 'beach (edited).jpg' }])
+    assert.deepEqual(shape(['clip.mp4', 'clip (edited).mp4']), [{ original: 'clip (edited).mp4' }, { original: 'clip.mp4' }])
   })
 
   it("pairs a RAW with the camera's JPEG", () => {

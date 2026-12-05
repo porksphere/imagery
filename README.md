@@ -5,7 +5,8 @@ your own server, a web app, and the server that runs it all. Your library is a f
 files you can browse, edit and add to with anything.
 
 The design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
-[docs/LIBRARY.md](docs/LIBRARY.md) and [docs/SHARING.md](docs/SHARING.md).
+[docs/LIBRARY.md](docs/LIBRARY.md), [docs/SHARING.md](docs/SHARING.md) and
+[docs/IMPORTING.md](docs/IMPORTING.md).
 
 ## Running it
 
@@ -19,6 +20,9 @@ bun run dev        # the server on :4100 against ./dev-library, and the web app 
 
 Open <http://localhost:5173> and create the first account. Its photos live in a folder named after
 it inside the library: drop photos in and they appear.
+
+Coming from Google Photos: Upload → From Google Photos in the web app takes a Google Takeout's zips
+as they are, with dates, descriptions, favorites, the archive and albums.
 
 To serve a real library:
 

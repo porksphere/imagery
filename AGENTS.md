@@ -16,6 +16,9 @@ moves away from it.
 - `packages/contracts`: the API and sync event types as zod schemas, and the folder's file rules
   (`files.ts`: which files are media, which belong together), imported by all of them.
 - `packages/places`: names places offline from the GeoNames list Imagery publishes monthly.
+- `packages/takeout`: reads a Google Takeout, its zips or the folder they were extracted to, and
+  imports it through the server's public API, which is all it uses (docs/IMPORTING.md). The web's
+  Import page runs it in a worker.
 - `spec/`: a spec per screen, and the parity list.
 
 # Rules the code depends on

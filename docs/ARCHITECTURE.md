@@ -681,7 +681,9 @@ Two modes behind one storage driver interface:
 - **Derivatives live apart from the photos,** in the app's data folder or a storage prefix of their
   own. They can sit on faster or cheaper storage and are never backed up, since they can be rebuilt.
 - **Importers:** Google Takeout first, since its JSON sidecars carry the real dates and places.
-  The biggest wall around switching is getting out of Google.
+  The biggest wall around switching is getting out of Google. An importer is a package over the
+  public API, the calls a phone backs up with, run where the files are: the server has no importer
+  code. The Takeout importer is built, in the web app ([IMPORTING.md](IMPORTING.md)).
 - **Export:** everything, with metadata, at any time. A folder library is its own export.
 
 ### Search
@@ -1008,6 +1010,8 @@ both apps build in CI, even while one leads.
 4. **Sharing between servers** ([SHARING.md](SHARING.md) → Phasing, step 5).
 5. **Breadth.** Editing, the Google Takeout importer, folder backup from computers that aren't the
    server, Locked Folder.
+
+   Built: the Google Takeout importer, on the web ([IMPORTING.md](IMPORTING.md)).
 
 Later, and not planned yet:
 

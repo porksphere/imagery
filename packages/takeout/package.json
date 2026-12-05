@@ -1,0 +1,21 @@
+{
+  "name": "@imagery/takeout",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "node --test src/*.test.ts"
+  },
+  "dependencies": {
+    "@imagery/contracts": "workspace:*",
+    "hash-wasm": "^4.13.0"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "@types/node": "^22.20.7"
+  }
+}

@@ -1,7 +1,8 @@
 import { MEDIA_EXTENSIONS } from '@imagery/contracts/files'
-import { AlertCircle, Check, ChevronDown, ChevronUp, FileImage, FolderUp, LoaderCircle, RotateCcw, Upload, X } from 'lucide-react'
+import { AlertCircle, Check, ChevronDown, ChevronUp, FileArchive, FileImage, FolderUp, LoaderCircle, RotateCcw, Upload, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { formatBytes } from './format.ts'
+import { navigate } from './router.ts'
 import { chosenFiles, clearFinished, droppedFiles, isFinished, retryFailed, type UploadItem, type UploadTarget, upload, useUploads } from './upload.ts'
 
 const ACCEPT = ['image/*', 'video/*', ...MEDIA_EXTENSIONS, '.aae'].join(',')
@@ -65,6 +66,19 @@ export function UploadButton({ target, label = 'Upload' }: { target: UploadTarge
             <FolderUp size={18} />
             <span className="menu-name">A folder</span>
           </button>
+          {target.kind === 'library' && (
+            <button
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                setOpen(false)
+                navigate('/import')
+              }}
+            >
+              <FileArchive size={18} />
+              <span className="menu-name">From Google Photos</span>
+            </button>
+          )}
           <p className="menu-note">Or drop them anywhere on the page.</p>
         </div>
       )}
