@@ -82,7 +82,7 @@ final class EditCanvas: UIView, UIGestureRecognizerDelegate {
   /// The crop's shorter side is never less than this much of the photo's.
   private static let deepest: CGFloat = 0.1
   /// How fast the photo draws back from an edge held past its room: a share of its size a second, for each point past.
-  private static let pushRate: CGFloat = 0.04
+  private static let pushRate: CGFloat = 0.025
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -493,10 +493,9 @@ final class EditCanvas: UIView, UIGestureRecognizerDelegate {
       let point = recognizer.location(in: self)
       // One finger by an edge or a corner drags it; anywhere else, or two fingers anywhere, the photo.
       grab = recognizer.numberOfTouches > 1 || moving(pinch) ? [] : handle(at: CGPoint(x: point.x - move.x, y: point.y - move.y))
-      if grab.isEmpty {
-        // What the finger moved before this was known for a drag is let go, not jumped over.
-        recognizer.setTranslation(.zero, in: self)
-      } else {
+      // What the finger moved before this was known for a drag is let go, not jumped over.
+      recognizer.setTranslation(.zero, in: self)
+      if !grab.isEmpty {
         startBox = box
         lastBox = box
         startCrop = crop
