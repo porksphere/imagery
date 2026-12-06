@@ -112,6 +112,8 @@ let cases = (file["cases"] as? [[String: Any]]) ?? []
 for entry in cases {
   let name = (entry["name"] as? String) ?? ""
   let wanted = bytes(entry["pixels"])
+  // A large picture is kept as a sum of its bytes (FNV-1a over the three colours), not whole.
+  let sum = entry["sum"] as? String
   let width = Int(number(entry["width"]))
   let height = Int(number(entry["height"]))
   for channels in [3, 4] {
@@ -124,6 +126,20 @@ for entry in cases {
     )
     guard drawn.width == width, drawn.height == height else {
       failed("\(name) (\(channels) bytes a pixel) is \(drawn.width)x\(drawn.height), not \(width)x\(height)")
+      continue
+    }
+    if let sum {
+      var got: UInt32 = 0x811c_9dc5
+      for i in 0..<(width * height) {
+        for c in 0..<3 {
+          got = (got ^ UInt32(drawn.pixels[i * channels + c])) &* 0x0100_0193
+        }
+      }
+      let digits = String(got, radix: 16)
+      let made = String(repeating: "0", count: 8 - digits.count) + digits
+      if made != sum {
+        failed("\(name) (\(channels) bytes a pixel) sums to \(made), not \(sum)")
+      }
       continue
     }
     var differing = 0

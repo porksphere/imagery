@@ -115,11 +115,11 @@ Not looked at since that first try, so still suspect:
 
 - How far the photo trails the ruler. Every step is drawn by the processor now, not the graphics
   chip: a copy 1024 pixels long while the ruler moves and the 2048 one once it has rested for an
-  eighth of a second. Timed only on a Linux machine with four cores (12ms for colour and 33ms with
-  the detail adjustments on the small copy, 47ms and 119ms on the large). If it lags on a phone:
-  a smaller copy still, or the colour tables drawn by Metal with the same numbers.
-- Saving a large photo: how long it takes (half a second for 12 megapixels on that machine), and
-  that a 48 megapixel one fits in memory.
+  eighth of a second. Timed only on CI's Mac, three cores of Apple silicon: 14ms for colour and
+  55ms with the detail adjustments on the small copy, 72ms and 159ms on the large. If it lags on
+  a phone: a smaller copy still, or the colour tables drawn by Metal with the same numbers.
+- Saving a large photo: how long it takes (a quarter of a second to a second for 12 megapixels
+  on that Mac), and that a 48 megapixel one fits in memory.
 - The step from the small copy to the large one when a control rests: whether it shows.
 - A fling along the dials makes a new ruler (a hundred marks) for each dial it passes. If the
   strip hitches: one ruler kept and moved, not a new one.

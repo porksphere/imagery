@@ -29,7 +29,9 @@ export interface Vectors {
     longSide: number
     width: number
     height: number
-    pixels: string
+    /** The picture made, as base64; or for a large one, `sum` of it. */
+    pixels?: string
+    sum?: string
   }[]
 }
 
@@ -41,6 +43,15 @@ function base64(bytes: Uint8Array): string {
 
 export function fromBase64(text: string): Uint8Array {
   return Uint8Array.from(atob(text), (c) => c.charCodeAt(0))
+}
+
+/** A picture's three colours summed up in eight hex digits (FNV-1a), for one too large to keep whole. */
+export function sumOf(pixels: ArrayLike<number>, channels: number): string {
+  let sum = 0x811c9dc5
+  for (let at = 0; at < pixels.length; at += channels) {
+    for (let c = 0; c < 3; c++) sum = Math.imul(sum ^ pixels[at + c]!, 0x01000193) >>> 0
+  }
+  return sum.toString(16).padStart(8, '0')
 }
 
 function bits(value: number): string {
@@ -110,10 +121,28 @@ function grainy(): Uint8Array {
   })
 }
 
+/**
+ * Squares, a slope and grain, more than 64 rows and 256 columns of them: a renderer that shares a
+ * picture out among threads cuts one this size into pieces, across and down, and lying or standing.
+ */
+function wide(): Uint8Array {
+  const grain = noise(41)
+  return picture(288, 80, (x, y) => {
+    const n = (grain() & 15) - 8
+    const square = (x >> 4) % 2 === (y >> 4) % 2 ? 46 : 0
+    return [50 + ((x * 150) / 287) + square + n, 200 - y * 2 - square + n, 90 + ((x + y) & 63) + n]
+  })
+}
+
 const edit = (over: Partial<PhotoEdit>): PhotoEdit => ({ ...NEUTRAL, ...over })
 
 export function vectors(): Vectors {
-  const pictures = { tones: { width: 64, height: 8, pixels: tones() }, scene: { width: 32, height: 24, pixels: scene() }, grain: { width: 32, height: 32, pixels: grainy() } }
+  const pictures = {
+    tones: { width: 64, height: 8, pixels: tones() },
+    scene: { width: 32, height: 24, pixels: scene() },
+    grain: { width: 32, height: 32, pixels: grainy() },
+    wide: { width: 288, height: 80, pixels: wide() },
+  }
   const levels = Object.entries(pictures).map(([name, p]) => ({ picture: name, ...autoLevels(p.pixels, p.width, p.height, 3) }))
   const tonesLevels = autoLevels(pictures.tones.pixels, 64, 8, 3)
 
@@ -123,7 +152,8 @@ export function vectors(): Vectors {
     const perPixel = more.perPixel ?? 1
     const longSide = more.longSide ?? Math.max(from.width, from.height)
     const made = finish(rendered(from.pixels.slice(), from.width, from.height, 3, edit(what), more.levels ?? NO_AUTO, perPixel, longSide))
-    cases.push({ name, picture: of, edit: edit(what), levels: more.levels ?? NO_AUTO, perPixel, longSide, width: made.width, height: made.height, pixels: base64(Uint8Array.from(made.pixels)) })
+    const kept = of === 'wide' ? { sum: sumOf(made.pixels, 3) } : { pixels: base64(Uint8Array.from(made.pixels)) }
+    cases.push({ name, picture: of, edit: edit(what), levels: more.levels ?? NO_AUTO, perPixel, longSide, width: made.width, height: made.height, ...kept })
   }
 
   add('nothing set', 'tones', {})
@@ -182,6 +212,15 @@ export function vectors(): Vectors {
     adjust: { exposure: -35, brilliance: -45, highlights: 60, shadows: -50, contrast: -30, brightness: 25, blackPoint: -40, saturation: -35, vibrance: -60, warmth: -30, tint: 22, sharpness: 100, vignette: -70 },
     turns: 2,
   }, { perPixel: 0.5, longSide: 64 })
+
+  const everything = { exposure: 15, brilliance: 25, highlights: -30, shadows: 40, contrast: 20, brightness: -8, blackPoint: 10, saturation: 15, vibrance: 25, warmth: 12, tint: -6, vignette: 50 }
+  const detail = { noiseReduction: 35, definition: 45, sharpness: 60 }
+  add('a wide picture, coloured', 'wide', { adjust: { ...everything, auto: 70 } }, { levels: { low: 0.04, high: 0.93, gamma: 0.88 } })
+  add('a wide picture, all the detail', 'wide', { adjust: detail }, { longSide: 3000 })
+  add('a wide picture, the detail of a small copy', 'wide', { adjust: detail }, { perPixel: 0.5, longSide: 4032 })
+  add('a wide picture, stood up and tilted', 'wide', { adjust: { ...everything, ...detail }, turns: 1, straighten: 6, crop: { x: 0.5, y: 0.5, width: 0.8, height: 0.85 } }, { longSide: 2000 })
+  add('a wide picture, flipped, turned over and cropped', 'wide', { adjust: { ...everything, ...detail }, flip: true, turns: 2, crop: { x: 0.45, y: 0.55, width: 0.95, height: 0.9 } }, { perPixel: 2 })
+  add('a wide picture, turned the other way', 'wide', { adjust: detail, turns: 3, straighten: -3.5 }, { longSide: 1200 })
 
   const maths: Vectors['maths'] = []
   const said = (of: string, fn: (...at: number[]) => number, ...at: number[]) => maths.push({ of, at: at.map(bits), bits: bits(fn(...at)) })

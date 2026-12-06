@@ -480,9 +480,11 @@ keep them alike:
   both sides work them from sums and products in a set order (`maths.ts`); everything else is
   doubles, square roots and whole numbers, which every processor works alike.
 - **A file of pictures holds both to it** (`packages/edit/vectors.json`): small pictures, edits of
-  them through every adjustment, turn, crop and tilt, and the picture each makes. The package's
-  test makes the file again and compares; CI builds `EditMath` on a Mac and draws every one
-  (`modules/imagery-media/vectors`, `.github/workflows/swift.yml`). A byte apart fails either.
+  them through every adjustment, turn, crop and tilt, and the picture each makes; and one large
+  enough that the Swift, which shares a picture out among the cores, cuts it into pieces. The
+  package's test makes the file again and compares; CI builds `EditMath` on a Mac and draws
+  every one (`modules/imagery-media/vectors`, `.github/workflows/swift.yml`). A byte apart
+  fails either.
 - **What Auto made of the photo is kept with the edit** (`levels`), since it is read off the
   picture: whoever draws the edit again uses what it was drawn with.
 

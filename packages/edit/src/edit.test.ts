@@ -30,7 +30,7 @@ import {
   shrunkToFit,
   writeKept,
 } from './index.ts'
-import { fromBase64, type Vectors, vectors } from './vectors.ts'
+import { fromBase64, sumOf, type Vectors, vectors } from './vectors.ts'
 
 const edit = (over: Partial<PhotoEdit>): PhotoEdit => ({ ...NEUTRAL, ...over })
 
@@ -361,6 +361,10 @@ describe('the vectors', () => {
       for (let i = 0; i < from.width * from.height; i++) rgba.set(rgb.subarray(i * 3, i * 3 + 3), i * 4)
       const drawn = finish(rendered(rgba, from.width, from.height, 4, made.edit, made.levels, made.perPixel, made.longSide))
       assert.deepEqual([drawn.width, drawn.height], [made.width, made.height], made.name)
+      if (made.pixels === undefined) {
+        assert.equal(sumOf(drawn.pixels.subarray(0, made.width * made.height * 4), 4), made.sum, made.name)
+        continue
+      }
       const wanted = fromBase64(made.pixels)
       for (let i = 0; i < made.width * made.height; i++) {
         assert.deepEqual(Array.from(drawn.pixels.subarray(i * 4, i * 4 + 4)), [...wanted.subarray(i * 3, i * 3 + 3), 255], `${made.name}, pixel ${i}`)
