@@ -144,7 +144,7 @@ jobs:
                 developerName: "porksphere",
                 localizedDescription: "A self-hosted photo library. Unsigned; SideStore or AltStore re-signs it on the phone.",
                 iconURL: $icon,
-                tintColor: "FF6F7D",
+                tintColor: "FF2D55",
                 versions: [{ version: $version, date: $date, localizedDescription: $notes, downloadURL: $url, size: $size }],
                 version: $version,
                 versionDate: $date,
