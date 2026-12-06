@@ -9,6 +9,7 @@ COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/places/package.json packages/places/
+COPY packages/takeout/package.json packages/takeout/
 # Run under Node, not Bun, so better-sqlite3 fetches the binary built for this Node.
 RUN bun install --frozen-lockfile
 
