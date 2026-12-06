@@ -12,6 +12,7 @@ import {
   api,
   type ApplyOpsResponse,
   type AssetList,
+  type AssetV1,
   type MapPoints,
   type PlacesCheckResult,
   type ServerInfo,
@@ -103,6 +104,7 @@ export const setPartnerView = (userId: string, inPhotos: boolean) => call<Partne
 export const leavePartner = (userId: string) => call<void>('DELETE', api.partnerView(userId))
 export const partnerBuckets = (userId: string) => call<TimelineBuckets>('GET', api.partnerBuckets(userId))
 export const partnerBucket = (userId: string, month: string) => call<TimelineBucket>('GET', api.partnerBucket(userId, month))
+export const asset = (id: string) => call<AssetV1>('GET', api.asset(id))
 export const archived = () => call<AssetList>('GET', api.archive)
 export const trashed = () => call<AssetList>('GET', api.trash)
 export const mapPoints = () => call<MapPoints>('GET', api.map)

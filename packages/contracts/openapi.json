@@ -9875,6 +9875,271 @@
         }
       }
     },
+    "/api/assets/{id}": {
+      "get": {
+        "summary": "One photo, yours or shared with you, as you are shown it",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "libraryId": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "photo",
+                        "video",
+                        "live"
+                      ]
+                    },
+                    "checksum": {
+                      "type": "string",
+                      "pattern": "^[0-9a-f]{64}$"
+                    },
+                    "checksums": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      }
+                    },
+                    "mime": {
+                      "type": "string"
+                    },
+                    "takenLocal": {
+                      "type": "string"
+                    },
+                    "takenOffset": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "takenPrecision": {
+                      "type": "string",
+                      "enum": [
+                        "exact",
+                        "day",
+                        "month",
+                        "year"
+                      ]
+                    },
+                    "width": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "height": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "durationMs": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "thumbhash": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "favorite": {
+                      "type": "boolean"
+                    },
+                    "archived": {
+                      "type": "boolean"
+                    },
+                    "rating": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "description": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "deletedAt": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "latitude": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "longitude": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "place": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "city": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "area": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "region": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "country": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "city",
+                            "region",
+                            "country"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "camera": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "edited": {
+                      "type": "boolean"
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "albumOnly": {
+                      "type": "boolean"
+                    },
+                    "shared": {
+                      "type": "boolean"
+                    },
+                    "partner": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "libraryId",
+                    "kind",
+                    "checksum",
+                    "checksums",
+                    "mime",
+                    "takenLocal",
+                    "takenOffset",
+                    "takenPrecision",
+                    "width",
+                    "height",
+                    "durationMs",
+                    "thumbhash",
+                    "favorite",
+                    "archived",
+                    "rating",
+                    "description",
+                    "deletedAt",
+                    "path",
+                    "updatedAt"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error, as { \"error\": string }"
+          }
+        }
+      }
+    },
     "/api/assets/{id}/thumbnail": {
       "get": {
         "summary": "A small WebP, for grids",
@@ -9939,7 +10204,7 @@
     },
     "/api/assets/{id}/original": {
       "get": {
-        "summary": "The original file; range requests are supported",
+        "summary": "The photo's file as it is now, its edit where it has one; range requests are supported",
         "parameters": [
           {
             "name": "id",
@@ -9948,6 +10213,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "unedited",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Present, for the photo's owner alone: the original it was edited from"
           }
         ],
         "responses": {

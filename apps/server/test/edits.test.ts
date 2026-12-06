@@ -285,6 +285,13 @@ describe('edits', () => {
     assert.equal((await as(bob, () => h.request('GET', `${api.original(first.id)}?unedited`))).status, 403)
     assert.equal((await as(bob, () => h.request('GET', `/api/assets/${live.id}/paired-video`))).status, 404)
 
+    // One photo, asked for by itself, is what its feed says of it to whoever asks.
+    const one = (id: string) => h.json<AssetV1>('GET', api.asset(id))
+    const mine = await one(live.id)
+    assert.deepEqual([mine.edited, mine.kind, mine.version, 'shown' in mine], [true, 'live', await version(edit), false])
+    assert.deepEqual(await as(bob, () => one(live.id)), theirs.get(live.id))
+    assert.equal((await as(bob, () => h.request('GET', api.asset(later.id)))).status, 404)
+
     const saved = await as(bob, () => h.json<SavedAsset>('POST', api.saveAsset(live.id)))
     await h.settle()
     const copy = (await as(bob, () => h.assets())).get(saved.assetId)!

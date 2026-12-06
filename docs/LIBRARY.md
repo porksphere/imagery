@@ -349,6 +349,10 @@ is what is shown, and the original stays beside it to go back to. Built on the s
   edit's checksum, or the original's), so an edit made or reverted shows at once instead of the
   cached thumbnail.
 - **Anyone but its owner is given the edit alone** ([SHARING.md](SHARING.md) → An edited photo).
+- **The viewer says a photo is edited, and only its owner is told.** A list carries no word of an
+  edit, so the viewer asks about the photo it is on (`GET /api/assets/:id`). On the web it writes
+  Edited under the date and offers Revert, a download of the original, and a download of the
+  photo as it is shown, which every photo has.
 - **An edit filed as a photo of its own is put right.** Before uploads were named, an iPhone's
   edit was filed as `FullSizeRender.jpg` beside its original, and the folder read it as another
   photo. When the phone next offers that edit, the server finds the stray by its bytes and makes

@@ -474,6 +474,7 @@ button {
 
 a.quiet {
   color: inherit;
+  text-decoration: none;
 }
 
 .quiet:disabled {

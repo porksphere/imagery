@@ -906,6 +906,7 @@ export const api = {
   ops: '/api/sync/ops',
   buckets: '/api/timeline/buckets',
   bucket: (month: string) => `/api/timeline/buckets/${month}`,
+  asset: (id: string) => `/api/assets/${id}`,
   thumbnail: (id: string) => `/api/assets/${id}/thumbnail`,
   preview: (id: string) => `/api/assets/${id}/preview`,
   original: (id: string) => `/api/assets/${id}/original`,

@@ -49,7 +49,7 @@ import {
 } from '@imagery/contracts'
 import { albumDetail, listAlbums } from './albums.ts'
 import { importPartnersFiles, leavePartner, listPartners, partnerPhotos, photosOf, setPartnerView, sharePartner, unsharePartner } from './partners.ts'
-import { addressDomain, claimPending, people, personOf, seesAsset, sharePerson, unsharePerson, viewerOf } from './people.ts'
+import { addressDomain, assetFor, claimPending, people, personOf, seesAsset, sharePerson, unsharePerson, viewerOf } from './people.ts'
 import { renamePlaces } from './places.ts'
 import { search } from './search.ts'
 import { mimeFor } from './media/mime.ts'
@@ -115,6 +115,7 @@ import {
   receivePing,
   receiveRevoked,
   remoteAlbumDetail,
+  remoteAssetFor,
   remoteMedia,
   saveRemote,
   setLibraryView,
@@ -610,6 +611,15 @@ export function createApp(server: Server): Hono<Env> {
   /** A photo from an album on another server, fetched from it; null for any other id. */
   const fromAfar = (c: Context<Env>, kind: RemoteMediaKind) =>
     remoteMedia(fed, db, config.dataDir, viewerOf(db, c.get('user')), c.req.param('id')!, kind, c.req.header('range'))
+
+  app.get('/api/assets/:id', authed, (c) => {
+    const viewer = viewerOf(db, c.get('user'))
+    const id = c.req.param('id')
+    const local = loadAsset(db, id)
+    const asset = (local && assetFor(db, viewer, local)) ?? remoteAssetFor(db, viewer, id)
+    if (!asset) throw new HttpError(404, 'no such asset')
+    return c.json(asset)
+  })
 
   for (const kind of ['thumbnail', 'preview'] as const) {
     app.get(`/api/assets/:id/${kind}`, authed, async (c) => {

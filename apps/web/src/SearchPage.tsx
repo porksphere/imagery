@@ -41,7 +41,7 @@ export function SearchPage({ q }: { q: string }) {
     () =>
       (found?.assets ?? []).map((a) => ({
         id: a.id,
-        version: a.checksum.slice(0, 12),
+        version: a.version ?? a.checksum.slice(0, 12),
         ratio: a.width && a.height ? a.width / a.height : 1,
         thumbhash: a.thumbhash,
         kind: a.kind,
@@ -52,7 +52,7 @@ export function SearchPage({ q }: { q: string }) {
   )
   const viewerItems = useMemo<ViewerItem[]>(
     () =>
-      (found?.assets ?? []).map((a) => ({ id: a.id, version: a.checksum.slice(0, 12), kind: a.kind, takenLocal: a.takenLocal, favorite: a.favorite })),
+      (found?.assets ?? []).map((a) => ({ id: a.id, version: a.version ?? a.checksum.slice(0, 12), kind: a.kind, takenLocal: a.takenLocal, favorite: a.favorite })),
     [found],
   )
   const rowHeight = rowHeightFor(width)

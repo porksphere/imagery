@@ -54,7 +54,7 @@ export function ListPage({ which }: { which: 'archive' | 'trash' }) {
     () =>
       (assets ?? []).map((a) => ({
         id: a.id,
-        version: a.checksum.slice(0, 12),
+        version: a.version ?? a.checksum.slice(0, 12),
         ratio: a.width && a.height ? a.width / a.height : 1,
         thumbhash: a.thumbhash,
         kind: a.kind,
@@ -65,7 +65,7 @@ export function ListPage({ which }: { which: 'archive' | 'trash' }) {
     [assets, trash],
   )
   const viewerItems = useMemo<ViewerItem[]>(
-    () => (assets ?? []).map((a) => ({ id: a.id, version: a.checksum.slice(0, 12), kind: a.kind, takenLocal: a.takenLocal, favorite: a.favorite })),
+    () => (assets ?? []).map((a) => ({ id: a.id, version: a.version ?? a.checksum.slice(0, 12), kind: a.kind, takenLocal: a.takenLocal, favorite: a.favorite })),
     [assets],
   )
   const rowHeight = rowHeightFor(width)

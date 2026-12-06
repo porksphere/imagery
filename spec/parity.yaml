@@ -22,6 +22,7 @@ device-copies:     { ios: building, android: planned, web: never }    # Back Up 
 trash:             { ios: building, android: planned, web: done }     # server: SetTrashed, 30 days, DeleteForever, tombstones; iOS Recently Deleted and web Trash recover and delete for good
 map:               { ios: building, android: planned, web: done }     # iOS: MapKit with PhotoKit's places and the feed's; web: Leaflet over OpenStreetMap
 archive:           { ios: building, android: planned, web: done }     # out of the Library, kept in albums; a phone-only photo is backed up first
+edits:             { ios: planned, android: planned, web: done }  # a photo is its original and one edit (docs/LIBRARY.md → A photo and its edit): Edited in the viewer, Revert to Original, the original as a download
 web-upload:        { ios: never, android: never, web: done }     # the phones back up instead; files and whole folders, picked or dropped, grouped as the scanner groups a folder, into the album open
 takeout-import:    { ios: never, android: never, web: done }     # a Google Takeout's zips or extracted folder, read in a worker and sent through the upload API, with dates, descriptions, favorites, the archive, albums and edited copies (docs/IMPORTING.md); a desktop task
 server-admin:      { ios: never, android: never, web: done }     # Settings: accounts and their passwords, library health, the disk, other servers (the switch, the key, blocks); a desktop task
