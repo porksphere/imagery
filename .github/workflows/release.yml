@@ -1,0 +1,116 @@
+name: release
+
+# Releases what main names: Actions → release → Run workflow, on main (docs/RELEASES.md → Cutting
+# a release).
+#
+# The version is the root package.json's, and CHANGELOG.md has to say what is in it. One commit
+# becomes the server and web image (:X.Y.Z, :X.Y, :latest), the iPhone app on the ios-release
+# channel, and last the vX.Y.Z tag with its GitHub release. Last, so that a run that failed has
+# released nothing, and is run again.
+#
+# Dispatched, not started by pushing a tag: the tag is made here with the Actions token, and GitHub
+# starts no workflow for what that token makes, so a tag could not start the builds it stands for.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: read
+  packages: write
+
+jobs:
+  prep:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check there is a release to make
+        id: version
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$DEFAULT_BRANCH" ]; then
+            echo "::error::A release is made from $DEFAULT_BRANCH, not from $GITHUB_REF_NAME."
+            exit 1
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::package.json names version '$VERSION', which isn't X.Y.Z."
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "::error::v$VERSION is already released. Name the next one first: Actions → prepare-release, or bash .github/scripts/prepare-release.sh."
+            exit 1
+          fi
+          if [ -z "$(bash .github/scripts/changelog-section.sh "$VERSION")" ]; then
+            echo "::error::CHANGELOG.md says nothing of $VERSION."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Releasing $VERSION from ${GITHUB_SHA::7}"
+
+  checks:
+    needs: prep
+    uses: ./.github/workflows/checks.yml
+
+  image:
+    needs: [prep, checks]
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/image.yml
+    with:
+      version: ${{ needs.prep.outputs.version }}
+
+  ios:
+    needs: [prep, checks]
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/ios-channel.yml
+    with:
+      channel: ios-release
+      configuration: Release
+      name: Imagery
+      notes: The newest release.
+      version: ${{ needs.prep.outputs.version }}
+
+  release:
+    needs: [prep, image, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-release
+          path: ${{ runner.temp }}/ipa
+
+      - name: Tag it and write the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.prep.outputs.version }}
+        run: |
+          set -euo pipefail
+          IPA="$RUNNER_TEMP/Imagery-$VERSION.ipa"
+          cp "$RUNNER_TEMP/ipa/ios-release.ipa" "$IPA"
+          {
+            bash .github/scripts/changelog-section.sh "$VERSION"
+            printf '\n**Server and web:** `ghcr.io/%s:%s` (and `:%s`, `:latest`).\n' "$GITHUB_REPOSITORY" "$VERSION" "${VERSION%.*}"
+            printf '\n**iPhone:** add the release source in SideStore or AltStore, which re-sign the app on the phone: `https://github.com/%s/releases/download/ios-release/apps.json`. The build of this release is attached.\n' "$GITHUB_REPOSITORY"
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" "$IPA" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Imagery $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md"

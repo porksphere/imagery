@@ -18,16 +18,24 @@ on:
       notes:
         type: string
         required: true
-
-env:
-  VERSION: 0.1.${{ github.run_number }}
+      # A release's own number (0.2.0). Left out, the build is numbered from the commit it is
+      # (0.2.0.14: docs/RELEASES.md → Numbers).
+      version:
+        type: string
+        required: false
+        default: ''
 
 jobs:
   build:
     # Xcode 27 and the iOS 27 SDK: without it, what the app asks of iOS 27 compiles away.
     runs-on: xcode-27
+    outputs:
+      version: ${{ steps.name.outputs.version }}
     steps:
+      # The whole history: a build's number counts commits.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
       - uses: actions/setup-node@v4
         with:
@@ -40,6 +48,20 @@ jobs:
           restore-keys: bun-${{ runner.os }}-
 
       - run: bun install --frozen-lockfile
+
+      - name: Name the build
+        id: name
+        env:
+          VERSION_INPUT: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          VERSION="$(bash .github/scripts/build-version.sh)"
+          # iOS wants a number that only rises; every commit there has been does.
+          BUILD="$(git rev-list --count HEAD)"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          echo "Imagery $VERSION ($BUILD)"
 
       - name: Generate the native project
         working-directory: apps/mobile
@@ -60,7 +82,7 @@ jobs:
           set -euo pipefail
           PLIST=$(ls */Info.plist | grep -v '^Pods/' | head -1)
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${{ github.run_number }}" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" "$PLIST"
 
       - name: Build an unsigned archive
         working-directory: apps/mobile/ios
@@ -107,7 +129,10 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      # With history, for what has landed since the channel's last build.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v4
         with:
@@ -120,18 +145,27 @@ jobs:
           CHANNEL: ${{ inputs.channel }}
           NAME: ${{ inputs.name }}
           NOTES: ${{ inputs.notes }}
+          VERSION: ${{ needs.build.outputs.version }}
+          RELEASE: ${{ inputs.version }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch || 'main' }}
         run: |
           set -euo pipefail
           IPA="$RUNNER_TEMP/ipa/$CHANNEL.ipa"
           BASE="https://github.com/${GITHUB_REPOSITORY}/releases/download/$CHANNEL"
           cp apps/mobile/assets/icon.png "$RUNNER_TEMP/icon.png"
+          # What changed: a release quotes the changelog, any other build lists the commits since
+          # the channel's last one. Read before the channel's release is replaced below.
+          if [ -n "$RELEASE" ]; then
+            CHANGES="$(bash .github/scripts/changelog-section.sh "$RELEASE")"
+          else
+            CHANGES="$(bash .github/scripts/rolling-notes.sh "$CHANNEL")"
+          fi
           jq -n \
             --arg name "$NAME" \
             --arg channel "$CHANNEL" \
             --arg version "$VERSION" \
             --arg date "$(date -u +%Y-%m-%d)" \
-            --arg notes "$NOTES ($(git rev-parse --short HEAD))" \
+            --arg notes "$(printf '%s (%s)\n\n%s' "$NOTES" "$(git rev-parse --short HEAD)" "$CHANGES")" \
             --arg url "$BASE/$CHANNEL.ipa" \
             --arg icon "$BASE/icon.png" \
             --argjson size "$(stat -c%s "$IPA")" \
@@ -163,4 +197,4 @@ jobs:
             --target "$DEFAULT_BRANCH" \
             --prerelease \
             --title "$NAME $VERSION" \
-            --notes "$NOTES Add this source in SideStore or AltStore: $BASE/apps.json"
+            --notes "$(printf '%s Add this source in SideStore or AltStore: %s\n\n%s\n\n%s' "$NOTES" "$BASE/apps.json" "$CHANGES" "$(bash .github/scripts/rolling-notes.sh stamp-line "$(git rev-parse HEAD)")")"

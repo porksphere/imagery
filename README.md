@@ -5,8 +5,9 @@ your own server, a web app, and the server that runs it all. Your library is a f
 files you can browse, edit and add to with anything.
 
 The design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
-[docs/LIBRARY.md](docs/LIBRARY.md), [docs/SHARING.md](docs/SHARING.md) and
-[docs/IMPORTING.md](docs/IMPORTING.md).
+[docs/LIBRARY.md](docs/LIBRARY.md), [docs/SHARING.md](docs/SHARING.md),
+[docs/IMPORTING.md](docs/IMPORTING.md) and [docs/RELEASES.md](docs/RELEASES.md) (versions, and how
+a release is made). What each release brought is in [CHANGELOG.md](CHANGELOG.md).
 
 ## Running it
 
@@ -46,10 +47,14 @@ IMAGERY_LIBRARY=/path/to/photos IMAGERY_WEB_DIST=apps/web/dist bun run start
 
 CI builds it on macOS and publishes SideStore/AltStore sources (add one under **Sources → +**):
 
+- **Release:** `https://github.com/porksphere/imagery/releases/download/ios-release/apps.json`.
+  Each release's build (`0.2.0`), with the changelog as its notes. The one to live on, once there
+  has been a release.
 - **Nightly:** `https://github.com/porksphere/imagery/releases/download/ios-nightly/apps.json`.
-  Built from `main` every night that something the app is built from changed. The one to live on.
-- **Latest:** `https://github.com/porksphere/imagery/releases/download/ios-app/apps.json`, built
-  from every push that touches the app, on any branch.
+  Built from `main` every night that something the app is built from changed (`0.2.0.14`: the
+  fourteenth commit since 0.2.0 was named).
+- **Newest push:** `https://github.com/porksphere/imagery/releases/download/ios-app/apps.json`,
+  built from every push that touches the app, on any branch.
 - **The dev client:** `https://github.com/porksphere/imagery/releases/download/ios-devclient/apps.json`.
   Install it once, run `bun run dev:mobile` on your computer, and open the server it prints from
   the dev client on a phone on the same Wi-Fi. TypeScript changes then reload on the phone; only
@@ -68,6 +73,12 @@ docker compose up -d
 `./library` is your photos, as ordinary files; `./data` is the database and thumbnails, which can
 be rebuilt from the library. On a Windows or macOS PC, run it natively instead: Docker Desktop
 doesn't pass file changes in a mounted folder through to the container.
+
+The image is `ghcr.io/porksphere/imagery`, for amd64 and arm64: `:latest` is the newest release,
+`:0.2` stays within 0.2, `:0.2.0` is one release, and `:nightly` is `main`. Until there has been a
+release, `docker compose up -d --build` builds it from this checkout. An app and a server of
+different versions keep working together, and neither opens what a newer one wrote
+([docs/RELEASES.md](docs/RELEASES.md)).
 
 ## Checks
 

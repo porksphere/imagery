@@ -37,11 +37,17 @@ RUN node -e "const b='https://github.com/porksphere/imagery/releases/download/pl
     .then((m) => fetch(b + '/' + m.file)).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status))) \
     .then((a) => { require('fs').mkdirSync('apps/server/data', { recursive: true }); require('fs').writeFileSync('apps/server/data/places.tsv.gz', Buffer.from(a)) }) \
     .catch((e) => console.warn('no list of places built in:', e))"
+# Which build this is (docs/RELEASES.md → Numbers), given by the workflow that builds it: an image
+# has no history to count. Built by hand it says its base's version, marked as no build of it.
+ARG IMAGERY_VERSION=
+ARG IMAGERY_COMMIT=
 ENV NODE_ENV=production \
     IMAGERY_LIBRARY=/library \
     IMAGERY_DATA=/data \
     IMAGERY_WEB_DIST=/app/apps/web/dist \
-    IMAGERY_PORT=4100
+    IMAGERY_PORT=4100 \
+    IMAGERY_VERSION=$IMAGERY_VERSION \
+    IMAGERY_COMMIT=$IMAGERY_COMMIT
 VOLUME ["/library", "/data"]
 EXPOSE 4100
 CMD ["node", "apps/server/src/main.ts"]

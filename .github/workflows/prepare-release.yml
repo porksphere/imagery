@@ -1,0 +1,58 @@
+name: prepare-release
+
+# Names the next release (docs/RELEASES.md → Cutting a release): raises the version and starts its
+# section of CHANGELOG.md from the commits since the last one, on a branch, release/X.Y.Z, and as a
+# pull request to main where the repository lets Actions open one (Settings → Actions → General →
+# Allow GitHub Actions to create and approve pull requests). The section is put into words for
+# people there; once it is on main, `release` is run.
+#
+# The same as `bash .github/scripts/prepare-release.sh <bump>` and a commit, from anywhere.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Which part of the version to raise
+        type: choice
+        options: [patch, minor, major]
+        default: minor
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      # The whole history and the tags: the changelog is what has landed since the last release.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - id: bump
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: bash .github/scripts/prepare-release.sh "$BUMP"
+
+      - name: Put it on a branch, as a pull request where that is allowed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.bump.outputs.version }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          BRANCH="release/$VERSION"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -b "$BRANCH"
+          git commit -am "Release $VERSION"
+          git push --force origin "$BRANCH"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base "$DEFAULT_BRANCH" --head "$BRANCH" \
+            --title "Release $VERSION" \
+            --body "Raises the version to $VERSION and starts its section of the changelog from the commits since the last release. Put the section into words for people, merge, then run the release workflow on $DEFAULT_BRANCH." \
+            || echo "::notice::The branch is pushed. Open the pull request: https://github.com/$GITHUB_REPOSITORY/compare/$DEFAULT_BRANCH...$BRANCH?expand=1"

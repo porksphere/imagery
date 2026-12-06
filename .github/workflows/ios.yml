@@ -5,12 +5,14 @@ name: ios
 # builds and publishes in ios-channel.yml, on its own, so one never waits on another.
 #
 #   ios-nightly    Release, built from main every night that something the app is built from
-#                  changed (.github/scripts/nightly-gate.sh). The channel to live on.
+#                  changed (.github/scripts/nightly-gate.sh).
 #   ios-app        Release, built from every push that touches the app: the newest, from any branch.
 #   ios-devclient  Debug with expo-dev-client, from the same pushes: loads its JavaScript from
 #                  `bun run dev:mobile` on your computer, so only native changes need a new build.
 #
-# All three carry the same bundle id, so installing one replaces the others.
+# A fourth, ios-release, is each release's build, published by release.yml: the channel to live on.
+# All carry the same bundle id, so installing one replaces the others. Every build is numbered from
+# the commit it is (docs/RELEASES.md → Numbers).
 
 on:
   push:
@@ -18,8 +20,10 @@ on:
       - apps/mobile/**
       - packages/contracts/**
       - bun.lock
+      - package.json
       - .github/workflows/ios.yml
       - .github/workflows/ios-channel.yml
+      - .github/scripts/**
   # GitHub runs schedules only from the default branch, so the nightly builds main.
   schedule:
     - cron: '43 10 * * *'
@@ -51,7 +55,7 @@ jobs:
         if: github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/nightly-gate.sh ios.yml apps/mobile packages/contracts bun.lock .github/workflows/ios.yml .github/workflows/ios-channel.yml
+        run: bash .github/scripts/nightly-gate.sh ios.yml apps/mobile packages/contracts bun.lock package.json .github/workflows/ios.yml .github/workflows/ios-channel.yml .github/scripts
 
       - id: plan
         env:
@@ -61,7 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           nightly='{"channel":"ios-nightly","configuration":"Release","name":"Imagery (nightly)","notes":"Built from main every night that the app changed."}'
-          app='{"channel":"ios-app","configuration":"Release","name":"Imagery","notes":"The newest build of the app, from the latest push."}'
+          app='{"channel":"ios-app","configuration":"Release","name":"Imagery (newest push)","notes":"The newest build of the app, from the latest push."}'
           dev='{"channel":"ios-devclient","configuration":"Debug","name":"Imagery (dev client)","notes":"Loads its JavaScript from bun run dev:mobile on your computer. Rebuild only for native changes."}'
           case "$EVENT" in
             schedule) if [ "$GATE" = true ]; then builds="[$nightly]"; else builds="[]"; fi ;;
