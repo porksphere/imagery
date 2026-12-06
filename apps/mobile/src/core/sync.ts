@@ -196,8 +196,8 @@ export function saveRemote(asset: AssetV1): void {
     `INSERT OR REPLACE INTO remote_asset
        (id, checksum, kind, taken_local, taken_offset, taken_ms, shot_sec, dims, width, height, duration_ms, thumbhash,
         favorite, archived, deleted_at, updated_at, lat, lon, place_city, place_area, place_region, place_country, camera, search_text,
-        album_only, shared, library_id, partner)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        album_only, shared, library_id, partner, edited)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     asset.id,
     asset.checksum,
     asset.kind,
@@ -230,6 +230,7 @@ export function saveRemote(asset: AssetV1): void {
     asset.shared ? 1 : 0,
     asset.libraryId,
     asset.partner ? 1 : 0,
+    asset.edited ? 1 : 0,
   )
   db.runSync('DELETE FROM remote_checksum WHERE asset_id = ?', asset.id)
   // Someone else's photo is no backup of this iPhone's, whatever its original.

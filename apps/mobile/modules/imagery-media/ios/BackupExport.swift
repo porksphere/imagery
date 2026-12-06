@@ -18,6 +18,10 @@ struct ExportedAsset {
   let files: [ExportedFile]
   /// The capture time PhotoKit has, milliseconds UTC.
   let takenAt: Int?
+  /// Which edit this is, as `editMark` names one; empty for a photo with none.
+  let edit: String
+  /// When PhotoKit says the photo last changed, milliseconds UTC, read before its files were.
+  let modified: Double
 
   var dictionary: [String: Any] {
     var result: [String: Any] = [
@@ -37,6 +41,7 @@ func exportAsset(_ localIdentifier: String, into directory: URL) async throws ->
   guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil).firstObject else {
     throw failure("The photo is no longer in the library.")
   }
+  let modified = (asset.modificationDate?.timeIntervalSince1970 ?? 0) * 1000
   let resources = PHAssetResource.assetResources(for: asset)
   guard let original = resources.first(where: { $0.type == .photo })
     ?? resources.first(where: { $0.type == .video })
@@ -71,7 +76,38 @@ func exportAsset(_ localIdentifier: String, into directory: URL) async throws ->
     throw error
   }
   let takenAt = asset.creationDate.map { Int($0.timeIntervalSince1970 * 1000) }
-  return ExportedAsset(files: files, takenAt: takenAt)
+  let edit = files.first(where: { $0.role == "adjustments" })?.checksum ?? files.first(where: { $0.role == "rendition" })?.checksum ?? ""
+  return ExportedAsset(files: files, takenAt: takenAt, edit: edit, modified: modified)
+}
+
+/// Which edit a photo has now, without reading the photo: the checksum of the adjustments that
+/// made it, a few kilobytes, which every edit writes anew. Empty for a photo with no edit, nil
+/// where it can't be told (the photo is gone, or its adjustments are in iCloud and out of reach).
+/// `exportAsset` names an edit the same way, so the two can be compared.
+func editMark(_ localIdentifier: String) async -> String? {
+  guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil).firstObject else {
+    return nil
+  }
+  let resources = PHAssetResource.assetResources(for: asset)
+  guard let adjustments = resources.first(where: { $0.type == .adjustmentData }) else {
+    // An edit with no adjustments on record has only its picture to be known by, which is the photo's size to read.
+    return resources.contains(where: { $0.type == .fullSizePhoto || $0.type == .fullSizeVideo }) ? nil : ""
+  }
+  let options = PHAssetResourceRequestOptions()
+  options.isNetworkAccessAllowed = true
+  let state = HashState()
+  return await withCheckedContinuation { continuation in
+    PHAssetResourceManager.default().requestData(
+      for: adjustments,
+      options: options,
+      dataReceivedHandler: { data in
+        state.hasher.update(data: data)
+      },
+      completionHandler: { error in
+        continuation.resume(returning: error == nil ? state.hasher.finalize().map { String(format: "%02x", $0) }.joined() : nil)
+      }
+    )
+  }
 }
 
 /// Streams a resource to a file and hashes it on the way, so a large video is read once. With

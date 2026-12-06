@@ -8,7 +8,7 @@ import { type BackupRunnerStatus, ImageryMedia } from '../../modules/imagery-med
 import { type Account, loadAccount, serverClient } from './account'
 import { database, getValue, setValue } from './db'
 import { syncDevice } from './device'
-import { ServerError } from './server'
+import { type ServerClient, ServerError } from './server'
 import { syncFeed } from './sync'
 
 export type BackupPhase =
@@ -120,6 +120,58 @@ export function setBackupEnabled(on: boolean): void {
 const BACKED = `EXISTS (SELECT 1 FROM remote_checksum c JOIN remote_asset r ON r.id = c.asset_id
   WHERE c.checksum = l.checksum AND r.deleted_at IS NULL)`
 
+/**
+ * Backed up, and edited on this iPhone since its edit was last looked at: the runner looks again,
+ * and sends the edit where it is another than the server was given (docs/LIBRARY.md → A photo and
+ * its edit). A favorite or an album moves `modified` too, which is why the runner tells an edit by
+ * its adjustments before it reads the photo.
+ */
+const EDIT_CHANGED = `l.edited = 1 AND (l.edit_checked IS NULL OR l.modified > l.edit_checked + 1) AND ${BACKED}`
+
+/**
+ * An edit this iPhone sent and has since taken off, with Revert in Photos, goes from the server
+ * too, where it waits in the trash's edits for its 30 days. Only one this iPhone sent: a photo the
+ * server has an edit of from somewhere else was never this iPhone's to revert.
+ */
+async function sendReverts(server: ServerClient): Promise<void> {
+  const db = database()
+  const reverted = db.getAllSync<{ id: string; mark: string; remote: string | null }>(
+    `SELECT l.id, l.edit_mark AS mark,
+       (SELECT r.id FROM remote_checksum c JOIN remote_asset r ON r.id = c.asset_id
+        WHERE c.checksum = l.checksum AND r.deleted_at IS NULL AND r.edited = 1 LIMIT 1) AS remote
+     FROM local_asset l WHERE l.edited = 0 AND l.edit_mark IS NOT NULL AND l.edit_mark != ''`,
+  )
+  if (reverted.length === 0) return
+  const onServer = reverted.filter((row) => row.remote !== null)
+  const refused = new Set<string>()
+  for (let i = 0; i < onServer.length; i += 500) {
+    const batch = onServer.slice(i, i + 500)
+    // Named for the edit it takes off, so a pass cut short asks for the same change again.
+    const ops = batch.map((row) => ({ type: 'RevertToOriginal' as const, opId: `revert-${row.remote}-${row.mark.slice(0, 16)}`, assetId: row.remote! }))
+    const { results } = await server.applyOps(ops)
+    results.forEach((result, n) => result.status === 'rejected' && refused.add(batch[n]!.id))
+  }
+  db.withTransactionSync(() => {
+    for (const row of reverted) if (!refused.has(row.id)) db.runSync("UPDATE local_asset SET edit_mark = '' WHERE id = ?", row.id)
+  })
+}
+
+/**
+ * The photos whose edits the runner is to look at again, once the edits taken off on this iPhone
+ * are off the server too. None for a server that says nothing of edits when asked about a photo:
+ * one from before photos kept their edits would take nothing, and the look would be for nothing
+ * on every pass.
+ */
+async function editsToFollow(server: ServerClient): Promise<{ id: string; created: number }[]> {
+  await sendReverts(server)
+  const changed = database().getAllSync<{ id: string; created: number; checksum: string }>(
+    `SELECT id, created, checksum FROM local_asset l WHERE ${EDIT_CHANGED}`,
+  )
+  if (changed.length === 0) return []
+  const [asked] = (await server.check([changed[0]!.checksum])).results
+  return asked?.edited === undefined ? [] : changed
+}
+
 /** Whether a photo on this iPhone is safely on the server already. */
 export function isBackedUp(id: string): boolean {
   const local = id.replace(/^ph:\/\//, '')
@@ -221,9 +273,20 @@ async function pass(): Promise<void> {
      WHERE ${WAITING} ${manual ? 'AND requested = 1' : ''}
      ORDER BY requested DESC, created DESC`,
   )
+  // Edits follow by themselves only with backup on, as new photos do.
+  let edited: { id: string; created: number }[] = []
+  if (!manual) {
+    try {
+      edited = await editsToFollow(server)
+    } catch (error) {
+      // New photos go up whatever became of an edit; a server out of reach stops both alike.
+      if (error instanceof ServerError && (error.status === 0 || error.status === 401)) return update(stopped(error))
+    }
+  }
   ImageryMedia.enqueueBackup(
-    waiting.map((row) => row.id),
-    waiting.map((row) => row.created),
+    [...waiting, ...edited].map((row) => row.id),
+    [...waiting, ...edited].map((row) => row.created),
+    edited.map((row) => row.id),
   )
   ImageryMedia.startBackup()
   heard(ImageryMedia.backupStatus())
@@ -271,11 +334,15 @@ function absorb(): boolean {
   db.withTransactionSync(() => {
     for (const result of results) {
       db.runSync(
-        `UPDATE local_asset SET state = ?, checksum = COALESCE(?, checksum), error = ?, attempts = ? WHERE id = ?`,
+        `UPDATE local_asset SET state = ?, checksum = COALESCE(?, checksum), error = ?, attempts = ?,
+           edit_mark = COALESCE(?, edit_mark), edit_checked = COALESCE(?, edit_checked)
+         WHERE id = ?`,
         result.state,
         result.checksum ?? null,
         result.error ?? null,
         result.attempts,
+        result.edit ?? null,
+        result.edit === undefined ? null : (result.modified ?? null),
         result.id,
       )
     }

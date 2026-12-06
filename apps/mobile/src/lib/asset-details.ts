@@ -2,6 +2,7 @@ import type { Place } from '@imagery/places'
 import { useEffect, useMemo, useReducer, useState } from 'react'
 import { type AssetDetails, ImageryMedia } from '../../modules/imagery-media'
 import { isBackedUp } from '@/core/backup'
+import { isEditedOnServer } from './back-up'
 import { database } from '@/core/db'
 import { isRemote, remoteAssetId, useTimelineGeneration } from './library'
 import { othersPhoto } from './server-albums'
@@ -96,6 +97,8 @@ export interface Storage {
   backed: boolean
   /** On its way to the server. */
   backup: 'queued' | 'uploading' | 'failed' | null
+  /** Only on the server, and shown there as an edit of its original. */
+  edited: boolean
   /** Someone else's photo, seen through a shared album or a partner's library: who added it or
    *  whose library it is, and whether a copy is the account's. */
   theirs: { addedBy: string | null; partner: string | null; saved: boolean } | null
@@ -117,6 +120,7 @@ export function useStorage(id: string): Storage {
     local,
     backed: !local || isBackedUp(id),
     backup: local ? (ImageryMedia?.backupState?.(id.replace(/^ph:\/\//, '')) ?? null) : null,
+    edited: isEditedOnServer(id),
     theirs: othersPhoto(id),
   }
 }

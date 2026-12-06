@@ -72,6 +72,8 @@ enum LibraryChanges {
     var screenshots: [Bool] = []
     var durations: [Double] = []
     var favorites: [Bool] = []
+    /// Shown as an edit of its original, which Photos keeps with it.
+    var edited: [Bool] = []
     /// Where each was taken, in degrees; NaN where it doesn't say.
     var latitudes: [Double] = []
     var longitudes: [Double] = []
@@ -87,6 +89,7 @@ enum LibraryChanges {
       screenshots.append(asset.mediaSubtypes.contains(.photoScreenshot))
       durations.append(asset.mediaType == .video ? asset.duration * 1000 : 0)
       favorites.append(asset.isFavorite)
+      edited.append(asset.hasAdjustments)
       let place = asset.location.map(\.coordinate)
       latitudes.append(place.map(\.latitude) ?? .nan)
       longitudes.append(place.map(\.longitude) ?? .nan)
@@ -105,6 +108,7 @@ enum LibraryChanges {
         "screenshots": screenshots,
         "durations": durations,
         "favorites": favorites,
+        "edited": edited,
         "latitudes": latitudes,
         "longitudes": longitudes,
         "deleted": deleted,

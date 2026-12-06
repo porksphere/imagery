@@ -76,7 +76,9 @@ function storageLine(storage: Storage): {
       ? { symbol: 'person.2', text, note: 'In your library' }
       : { symbol: 'person.2', text, action: { label: 'Save to Library', run: 'save' } }
   }
-  if (!storage.local) return { symbol: 'icloud', text: 'On your server only', action: { label: 'Download', run: 'download' } }
+  if (!storage.local) {
+    return { symbol: 'icloud', text: storage.edited ? 'On your server only • Edited' : 'On your server only', action: { label: 'Download', run: 'download' } }
+  }
   if (storage.backed) return { symbol: 'checkmark.icloud', text: 'Backed up', action: { label: 'Remove from iPhone', run: 'remove' } }
   switch (storage.backup) {
     case 'uploading':

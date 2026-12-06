@@ -352,7 +352,20 @@ is what is shown, and the original stays beside it to go back to. Built on the s
 - **The viewer says a photo is edited, and only its owner is told.** A list carries no word of an
   edit, so the viewer asks about the photo it is on (`GET /api/assets/:id`). On the web it writes
   Edited under the date and offers Revert, a download of the original, and a download of the
-  photo as it is shown, which every photo has.
+  photo as it is shown, which every photo has. On the iPhone a photo only on the server says
+  Edited in its info, and More holds Revert to Original and Download Original beside Download to
+  iPhone, which brings the photo as it is shown (an edited Live Photo as a still).
+- **The iPhone's edits follow by themselves, with backup on** (written, not yet run on a device).
+  The phone knows an edit by the checksum of its adjustments, a few kilobytes that every edit
+  writes anew, and remembers which one the server was given with each photo. A backed-up photo
+  that changes is looked at again: the same adjustments, a favorite or an album having moved its
+  date, and nothing is read or sent; other ones, and the photo is offered to the server with its
+  edit, which takes the edit alone. An edit taken off in Photos is taken off on the server, but
+  only one this iPhone had sent. A photo reverted on the web keeps its edit on the phone, and the
+  phone doesn't send it back. On the first run after this, every edited photo already backed up is
+  read once, which is what puts right the edits filed as photos of their own. A server from before
+  edits were kept is sent none and counted as given none (it says nothing of edits when asked
+  about a photo, `POST /api/uploads/check`), so they go once it is updated.
 - **An edit filed as a photo of its own is put right.** Before uploads were named, an iPhone's
   edit was filed as `FullSizeRender.jpg` beside its original, and the folder read it as another
   photo. When the phone next offers that edit, the server finds the stray by its bytes and makes

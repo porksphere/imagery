@@ -21,7 +21,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import { addToAlbum, copyAsset, deleteAssets, deleteForever, duplicateAsset, recoverAssets, setFavorite, shareAsset } from '@/lib/actions'
+import { addToAlbum, copyAsset, deleteAssets, deleteForever, duplicateAsset, recoverAssets, revertToOriginal, setFavorite, shareAsset } from '@/lib/actions'
 import { setArchived } from '@/lib/archive'
 import { useAccount } from '@/core/account'
 import { useAlbums } from '@/lib/albums'
@@ -38,7 +38,7 @@ import {
 } from '@/lib/server-albums'
 import { startShareLink } from '@/lib/share-links'
 import { isBackedUp } from '@/core/backup'
-import { backUp, downloadToIPhone, removeFromIPhone } from '@/lib/back-up'
+import { backUp, downloadToIPhone, isEditedOnServer, removeFromIPhone } from '@/lib/back-up'
 import { placeTitle } from '@imagery/places'
 import { useAssetDetails, usePhotoPlace, useServerPlace } from '@/lib/asset-details'
 import { dateTitle, dayTitle, timeTitle } from '@/lib/format'
@@ -836,6 +836,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
 
   // A photo only on the server can be favorited and deleted there; the rest are the photo library's.
   const onPhone = !isRemote(current.id)
+  const editedOnServer = isEditedOnServer(current.id)
   return (
     <View
       ref={root}
@@ -907,6 +908,16 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                 ) : (
                   <Stack.Toolbar.MenuAction icon="icloud.and.arrow.up" onPress={() => backUp([current.id])}>
                     Back Up
+                  </Stack.Toolbar.MenuAction>
+                )}
+                {editedOnServer && (
+                  <Stack.Toolbar.MenuAction icon="photo" onPress={() => downloadToIPhone([current.id], true)}>
+                    Download Original
+                  </Stack.Toolbar.MenuAction>
+                )}
+                {editedOnServer && (
+                  <Stack.Toolbar.MenuAction icon="arrow.uturn.backward" onPress={() => revertToOriginal(current.id)}>
+                    Revert to Original
                   </Stack.Toolbar.MenuAction>
                 )}
                 <Stack.Toolbar.MenuAction icon="link" onPress={() => startShareLink({ kind: 'photos', ids: [current.id] })}>

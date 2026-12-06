@@ -23,6 +23,30 @@ function opId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`
 }
 
+/**
+ * Takes the edit off a photo on the server, which goes back to its original for everyone it is
+ * shared with. Asked first: the edit is then in the server's trash folder, with no screen to bring
+ * it back from. A photo on this iPhone is reverted in Photos, and the server follows.
+ */
+export function revertToOriginal(id: string): void {
+  if (!isRemote(id)) return
+  Alert.alert('Revert to Original?', 'The photo goes back to how it was taken. Your server keeps the edit in its trash for 30 days.', [
+    { text: 'Cancel', style: 'cancel' },
+    {
+      text: 'Revert',
+      style: 'destructive',
+      onPress: () =>
+        void attempt('revert this photo', async () => {
+          const server = serverClient()
+          if (!server) throw new Error('Sign in to your server to change its photos.')
+          const [result] = (await server.applyOps([{ type: 'RevertToOriginal', opId: opId(), assetId: remoteAssetId(id) }])).results
+          if (result?.status === 'rejected') throw new Error(result.error ?? 'The server refused the change.')
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+        }),
+    },
+  ])
+}
+
 /** On the phone, in the photo library; for a photo only on the server, on the server. */
 export async function setFavorite(id: string, value: boolean): Promise<void> {
   assetStore.patch(id, { favorite: value })

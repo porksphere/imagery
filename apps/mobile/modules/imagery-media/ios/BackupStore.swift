@@ -17,6 +17,9 @@ final class BackupStore {
     let done: Int
     let attempts: Int
     let files: [String]
+    /// The edit the server was last given with this photo, as `editMark` names one: empty for
+    /// none, nil for a photo not sent since edits were followed.
+    let sentEdit: String?
   }
 
   enum Value {
@@ -64,6 +67,10 @@ final class BackupStore {
         updated REAL NOT NULL DEFAULT 0
       )
       """)
+    // Added after the table shipped; a queue that has them already refuses, which is ignored.
+    for column in ["sent_edit TEXT", "sent_modified REAL", "next_edit TEXT", "next_modified REAL"] {
+      run("ALTER TABLE item ADD COLUMN \(column)")
+    }
     run("CREATE INDEX IF NOT EXISTS item_next ON item (state, created)")
     run("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
   }
@@ -118,7 +125,7 @@ final class BackupStore {
     return String(cString: pointer)
   }
 
-  private static let columns = "id, state, checksum, upload_id, parts, done, attempts, files"
+  private static let columns = "id, state, checksum, upload_id, parts, done, attempts, files, sent_edit"
 
   private static func item(_ statement: OpaquePointer) -> Item {
     Item(
@@ -129,7 +136,8 @@ final class BackupStore {
       parts: Int(sqlite3_column_int64(statement, 4)),
       done: Int(sqlite3_column_int64(statement, 5)),
       attempts: Int(sqlite3_column_int64(statement, 6)),
-      files: (text(statement, 7) ?? "").split(separator: "\n").map(String.init)
+      files: (text(statement, 7) ?? "").split(separator: "\n").map(String.init),
+      sentEdit: text(statement, 8)
     )
   }
 
@@ -139,13 +147,17 @@ final class BackupStore {
 
   // MARK: - The queue
 
-  /// Adds assets to back up; one already in the queue keeps its state, finished or not.
-  func enqueue(_ ids: [String], created: [Double]) {
+  /// Adds assets to back up; one already in the queue keeps its state, finished or not, unless it
+  /// is in `again`: a photo that changed since it went up, which is looked at once more.
+  func enqueue(_ ids: [String], created: [Double], again: Set<String> = []) {
     queue.sync {
       _ = step("BEGIN", [], row: nil)
       for (index, id) in ids.enumerated() {
         let date = index < created.count ? created[index] : 0
         _ = step("INSERT OR IGNORE INTO item (id, created, updated) VALUES (?, ?, ?)", [.text(id), .real(date), .real(now)], row: nil)
+        if again.contains(id) {
+          _ = step("UPDATE item SET state = 'pending', attempts = 0, error = NULL, updated = ? WHERE id = ? AND state = 'done'", [.real(now), .text(id)], row: nil)
+        }
       }
       _ = step("COMMIT", [], row: nil)
     }
@@ -287,17 +299,32 @@ final class BackupStore {
     return result
   }
 
+  /// The edit an asset is being sent with, and when the photo had last changed as it was read:
+  /// what the server has of it once the upload is done, and not before.
+  func setSending(_ id: String, edit: String, modified: Double) {
+    run("UPDATE item SET next_edit = ?, next_modified = ? WHERE id = ?", [.text(edit), .real(modified), .text(id)])
+  }
+
   /// The asset is backed up, or needn't be (`skipped`: deleted in the library on the server).
   func finish(_ id: String, _ state: String) {
     run(
-      "UPDATE item SET state = ?, error = NULL, files = NULL, reported = 0, updated = ? WHERE id = ?",
+      """
+      UPDATE item SET state = ?, error = NULL, files = NULL, reported = 0, updated = ?,
+        sent_edit = coalesce(next_edit, sent_edit), sent_modified = coalesce(next_modified, sent_modified),
+        next_edit = NULL, next_modified = NULL
+      WHERE id = ?
+      """,
       [.text(state), .real(now), .text(id)]
     )
   }
 
   func fail(_ id: String, _ error: String) {
     run(
-      "UPDATE item SET state = 'failed', attempts = attempts + 1, error = ?, files = NULL, reported = 0, updated = ? WHERE id = ?",
+      """
+      UPDATE item SET state = 'failed', attempts = attempts + 1, error = ?, files = NULL, reported = 0, updated = ?,
+        next_edit = NULL, next_modified = NULL
+      WHERE id = ?
+      """,
       [.text(error), .real(now), .text(id)]
     )
   }
@@ -306,7 +333,7 @@ final class BackupStore {
   func takeResults() -> [[String: Any]] {
     var results: [[String: Any]] = []
     queue.sync {
-      _ = step("SELECT id, state, checksum, error, attempts FROM item WHERE reported = 0", [], row: { statement in
+      _ = step("SELECT id, state, checksum, error, attempts, sent_edit, sent_modified FROM item WHERE reported = 0", [], row: { statement in
         var result: [String: Any] = [
           "id": Self.text(statement, 0) ?? "",
           "state": Self.text(statement, 1) ?? "",
@@ -317,6 +344,10 @@ final class BackupStore {
         }
         if let error = Self.text(statement, 3) {
           result["error"] = error
+        }
+        if let edit = Self.text(statement, 5) {
+          result["edit"] = edit
+          result["modified"] = sqlite3_column_double(statement, 6)
         }
         results.append(result)
       })

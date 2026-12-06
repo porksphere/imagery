@@ -23,6 +23,10 @@ export interface BackupResult {
   checksum?: string
   error?: string
   attempts: number
+  /** The edit the server now has of it from this iPhone, by the checksum of its adjustments; empty
+   *  for none. With `modified`, when the photo had last changed (ms) as that was read. */
+  edit?: string
+  modified?: number
 }
 
 type ImageryMediaEvents = {
@@ -46,6 +50,8 @@ export interface LibraryChanges {
   /** Milliseconds; 0 for a photo. */
   durations: number[]
   favorites: boolean[]
+  /** Shown as an edit of its original; absent from a build that doesn't say. */
+  edited?: boolean[]
   /** Where each was taken, in degrees; NaN where it doesn't say. */
   latitudes: number[]
   longitudes: number[]
@@ -77,8 +83,9 @@ interface ImageryMediaModule {
    *  the Keychain. Turning backup off drops the uploads under way. */
   configureBackup(url: string | null, token: string | null, enabled: boolean, deviceName: string | null, automatic: boolean): void
   /** Assets to back up, by local identifier, with their creation times (ms); one already queued
-   *  keeps its state. */
-  enqueueBackup(ids: string[], created: number[]): void
+   *  keeps its state, unless it is in `again`: one that went up and has changed since, which is
+   *  looked at once more for an edit to send. */
+  enqueueBackup(ids: string[], created: number[], again?: string[]): void
   startBackup(): void
   backupStatus(): BackupRunnerStatus
   takeBackupResults(): BackupResult[]

@@ -318,6 +318,14 @@ const MIGRATIONS: string[] = [
   // someone there who hasn't accepted it yet.
   `ALTER TABLE invite ADD COLUMN kind TEXT;
    ALTER TABLE partner ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;`,
+  // A photo and its edit (docs/LIBRARY.md): which photos are edited, here and on the server, and
+  // which edit of each the server was last sent from this iPhone (edit_mark, as of edit_checked).
+  // Both copies are read again in full once to learn it.
+  `ALTER TABLE local_asset ADD COLUMN edited INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE local_asset ADD COLUMN edit_mark TEXT;
+   ALTER TABLE local_asset ADD COLUMN edit_checked INTEGER;
+   ALTER TABLE remote_asset ADD COLUMN edited INTEGER NOT NULL DEFAULT 0;
+   DELETE FROM kv WHERE key IN ('feed.cursor', 'device.token');`,
 ]
 
 /** A photo's shape whichever way round, to know it again on the other side. */

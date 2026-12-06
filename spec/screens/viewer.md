@@ -18,7 +18,11 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   the tabs are. More holds Copy and Duplicate, then Add to Album (as the grid's long press lists
   it), Remove from Album when the viewer was opened from one of Imagery's albums, and Archive
   (Unarchive in the Archive) once signed in, with Share Link beside Back Up or Download, for a link
-  to the photo that works with no account (spec/screens/sharing.md). Opened from Recently Deleted, the bottom bar is Delete,
+  to the photo that works with no account (spec/screens/sharing.md). A photo only on the server
+  that is shown as an edit has Download Original and Revert to Original there too: Download brings
+  the photo as it is shown, Download Original as it was taken, and Revert asks first, since the
+  edit then waits in the server's trash with no screen to bring it back from. A photo on this
+  iPhone is edited and reverted in Photos, and the server follows. Opened from Recently Deleted, the bottom bar is Delete,
   for good after asking, and Recover. Someone else's photo in a shared album has Save to Library in
   place of the favorite and in More, and Remove from Album in place of delete where the account may
   take it out (spec/screens/sharing.md).
@@ -53,7 +57,8 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   slides down off them.
   On a card: the day, date and time over the file's name; signed in, where the photo is kept, with
   what can be done about it: backed up (Remove from iPhone), not backed up (Back Up), waiting,
-  backing up, couldn't back up (Try Again), or only on the server (Download), kept
+  backing up, couldn't back up (Try Again), or only on the server (Download; "Edited" beside it
+  where the server shows an edit of the photo), kept
   current as the backup runs and the server's feed arrives; the camera ("Apple iPhone 13") with the file's format and a mark for a portrait; the lens ("Wide
   Camera — 26 mm ƒ1.6") over megapixels, pixel size and file size; and a row of ISO, focal length,
   exposure compensation, aperture and shutter speed. Then a map of where it was taken, with the

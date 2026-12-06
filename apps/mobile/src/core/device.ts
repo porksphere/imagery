@@ -104,12 +104,13 @@ async function read(): Promise<boolean> {
   const db = database()
   const upsert = db.prepareSync(
     `INSERT INTO local_asset (id, modified, created, video, width, height, live, screenshot, duration_ms, favorite, shot_sec, dims, lat, lon,
-       place_city, place_area, place_region, place_country, search_text)
+       place_city, place_area, place_region, place_country, search_text, edited)
      VALUES ($id, $modified, $created, $video, $width, $height, $live, $screenshot, $duration, $favorite, $shot, $dims, $lat, $lon,
-       $city, $area, $region, $country, $text)
+       $city, $area, $region, $country, $text, coalesce($edited, 0))
      ON CONFLICT (id) DO UPDATE SET modified = excluded.modified, created = excluded.created, video = excluded.video,
        width = excluded.width, height = excluded.height, live = excluded.live, screenshot = excluded.screenshot,
        duration_ms = excluded.duration_ms, favorite = excluded.favorite, shot_sec = excluded.shot_sec, dims = excluded.dims,
+       edited = coalesce($edited, local_asset.edited),
        lat = excluded.lat, lon = excluded.lon, place_city = excluded.place_city, place_area = excluded.place_area,
        place_region = excluded.place_region, place_country = excluded.place_country, search_text = excluded.search_text`,
   )
@@ -117,6 +118,9 @@ async function read(): Promise<boolean> {
     db.withTransactionSync(() => {
       // An original's bytes never change in PhotoKit (an edit is a new rendition), so its checksum
       // and backup state are kept however often the item changes.
+      // A build that says nothing of edits leaves what is known of them: read as "not edited",
+      // every edit this iPhone had sent would look reverted, and be taken off the server.
+      const edited = changes.edited
       changes.ids.forEach((id, i) => {
         const created = changes.created[i] ?? 0
         const lat = degrees(changes.latitudes?.[i])
@@ -134,6 +138,7 @@ async function read(): Promise<boolean> {
           $screenshot: changes.screenshots[i] ? 1 : 0,
           $duration: changes.videos[i] ? Math.round(changes.durations[i] ?? 0) : null,
           $favorite: changes.favorites[i] ? 1 : 0,
+          $edited: edited ? (edited[i] ? 1 : 0) : null,
           $shot: created ? Math.round(created / 1000) : null,
           $dims: dims(changes.widths[i] ?? null, changes.heights[i] ?? null),
           $lat: lat,

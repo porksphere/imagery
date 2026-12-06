@@ -113,11 +113,13 @@ struct BackupServer {
     return body
   }
 
-  /// Whether the library holds this checksum: missing, present, trashed or tombstoned.
-  func check(_ checksum: String) async throws -> String {
+  /// Whether the library holds this checksum: missing, present, trashed or tombstoned. And
+  /// whether the server keeps an edit with its photo, which one that does says of every photo
+  /// asked about; one from before would file an edit as a photo of its own.
+  func check(_ checksum: String) async throws -> (status: String, keepsEdits: Bool) {
     let body = try await send("/api/uploads/check", json: ["checksums": [checksum]]) as? [String: Any]
-    let results = body?["results"] as? [[String: Any]]
-    return results?.first?["status"] as? String ?? "missing"
+    let result = (body?["results"] as? [[String: Any]])?.first
+    return (status: result?["status"] as? String ?? "missing", keepsEdits: result?["edited"] != nil)
   }
 
   /// Starts an upload, or says the library already has the asset (nil).
@@ -252,8 +254,8 @@ final class BackupEngine: NSObject, URLSessionTaskDelegate, URLSessionDataDelega
 
   // MARK: - What TypeScript and the background tasks call
 
-  func enqueue(_ ids: [String], created: [Double]) {
-    store.enqueue(ids.map(Self.localIdentifier), created: created)
+  func enqueue(_ ids: [String], created: [Double], again: [String] = []) {
+    store.enqueue(ids.map(Self.localIdentifier), created: created, again: Set(again.map(Self.localIdentifier)))
     notify()
   }
 
@@ -405,6 +407,19 @@ final class BackupEngine: NSObject, URLSessionTaskDelegate, URLSessionDataDelega
   private func backUp(_ item: BackupStore.Item, server: BackupServer, deviceName: String?) async -> Outcome {
     store.setState(item.id, "exporting")
     notify()
+    // Here again after it went up, because the photo changed. Most changes are a favorite or an
+    // album, not an edit, and the few kilobytes that name its edit say so without reading the
+    // photo again, which for one kept in iCloud is a download of it.
+    if let sent = item.sentEdit {
+      // Read before its edit is: an edit made in between is then newer than this, and looked at again.
+      let modified = PHAsset.fetchAssets(withLocalIdentifiers: [item.id], options: nil).firstObject?.modificationDate
+      if let mark = await editMark(item.id), mark == sent {
+        store.setSending(item.id, edit: mark, modified: (modified?.timeIntervalSince1970 ?? 0) * 1000)
+        store.finish(item.id, "done")
+        notify()
+        return .next
+      }
+    }
     let asset: ExportedAsset
     do {
       asset = try await exportAsset(item.id, into: BackupStore.filesDirectory)
@@ -417,14 +432,21 @@ final class BackupEngine: NSObject, URLSessionTaskDelegate, URLSessionDataDelega
     store.setFiles(item.id, paths)
     store.setChecksum(item.id, asset.files[0].checksum)
     do {
-      let status = try await server.check(asset.files[0].checksum)
+      let (status, keepsEdits) = try await server.check(asset.files[0].checksum)
+      // Only what such a server is given counts as an edit sent: the photo is looked at again
+      // once the server is one that keeps edits.
+      if keepsEdits {
+        store.setSending(item.id, edit: asset.edit, modified: asset.modified)
+      }
       if status == "trashed" || status == "tombstoned" {
         removeFiles(paths)
         store.finish(item.id, "skipped")
         notify()
         return .next
       }
-      if status == "present" {
+      // A photo the server has may still lack this edit of it: it is offered, and the server's
+      // answer names the files it wants, the edit alone.
+      if status == "present", !keepsEdits || !asset.files.contains(where: { $0.role == "rendition" }) {
         removeFiles(paths)
         store.finish(item.id, "done")
         notify()

@@ -33,8 +33,8 @@ public class ImageryMediaModule: Module {
       }
     }
 
-    Function("enqueueBackup") { (ids: [String], created: [Double]) in
-      BackupEngine.shared.enqueue(ids, created: created)
+    Function("enqueueBackup") { (ids: [String], created: [Double], again: [String]?) in
+      BackupEngine.shared.enqueue(ids, created: created, again: again ?? [])
     }
 
     Function("startBackup") {

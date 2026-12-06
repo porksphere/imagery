@@ -203,7 +203,8 @@ deleted), `asset_version`, `change_log`, `op_log` (operation ids already applied
 ### Device tables (SQLite, owned by the core)
 
 - `local_asset`: platform id (`PHAsset.localIdentifier` or MediaStore id), modification date, size,
-  checksum (empty until hashed), backup state.
+  checksum (empty until hashed), backup state, whether it is edited, and which edit of it the
+  server was last sent ([LIBRARY.md](LIBRARY.md) → A photo and its edit).
 - `remote_asset`: a copy of the server's asset metadata, written only by the sync client.
 - `timeline`: a view over both, joined on checksum. Each row is local-only, remote-only, or both.
   That is the cloud badge. It also says which photos are archived (left out of the Library, kept in
@@ -281,7 +282,9 @@ add and remove sets, which commute. No CRDTs.
 
 ### Uploads
 
-1. **Detect** new and changed device assets (per platform, below).
+1. **Detect** new and changed device assets (per platform, below). A backed-up asset that changed
+   is sent again only for another edit than the server was given, told by its adjustments' checksum
+   before the photo is read.
 2. **Hash** the original's bytes with streaming SHA-256. Cache the result by
    (platform id, modification date, size).
 3. **Check.** `POST /uploads/check {checksums}` reports each one as present, trashed,
