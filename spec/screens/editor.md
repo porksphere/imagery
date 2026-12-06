@@ -48,9 +48,8 @@ built in CI and not yet checked on one.
     draws back from under it, faster the further past, so the box takes in more along the way it
     is dragged, as far as the photo goes. A second finger landing lets the edge go where it is,
     and the two move the photo.
-  - Straighten is a dial and a ruler, 45°
-    either way in half degrees; the box shrinks about its middle to stay inside the tilted photo
-    and takes its size back as the tilt is taken off.
+  - Straighten is a dial and a ruler, 45° either way in half degrees; the box shrinks about its
+    middle to stay inside the tilted photo and takes its size back as the tilt is taken off.
   - Rotate turns the photo a quarter anticlockwise, flip mirrors it, and the box keeps the part
     of the photo it held.
   - The shape menu holds the box to Original, Freeform, Square, 16:9, 5:4, 7:5, 4:3, 5:3 or 3:2,
