@@ -93,6 +93,12 @@ final class GridThumbnails {
     cache.object(forKey: identifier as NSString)
   }
 
+  /// The photo's picture has changed (an edit, or one taken off): what is held of it is the old one.
+  func forget(_ identifier: String) {
+    assets[identifier] = nil
+    cache.removeObject(forKey: identifier as NSString)
+  }
+
   private let placeholders = NSCache<NSString, UIImage>()
 
   /// The blurred picture a ThumbHash holds, painted until the thumbnail arrives.

@@ -1,0 +1,23 @@
+name: swift
+
+# The editor's Swift that needs nothing of Expo, compiled on its own against the iOS SDK. A couple
+# of minutes, where the app's build is a quarter of an hour: nothing else here has a Swift compiler.
+
+on:
+  push:
+    paths:
+      - apps/mobile/modules/imagery-media/ios/**
+      - .github/workflows/swift.yml
+
+jobs:
+  typecheck:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Typecheck the editor
+        working-directory: apps/mobile/modules/imagery-media/ios
+        run: |
+          set -euo pipefail
+          SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
+          xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios26.0 -sdk "$SDK" \
+            PhotoEdit.swift EditRenderer.swift EditSource.swift EditCanvas.swift

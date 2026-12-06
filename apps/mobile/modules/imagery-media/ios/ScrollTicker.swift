@@ -14,7 +14,7 @@ public class ImageryScrollTickerModule: Module {
 }
 
 /// A tick for every step a scroll view passes under the finger, or coasting after it: the
-/// filmstrip's, one per photo. It watches the scroll view it is in from the UI thread, where the
+/// filmstrip's, one per photo, and the editor's rulers', one per mark. It watches the scroll view it is in from the UI thread, where the
 /// scroll happens, so no tick waits on JavaScript or is dropped while it is busy with the photo.
 final class ScrollTickerView: ExpoView {
   var step: CGFloat = 0
@@ -52,7 +52,8 @@ final class ScrollTickerView: ExpoView {
     guard step > 0 else {
       return
     }
-    let index = Int((scroll.contentOffset.x / step).rounded())
+    // Along whichever way it scrolls: the other is always 0.
+    let index = Int(((scroll.contentOffset.x + scroll.contentOffset.y) / step).rounded())
     defer {
       last = index
     }

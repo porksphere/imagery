@@ -315,6 +315,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   private var backupBadges: [String: String] = [:]
   private var badgesPending = false
   private var backupObserver: NSObjectProtocol?
+  private var editObserver: NSObjectProtocol?
   private var databaseChanged = false
   private let reader = DispatchQueue(label: "com.porksphere.imagery.grid.reader", qos: .userInitiated)
   private var readToken = 0
@@ -394,12 +395,20 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     if let backupObserver {
       NotificationCenter.default.removeObserver(backupObserver)
     }
+    if let editObserver {
+      NotificationCenter.default.removeObserver(editObserver)
+    }
   }
 
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     backupObserver = NotificationCenter.default.addObserver(forName: BackupEngine.changed, object: nil, queue: .main) { [weak self] _ in
       self?.refreshBadgesSoon()
+    }
+    editObserver = NotificationCenter.default.addObserver(forName: EditSource.changed, object: nil, queue: .main) { [weak self] note in
+      if let id = note.userInfo?["id"] as? String {
+        self?.photoEdited(id)
+      }
     }
     refreshBadgesSoon()
     clipsToBounds = true
@@ -849,6 +858,17 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     let video = index < durations.count && !durations[index].isEmpty
     cell.accessibilityLabel = video ? "Video" : "Photo"
     cell.accessibilityTraits = selecting && selectedIDs.contains(ids[index]) ? [.image, .selected] : .image
+  }
+
+  /// An edited photo's tile is drawn again from the library: what was held of it is the old picture.
+  private func photoEdited(_ localID: String) {
+    thumbnails.forget(localID)
+    for case let cell as GridCell in collectionView.visibleCells where cell.tile.content?.localID == localID {
+      cell.tile.reset()
+      if let indexPath = collectionView.indexPath(for: cell) {
+        configure(cell, at: indexPath.item)
+      }
+    }
   }
 
   private func refreshVisibleTiles() {
