@@ -7,6 +7,7 @@
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
     "ios": {
+      "icon": "./assets/AppIcon.icon",
       "bundleIdentifier": "com.porksphere.imagery",
       "supportsTablet": true,
       "infoPlist": {
