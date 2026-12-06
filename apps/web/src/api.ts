@@ -18,6 +18,7 @@ import {
   type PlacesCheckResult,
   type ServerInfo,
   type SearchResults,
+  type SearchSuggestions,
   type AuthStatus,
   type CompleteUploadResponse,
   type CreateLinkRequest,
@@ -144,6 +145,7 @@ export const share = {
 }
 
 export const search = (q: string) => call<SearchResults>('GET', `${api.search}?q=${encodeURIComponent(q)}`)
+export const suggestions = (q: string) => call<SearchSuggestions>('GET', `${api.searchSuggestions}?q=${encodeURIComponent(q)}`)
 
 /** Applies ops and throws the server's reason if it refused one. */
 export async function change(ops: Op[]): Promise<void> {

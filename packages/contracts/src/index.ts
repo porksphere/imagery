@@ -419,6 +419,32 @@ export const SearchResults = z.object({
 })
 export type SearchResults = z.infer<typeof SearchResults>
 
+/** One thing the words typed so far could mean, and the search that opens it. */
+export const SearchSuggestion = z.object({
+  /** What it reads as: "Lisbon", "Apple iPhone 15 Pro", "June 2024". */
+  title: z.string(),
+  /** A town's region and country, a region's country. */
+  subtitle: z.string().optional(),
+  q: z.string(),
+  /** How many photos it holds. */
+  count: z.number().int(),
+})
+export type SearchSuggestion = z.infer<typeof SearchSuggestion>
+
+/**
+ * What a search box offers for the words typed so far, each with how many photos it holds. Before
+ * anything is typed: the places with the most photos, and nothing else.
+ */
+export const SearchSuggestions = z.object({
+  /** How many photos match the words as typed. */
+  photos: z.number().int(),
+  places: z.array(SearchSuggestion),
+  dates: z.array(SearchSuggestion),
+  cameras: z.array(SearchSuggestion),
+  albums: z.array(AlbumSummary),
+})
+export type SearchSuggestions = z.infer<typeof SearchSuggestions>
+
 /** An album and its photos, newest first, as the timeline lists them. */
 export const AlbumDetail = z.object({ album: AlbumV1, assets: z.array(AssetV1) })
 export type AlbumDetail = z.infer<typeof AlbumDetail>
@@ -1014,6 +1040,7 @@ export const api = {
   archive: '/api/library/archive',
   map: '/api/library/map',
   search: '/api/search',
+  searchSuggestions: '/api/search/suggestions',
   trash: '/api/library/trash',
   albums: '/api/albums',
   album: (id: string) => `/api/albums/${id}`,

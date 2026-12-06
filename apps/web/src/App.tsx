@@ -1,5 +1,5 @@
 import type { User } from '@imagery/contracts'
-import { Menu, Search } from 'lucide-react'
+import { Menu } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { AlbumPage } from './AlbumPage.tsx'
 import { AlbumsPage } from './AlbumsPage.tsx'
@@ -8,6 +8,7 @@ import { ImportPage } from './ImportPage.tsx'
 import { JoinPage } from './JoinPage.tsx'
 import { ListPage } from './ListPage.tsx'
 import { MapPage } from './MapPage.tsx'
+import { SearchBox } from './SearchBox.tsx'
 import { SearchPage } from './SearchPage.tsx'
 import { SettingsPage } from './SettingsPage.tsx'
 import { SharePage } from './SharePage.tsx'
@@ -78,25 +79,7 @@ export function App() {
           <Menu size={22} />
         </button>
         <Wordmark />
-        <form
-          className="search"
-          role="search"
-          onSubmit={(e) => {
-            e.preventDefault()
-            const q = new FormData(e.currentTarget).get('q')?.toString().trim()
-            if (q) navigate(`/search?q=${encodeURIComponent(q)}`)
-          }}
-        >
-          <Search size={18} aria-hidden="true" />
-          <input
-            key={route.kind === 'search' ? route.q : ''}
-            name="q"
-            type="search"
-            defaultValue={route.kind === 'search' ? route.q : ''}
-            placeholder="Search places, cameras, dates, albums"
-            aria-label="Search your photos"
-          />
-        </form>
+        <SearchBox key={route.kind === 'search' ? route.q : ''} q={route.kind === 'search' ? route.q : ''} />
         <StatusPill isAdmin={gate.user.isAdmin} />
         <span className="spacer" />
         <UploadButton target={{ kind: 'library', albumId }} />

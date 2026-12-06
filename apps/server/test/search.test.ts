@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
-import { api, type AssetV1, type SearchResults } from '@imagery/contracts'
+import { api, type AssetV1, type SearchResults, type SearchSuggestions } from '@imagery/contracts'
 import { type Harness, harness, makePhoto, makeVideo } from './helpers.ts'
 
 describe('searching photos by what they say about themselves', () => {
@@ -12,6 +12,7 @@ describe('searching photos by what they say about themselves', () => {
     const results = await h.json<SearchResults>('GET', `${api.search}?q=${encodeURIComponent(q)}`)
     return results.assets.map((a) => a.path).sort()
   }
+  const suggest = (q: string) => h.json<SearchSuggestions>('GET', `${api.searchSuggestions}?q=${encodeURIComponent(q)}`)
 
   before(async () => {
     h = await harness()
@@ -65,6 +66,30 @@ describe('searching photos by what they say about themselves', () => {
     assert.deepEqual(await find('img_4321'), [])
   })
 
+  it('offers what the words typed so far could mean, each with how many photos it holds', async () => {
+    const untyped = await suggest('')
+    assert.equal(untyped.photos, 0)
+    assert.deepEqual(untyped.places.find((p) => p.title === 'Lisbon'), { title: 'Lisbon', subtitle: 'Portugal', q: 'Lisbon', count: 1 }, 'a town in a region of its own name says it once')
+    for (const place of ['Portugal', 'Tokyo', 'Japan']) assert.ok(untyped.places.some((p) => p.title === place && p.count === 1), place)
+    assert.deepEqual([untyped.dates, untyped.cameras, untyped.albums], [[], [], []], 'only places before anything is typed')
+
+    const lis = await suggest('lis')
+    assert.equal(lis.photos, 1)
+    assert.deepEqual(
+      lis.places.map((p) => p.title),
+      ['Lisbon'],
+    )
+    assert.deepEqual((await suggest('port')).places, [
+      { title: 'Lisbon', subtitle: 'Portugal', q: 'Lisbon', count: 1 },
+      { title: 'Portugal', q: 'Portugal', count: 1 },
+    ])
+    assert.deepEqual((await suggest('canon')).cameras, [{ title: 'Canon EOS R6', q: 'Canon EOS R6', count: 1 }])
+    const january = await suggest('jan 2025')
+    assert.deepEqual(january.dates, [{ title: 'January 2025', q: 'january 2025', count: 1 }])
+    assert.equal(january.photos, 1)
+    assert.deepEqual((await suggest('2019')).dates, [], 'a year with no photos is not offered')
+  })
+
   it('finds albums by name, and leaves archived photos out', async () => {
     const lisbon = await at('Alice/lisbon.jpg')
     await h.json('POST', api.ops, {
@@ -79,5 +104,11 @@ describe('searching photos by what they say about themselves', () => {
       ['Lisbon trip'],
     )
     assert.equal(results.total, 0)
+    const offered = await suggest('lisbon')
+    assert.deepEqual(
+      offered.albums.map((a) => a.name),
+      ['Lisbon trip'],
+    )
+    assert.deepEqual([offered.places, offered.photos], [[], 0], 'what is offered follows the library as it changes')
   })
 })

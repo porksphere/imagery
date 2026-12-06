@@ -49,7 +49,7 @@ album-cover:       { ios: building, android: planned, web: done }     # web: Use
 media-lists:       { ios: done, android: planned, web: done }         # Favorites and Videos as lists of their own; iOS also Screenshots and a grid's filter, web the two pages
 bulk-favorite:     { ios: building, android: planned, web: done }     # Favorite for the photos picked, or Unfavorite when all of them have it
 share-server-photo: { ios: building, android: planned, web: done }    # a photo only on the server handed to another app or saved as a file: web Download; iOS Share, which fetches it first (a Live Photo as its still, one at a time)
-search-suggestions: { ios: building, android: planned, web: planned } # places, dates, cameras and albums offered before and while typing; web: a box and its results
+search-suggestions: { ios: building, android: planned, web: done }    # places, dates, cameras and albums offered before and while typing; web: under the field in the top bar, worked out by the server
 trash-days-left:   { ios: planned, android: planned, web: done }      # each tile's days before it is deleted for good
 recover-all:       { ios: building, android: planned, web: done }     # the whole trash put back at once
 partner-since:     { ios: building, android: planned, web: done }     # changing which photos a partner sees after sharing began

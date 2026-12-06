@@ -29,10 +29,9 @@ In no fixed order: these are what is left of the phases below.
   on a phone, where its first build was rough (the list is that page's *Still rough*); then
   perspective, videos, photos only on the server, and an editor on the web. Filters are left out
   until there are ones worth having.
-- **The web and the iPhone doing the same things:** nearly so. The iPhone offers places, dates
-  and cameras as a search is typed, and the web doesn't; the web shows each photo's days left in
-  the trash, and the iPhone doesn't. Neither sets a wrong date right, though the server can. The
-  rows are at the end of [`spec/parity.yaml`](../spec/parity.yaml).
+- **The web and the iPhone doing the same things:** nearly so. The web shows each photo's days
+  left in the trash, and the iPhone doesn't. Neither sets a wrong date right, though the server
+  can. The rows are at the end of [`spec/parity.yaml`](../spec/parity.yaml).
 - **Stacks:** shots that belong together shown as one tile with a count, the best on top and the
   rest a swipe away inside it, as Google Photos stacks look-alike photos and Apple Photos keeps a
   burst. A Live Photo and a RAW with its JPEG are one photo already; not yet a burst (PhotoKit

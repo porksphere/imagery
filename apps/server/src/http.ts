@@ -54,7 +54,7 @@ import { albumDetail, listAlbums } from './albums.ts'
 import { importPartnersFiles, leavePartner, listPartners, partnerPhotos, photosOf, setPartnerView, sharePartner, unsharePartner } from './partners.ts'
 import { addressDomain, assetFor, claimPending, people, personOf, seesAsset, sharePerson, unsharePerson, viewerOf } from './people.ts'
 import { renamePlaces } from './places.ts'
-import { search } from './search.ts'
+import { search, suggest } from './search.ts'
 import { mimeFor } from './media/mime.ts'
 import { FEED_WAIT_MAX_S, feed, type LoadedAsset, listAssets, loadAsset, mapPoints, nameShown, timelineBucket, timelineBuckets, toAssetV1, waitForFeed } from './assets.ts'
 import { APP_HEADER, appOf, checkPassword, createSession, createUser, endSession, HttpError, listAccounts, listDevices, login, ownLibrary, sessionSeen, sessionUser, setPassword, userCount, visibleLibraries } from './auth.ts'
@@ -455,6 +455,7 @@ export function createApp(server: Server): Hono<Env> {
   app.get(api.search, authed, (c) => {
     return c.json(search(db, viewerOf(db, c.get('user')), c.req.query('q') ?? ''))
   })
+  app.get(api.searchSuggestions, authed, (c) => c.json(suggest(db, viewerOf(db, c.get('user')), c.req.query('q') ?? '')))
   app.get(api.map, authed, (c) => c.json(mapPoints(db, photos(c))))
   app.get(api.trash, authed, (c) => c.json({ assets: listAssets(db, visibleLibraries(db, c.get('user')), 'trash') }))
 

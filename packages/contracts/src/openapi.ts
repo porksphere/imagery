@@ -64,6 +64,13 @@ const routes: Route[] = [
     response: c.SearchResults,
     query: { q: 'The words, all of which a photo must match' },
   },
+  {
+    method: 'get',
+    path: c.api.searchSuggestions,
+    summary: 'What the words typed so far could mean: places, dates, cameras and albums, each with how many photos it holds',
+    response: c.SearchSuggestions,
+    query: { q: 'The words typed so far; none, for the places with the most photos' },
+  },
   { method: 'get', path: c.api.map, summary: 'Where each photo the timeline shows was taken, for a map', response: c.MapPoints },
   { method: 'get', path: c.api.trash, summary: 'Your photos in the trash, the most recently deleted first', response: c.AssetList },
   { method: 'get', path: c.api.albums, summary: 'Your albums, newest change first, and those shared with you', response: c.AlbumList },

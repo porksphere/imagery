@@ -25,3 +25,11 @@
   match as cards, then the matching photos in the timeline's rows, newest first (the newest 1,000,
   with how many matched), the place most of them share under the heading. Each search is a page of
   its own (`/search?q=…`), so Back returns to the last one.
+  - **Suggestions:** a panel under the field while it is in use, asked of the server, which works
+    them out as the phone does from its own copy. Before anything is typed, the eight places with
+    the most photos. As it is typed: "See all N photos" for the words as they stand, then
+    **Places**, **Dates**, **Cameras** and **Albums**, each row with how many photos it holds; a
+    row opens its search, an album its page. Enter searches the words as typed; the arrow keys
+    walk the rows, and Enter then opens the one they are on; Escape puts the panel away and keeps
+    the words. Across the window under the bar where the field is narrow. No media types: Videos
+    and Favorites are in the sidebar.
