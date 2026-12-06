@@ -64,21 +64,35 @@ All of them use the same bundle id, so installing one replaces the others.
 
 ## Docker
 
-On a NAS or a Linux server:
+On a NAS or a Linux server. Nothing to check out: save this as `compose.yaml` in a folder of its
+own and run `docker compose up -d` there.
 
-```bash
-docker compose up -d
+```yaml
+services:
+  imagery:
+    image: ghcr.io/porksphere/imagery:nightly
+    ports:
+      - 4100:4100
+    volumes:
+      - ./library:/library   # your photos, as ordinary files
+      - ./data:/data         # the database and thumbnails; rebuildable from the library
+    restart: unless-stopped
 ```
+
+Open `http://<the server>:4100` and create the first account. To update, `docker compose pull`
+and `docker compose up -d` again.
 
 `./library` is your photos, as ordinary files; `./data` is the database and thumbnails, which can
 be rebuilt from the library. On a Windows or macOS PC, run it natively instead: Docker Desktop
 doesn't pass file changes in a mounted folder through to the container.
 
-The image is `ghcr.io/porksphere/imagery`, for amd64 and arm64: `:latest` is the newest release,
-`:0.2` stays within 0.2, `:0.2.0` is one release, and `:nightly` is `main`. Until there has been a
-release, `docker compose up -d --build` builds it from this checkout. An app and a server of
-different versions keep working together, and neither opens what a newer one wrote
-([docs/RELEASES.md](docs/RELEASES.md)).
+The image is for amd64 and arm64. `:nightly` is `main` as it is, published on every push to it,
+and the only tag until there has been a release; `:sha-<commit>` names one of those builds, to
+stay on or go back to. From the first release, `:latest` is the newest, `:0.2` stays within 0.2
+and `:0.2.0` is one release. The [docker-compose.yml](docker-compose.yml) here is the same file
+with `build: .`, so `docker compose up -d --build` in a checkout runs the image built from it. An
+app and a server of different versions keep working together, and neither opens what a newer one
+wrote ([docs/RELEASES.md](docs/RELEASES.md)).
 
 ## Checks
 

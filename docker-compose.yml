@@ -2,8 +2,10 @@
 # (docs/LIBRARY.md): Docker Desktop doesn't pass file changes in a mounted folder through.
 services:
   imagery:
-    # The newest release. `:0.2` stays within 0.2, `:nightly` is main (docs/RELEASES.md).
-    image: ghcr.io/porksphere/imagery:latest
+    # main as it is, published on every push to it; `docker compose pull` brings the newest. Once
+    # there is a release: `:latest` is the newest, `:0.2` stays within 0.2 (docs/RELEASES.md).
+    image: ghcr.io/porksphere/imagery:nightly
+    # Only for `docker compose up -d --build`, in a checkout: the image built from it.
     build: .
     ports:
       - 4100:4100
