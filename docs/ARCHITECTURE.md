@@ -459,9 +459,11 @@ inside a photo that is turned and tilted under it, at the finger's own pace. It 
 PhotoKit as Photos does, the original kept and the edit written beside it as adjustment data
 (`EditSource.swift`), so backup sees it as it sees an edit made in Photos. Everything around the
 photo is TypeScript (`src/components/Editor.tsx`): the bar, the modes, the dials, the rulers, and
-the edit itself (`src/core/edit.ts`), which is handed to the canvas as a prop. An edit's names, of
-its adjustments and filters, are kept with the photo for good, so they are added to and never
-changed (`PhotoEdit.swift`). The Swift that knows nothing of Expo is typechecked on its own in CI
+the edit itself (`src/core/edit.ts`), which is handed to the canvas as a prop. The strip of dials
+and the ruler go only where a finger takes them: each reads its value when it is made and never
+follows it after, since a render still on its way with an older value scrolled them back under the
+finger. An edit's names, of its adjustments, are kept with the photo for good, so they are added to
+and never changed (`PhotoEdit.swift`). The Swift that knows nothing of Expo is typechecked on its own in CI
 in a couple of minutes (`.github/workflows/swift.yml`), ahead of the app's build.
 
 A server photo's grid id is `imagery://<asset id>?v=<version>`. Its ThumbHash, about 25 bytes,

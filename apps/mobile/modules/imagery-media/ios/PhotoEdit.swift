@@ -10,9 +10,6 @@ struct PhotoEdit: Equatable {
 
   /// Each adjustment by name, -100 to 100 (0 to 100 for those that only go one way); 0 where absent.
   var adjust: [String: Double] = [:]
-  var filter: String?
-  /// How much of the filter shows, 0 to 100.
-  var filterAmount: Double = 100
   /// The crop's centre and size as fractions of the turned photo.
   var crop = CGRect(x: 0.5, y: 0.5, width: 1, height: 1)
   /// Degrees the crop is turned against the photo, clockwise as seen, -45 to 45.
@@ -33,10 +30,6 @@ struct PhotoEdit: Equatable {
           adjust[name] = max(-100, min(100, number))
         }
       }
-    }
-    filter = dictionary["filter"] as? String
-    if let amount = Self.number(dictionary["filterAmount"]) {
-      filterAmount = max(0, min(100, amount))
     }
     if let frame = dictionary["crop"] as? [String: Any],
       let x = Self.number(frame["x"]), let y = Self.number(frame["y"]),
@@ -59,20 +52,15 @@ struct PhotoEdit: Equatable {
   }
 
   var dictionary: [String: Any] {
-    var result: [String: Any] = [
+    [
       "v": 1,
       "adjust": adjust,
-      "filterAmount": filterAmount,
       "crop": Self.frame(crop),
       "straighten": straighten,
       "turns": turns,
       "flip": flip,
       "over": over,
     ]
-    if let filter {
-      result["filter"] = filter
-    }
-    return result
   }
 
   static func frame(_ crop: CGRect) -> [String: Double] {
@@ -156,14 +144,23 @@ struct CropGeometry: Equatable {
     }
   }
 
+  /// How many times larger the crop could be and still be inside the photo, wherever in it there
+  /// is the most room; under 1 when it is too large to be inside at all.
+  func growth(in bounds: CGSize, angle: CGFloat) -> CGFloat {
+    let half = halfBox(angle)
+    guard half.width > 0, half.height > 0 else {
+      return 1
+    }
+    return min(bounds.width / (half.width * 2), bounds.height / (half.height * 2))
+  }
+
   /// Moves the crop back inside the photo, as it is; one too large to be is shrunk first.
   mutating func moveInside(_ bounds: CGSize, angle: CGFloat) {
-    var half = halfBox(angle)
-    let over = max(half.width * 2 / bounds.width, half.height * 2 / bounds.height)
-    if over > 1 {
-      scale(by: 1 / over)
-      half = halfBox(angle)
+    let growth = growth(in: bounds, angle: angle)
+    if growth < 1 {
+      scale(by: growth)
     }
+    let half = halfBox(angle)
     center.x = min(max(center.x, half.width), bounds.width - half.width)
     center.y = min(max(center.y, half.height), bounds.height - half.height)
   }

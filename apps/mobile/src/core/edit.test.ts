@@ -3,7 +3,6 @@ import { describe, it } from 'node:test'
 import {
   ADJUSTMENTS,
   cropAspect,
-  FILTERS,
   flipped,
   hasColor,
   hasCrop,
@@ -33,10 +32,8 @@ function seen(edit: PhotoEdit, [x, y]: [number, number]): [number, number] {
 const CORNER: [number, number] = [0.5, -0.25]
 
 describe('an edit of a photo', () => {
-  it('names each adjustment and filter once', () => {
+  it('names each adjustment once', () => {
     assert.equal(new Set(ADJUSTMENTS.map((a) => a.name)).size, ADJUSTMENTS.length)
-    assert.equal(new Set(FILTERS.map((f) => f.name)).size, FILTERS.length)
-    assert.equal(FILTERS[0]!.name, null)
   })
 
   it('is neutral until something is set, and again once it is taken back', () => {
@@ -47,9 +44,7 @@ describe('an edit of a photo', () => {
     assert.deepEqual(withAdjust(lit, 'exposure', 0).adjust, {})
   })
 
-  it("doesn't count a filter's amount with no filter, or a hair's difference in the crop", () => {
-    assert.ok(sameEdit(NEUTRAL, { ...NEUTRAL, filterAmount: 40 }))
-    assert.ok(!sameEdit({ ...NEUTRAL, filter: 'mono' }, { ...NEUTRAL, filter: 'mono', filterAmount: 40 }))
+  it("doesn't count a hair's difference in the crop", () => {
     assert.ok(sameEdit(NEUTRAL, { ...NEUTRAL, crop: { x: 0.50001, y: 0.5, width: 0.99999, height: 1 } }))
     assert.ok(!sameEdit(NEUTRAL, { ...NEUTRAL, crop: { x: 0.5, y: 0.5, width: 0.9, height: 1 } }))
   })
@@ -76,7 +71,7 @@ describe('an edit of a photo', () => {
   })
 
   it('splits into its colour and its framing', () => {
-    const edit: PhotoEdit = { ...NEUTRAL, adjust: { contrast: 20 }, filter: 'noir', straighten: 5, turns: 1 }
+    const edit: PhotoEdit = { ...NEUTRAL, adjust: { contrast: 20 }, straighten: 5, turns: 1 }
     assert.ok(hasColor(edit) && hasCrop(edit))
     assert.ok(!hasColor(withoutColor(edit)) && hasCrop(withoutColor(edit)))
     assert.ok(hasColor(withoutCrop(edit)) && !hasCrop(withoutCrop(edit)))
@@ -87,7 +82,7 @@ describe('an edit of a photo', () => {
     const edit = readEdit({
       v: 1,
       adjust: { exposure: 250, contrast: 0, warmth: -12 },
-      filter: 'vividWarm',
+      filter: 'one from a build that had them',
       filterAmount: 60,
       crop: { x: 0.4, y: 0.6, width: 0.5, height: 0.25 },
       straighten: -90,
@@ -97,15 +92,13 @@ describe('an edit of a photo', () => {
     })
     assert.deepEqual(edit, {
       adjust: { exposure: 100, warmth: -12 },
-      filter: 'vividWarm',
-      filterAmount: 60,
       crop: { x: 0.4, y: 0.6, width: 0.5, height: 0.25 },
       straighten: -45,
       turns: 3,
       flip: true,
     })
     assert.ok(isNeutral(readEdit(undefined)))
-    assert.ok(isNeutral(readEdit({ crop: { x: 0.2, y: 0.2, width: 0, height: 1 }, filter: 'one from a later build' })))
+    assert.ok(isNeutral(readEdit({ crop: { x: 0.2, y: 0.2, width: 0, height: 1 } })))
   })
 
   it('holds a crop to a shape, lying or standing, and Original to the photo as it is turned', () => {

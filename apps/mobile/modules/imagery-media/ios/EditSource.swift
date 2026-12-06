@@ -3,14 +3,13 @@ import Foundation
 import ImageIO
 import Photos
 
-/// A photo opened for editing: what the photo library hands over to edit, small copies of it to
+/// A photo opened for editing: what the photo library hands over to edit, a smaller copy of it to
 /// draw with, and the edit it was last saved with where that was Imagery's.
 final class EditBase {
   /// Kept for as long as the photo is open: the file it names is the library's to take back.
   let input: PHContentEditingInput
   /// Upright, as large as the screen can show.
   let preview: CIImage
-  let small: CIImage
   let auto: [CIFilter]
   let edit: PhotoEdit?
   /// Already edited, by Imagery or not: there is an original to go back to.
@@ -22,10 +21,9 @@ final class EditBase {
     preview.extent.size
   }
 
-  init(input: PHContentEditingInput, preview: CIImage, small: CIImage, auto: [CIFilter], edit: PhotoEdit?, edited: Bool, over: Bool) {
+  init(input: PHContentEditingInput, preview: CIImage, auto: [CIFilter], edit: PhotoEdit?, edited: Bool, over: Bool) {
     self.input = input
     self.preview = preview
-    self.small = small
     self.auto = auto
     self.edit = edit
     self.edited = edited
@@ -57,7 +55,6 @@ enum EditSource {
   /// Posted on the main thread when a photo's picture has changed, with its `id`.
   static let changed = Notification.Name("ImageryPhotoEdited")
   private static let previewSide: CGFloat = 2560
-  private static let smallSide: CGFloat = 360
   /// The side of the copy Auto is worked out from, here and when saving.
   private static let autoSide: CGFloat = 1024
 
@@ -120,16 +117,13 @@ enum EditSource {
   static func open(_ localID: String) async throws -> EditBase {
     let asset = try photo(localID)
     let input = try await request(asset)
-    guard let url = input.fullSizeImageURL, let preview = copy(url, side: previewSide), let small = copy(url, side: smallSide),
-      let measured = copy(url, side: autoSide)
-    else {
+    guard let url = input.fullSizeImageURL, let preview = copy(url, side: previewSide), let measured = copy(url, side: autoSide) else {
       throw EditFailure("The photo couldn't be read.")
     }
     let edit = input.adjustmentData.flatMap(reads)
     return EditBase(
       input: input,
       preview: preview,
-      small: small,
       auto: EditRenderer.autoFilters(for: measured),
       edit: edit,
       edited: asset.hasAdjustments,

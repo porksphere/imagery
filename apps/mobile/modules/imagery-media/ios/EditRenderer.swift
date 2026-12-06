@@ -100,9 +100,6 @@ enum EditRenderer {
       image = filter.outputImage?.cropped(to: extent) ?? image
     }
 
-    if let name = edit.filter, edit.filterAmount > 0 {
-      image = mix(look(name, on: image).cropped(to: extent), over: image, amount: CGFloat(edit.filterAmount / 100))
-    }
     return image
   }
 
@@ -207,7 +204,7 @@ enum EditRenderer {
   /// Black point, contrast and saturation, worked on the tones as the eye sees them: on the
   /// light as it was recorded, contrast turns about a grey far lighter than the middle one, and
   /// more of it darkens the whole picture.
-  private static func toned(_ source: CIImage, blackPoint: CGFloat = 0, contrast: CGFloat = 0, saturation: CGFloat = 0) -> CIImage {
+  private static func toned(_ source: CIImage, blackPoint: CGFloat, contrast: CGFloat, saturation: CGFloat) -> CIImage {
     guard blackPoint != 0 || contrast != 0 || saturation != 0 else {
       return source
     }
@@ -249,38 +246,5 @@ enum EditRenderer {
     filter.inputImage = image
     filter.amount = Float(amount)
     return filter.outputImage ?? image
-  }
-
-  /// A filter by the name an edit keeps it under. One this build doesn't know leaves the picture
-  /// as it is.
-  private static func look(_ name: String, on image: CIImage) -> CIImage {
-    switch name {
-    case "vivid":
-      return toned(vibrant(image, 0.35), contrast: 0.1, saturation: 0.22)
-    case "vividWarm":
-      return balanced(look("vivid", on: image), warmth: 0.3, tint: 0)
-    case "vividCool":
-      return balanced(look("vivid", on: image), warmth: -0.3, tint: 0)
-    case "dramatic":
-      return toned(lit(image, shadows: -0.35, highlights: 0.8), contrast: 0.2, saturation: -0.2)
-    case "dramaticWarm":
-      return balanced(look("dramatic", on: image), warmth: 0.3, tint: 0)
-    case "dramaticCool":
-      return balanced(look("dramatic", on: image), warmth: -0.3, tint: 0)
-    case "mono":
-      let filter = CIFilter.photoEffectMono()
-      filter.inputImage = image
-      return filter.outputImage ?? image
-    case "silvertone":
-      let filter = CIFilter.photoEffectTonal()
-      filter.inputImage = image
-      return filter.outputImage ?? image
-    case "noir":
-      let filter = CIFilter.photoEffectNoir()
-      filter.inputImage = image
-      return filter.outputImage ?? image
-    default:
-      return image
-    }
   }
 }

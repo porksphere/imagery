@@ -254,6 +254,9 @@ export const LivePhotoView: ComponentType<LivePhotoProps> | null = requireOption
 export interface ScrollTickerProps extends ViewProps {
   /** How far apart the ticks are along the way the scroll view scrolls, in points. */
   step: number
+  /** Tick as each multiple of `step` goes by, a ruler's marks under its line; otherwise as the
+   *  nearest multiple becomes another, a strip's choice moving on. */
+  marks?: boolean
 }
 
 /** A zero-size view in a scroll view that ticks, from the UI thread, for every step the reader
@@ -314,9 +317,8 @@ export interface EditCanvasProps extends ViewProps {
   /** The crop is the canvas's own once the photo is open, and `edit.crop` only what it last said;
    *  raised when the screen sets the crop itself. */
   cropToken: number
-  /** Crop draws the whole photo under the crop's box, which is dragged there; `thumbnail` fills the
-   *  view with a small copy, for a filter's tile. */
-  mode: 'adjust' | 'filters' | 'crop' | 'thumbnail'
+  /** Crop draws the whole photo under the crop's box, which is dragged there. */
+  mode: 'adjust' | 'crop'
   /** Width over height the crop is held to; 0 for any. */
   aspect: number
   /** The room the screen's controls take, as top, left, bottom, right: the photo is fitted inside. */

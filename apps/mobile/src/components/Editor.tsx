@@ -24,7 +24,6 @@ import {
   ADJUSTMENTS,
   cropAspect,
   type CropFrame,
-  FILTERS,
   flipped,
   FREE,
   hasColor,
@@ -53,12 +52,11 @@ import { timelineChanged } from '@/lib/library'
 import { photoEdited } from '@/lib/media-source'
 import { type EditCanvasProps, type EditCanvasReady, EditCanvasView, ImageryEditor, ScrollTicker } from '../../modules/imagery-media'
 
-type Mode = 'adjust' | 'filters' | 'crop'
+type Mode = 'adjust' | 'crop'
 type Canvas = ComponentType<EditCanvasProps>
 
 const MODES: { mode: Mode; title: string; symbol: SFSymbol }[] = [
   { mode: 'adjust', title: 'Adjust', symbol: 'dial.low' },
-  { mode: 'filters', title: 'Filters', symbol: 'camera.filters' },
   { mode: 'crop', title: 'Crop', symbol: 'crop.rotate' },
 ]
 
@@ -68,7 +66,7 @@ const DIM = 'rgba(235,235,245,0.6)'
 /** The room the navigation bar takes under the status bar. */
 const BAR = 52
 const EDGE = 10
-/** The modes' capsule, the strip of dials or filters, and the ruler, each across its short side. */
+/** The modes' capsule, the strip of dials, and the ruler, each across its short side. */
 const RAIL = 58
 const STRIP = 66
 const RULER = 46
@@ -77,12 +75,9 @@ const LABEL = 22
 const BELOW = 6 + LABEL + STRIP + RULER + 10 + RAIL + EDGE
 const DIAL = 50
 const DIAL_SLOT = 64
-const TILE = 54
-const TILE_SLOT = 62
 /** Between a ruler's marks, in points, and how long the line they pass under is. */
 const TICK = 8
 const NEEDLE = 26
-const NO_INSETS = [0, 0, 0, 0]
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
@@ -96,8 +91,10 @@ function degrees(value: number): string {
 
 /**
  * A strip that scrolls under a fixed middle: what stands there is what is chosen, with a tick as
- * each passes, as Photos' dials and filters are picked. Along the bottom on an upright phone, down
- * the side on one turned over.
+ * each passes, as Photos' dials are picked. Along the bottom on an upright phone, down the side on
+ * one turned over. Where it stands is its own: `selected` says where it opens and which one to
+ * draw as chosen, and never moves it. Moved to follow `selected`, it was sent back by each render
+ * still on its way when the finger had already gone on.
  */
 function Wheel({
   count,
@@ -120,25 +117,11 @@ function Wheel({
   render: (index: number, selected: boolean) => ReactNode
 }) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
-  /** Where the wheel stands, and where it is on its way to when it wasn't a finger that moved it:
-   *  what it passes on the way there is not chosen. */
   const at = useRef(selected)
+  /** Where a tap has sent it: what it passes on the way there is not chosen. */
   const target = useRef<number | null>(null)
   const pad = Math.max(0, (length - slot) / 2)
   const [start] = useState(() => (vertical ? { x: 0, y: selected * slot } : { x: selected * slot, y: 0 }))
-
-  const go = useCallback(
-    (index: number, animated: boolean) => {
-      at.current = index
-      target.current = index
-      scroll.current?.scrollTo(vertical ? { y: index * slot, animated } : { x: index * slot, animated })
-    },
-    [slot, vertical],
-  )
-
-  useEffect(() => {
-    if (at.current !== selected) go(selected, false)
-  }, [selected, go])
 
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const offset = vertical ? e.nativeEvent.contentOffset.y : e.nativeEvent.contentOffset.x
@@ -158,7 +141,11 @@ function Wheel({
       onPressSelected?.(index)
       return
     }
-    go(index, true)
+    // A tap isn't a scroll the ticker hears of.
+    void Haptics.selectionAsync()
+    at.current = index
+    target.current = index
+    scroll.current?.scrollTo(vertical ? { y: index * slot, animated: true } : { x: index * slot, animated: true })
     onSelect(index)
   }
 
@@ -201,7 +188,10 @@ function Wheel({
 
 /**
  * Photos' ruler: marks that scroll under a fixed line, a dot where nothing is set. `step` is the
- * least it moves by, `tick` what one mark is worth, and every `major`th mark is longer.
+ * least it moves by, `tick` what one mark is worth, and every `major`th mark is longer. `value` is
+ * where it opens; after that it is the finger's alone, and a value set from outside (a reset, a
+ * dial switched off) is a new ruler, by its key. Scrolled to follow `value`, it was pulled back a
+ * step by each render that reached it after the finger had moved on.
  */
 function Ruler({
   value,
@@ -224,7 +214,6 @@ function Ruler({
   length: number
   vertical: boolean
 }) {
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
   const at = useRef(value)
   const perUnit = TICK / tick
   const span = (max - min) * perUnit
@@ -233,14 +222,6 @@ function Ruler({
     const offset = (value - min) * perUnit
     return vertical ? { x: 0, y: offset } : { x: offset, y: 0 }
   })
-
-  // Set from outside (a reset, a dial switched off): the ruler goes there, and says nothing of it.
-  useEffect(() => {
-    if (at.current === value) return
-    at.current = value
-    const offset = (value - min) * perUnit
-    scroll.current?.scrollTo(vertical ? { y: offset, animated: false } : { x: offset, animated: false })
-  }, [value, min, perUnit, vertical])
 
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const offset = vertical ? e.nativeEvent.contentOffset.y : e.nativeEvent.contentOffset.x
@@ -279,7 +260,6 @@ function Ruler({
   return (
     <View style={styles.fill}>
       <ScrollView
-        ref={scroll}
         horizontal={!vertical}
         showsHorizontalScrollIndicator={false}
         showsVerticalScrollIndicator={false}
@@ -288,7 +268,7 @@ function Ruler({
         scrollEventThrottle={16}
         onScroll={onScroll}
       >
-        {ScrollTicker && <ScrollTicker step={TICK} style={styles.ticker} />}
+        {ScrollTicker && <ScrollTicker step={TICK} marks style={styles.ticker} />}
         <View style={vertical ? { height: span, width: RULER } : { width: span, height: RULER }}>{marks}</View>
       </ScrollView>
       <View
@@ -365,29 +345,6 @@ const Dial = memo(function Dial({
   )
 })
 
-/** A filter's tile: the photo as the filter would leave it, drawn small by the canvas itself. */
-const FilterTile = memo(function FilterTile({
-  Canvas,
-  assetId,
-  edit,
-  name,
-  selected,
-}: {
-  Canvas: Canvas
-  assetId: string
-  /** The edit under the filter: its adjustments, and which way up the photo is. */
-  edit: PhotoEdit
-  name: string | null
-  selected: boolean
-}) {
-  const shown = useMemo(() => ({ ...edit, filter: name ?? undefined, filterAmount: 100 }), [edit, name])
-  return (
-    <View style={[styles.tile, selected && styles.tileOn]}>
-      <Canvas assetId={assetId} edit={shown} cropToken={0} mode="thumbnail" aspect={0} insets={NO_INSETS} style={styles.tilePicture} />
-    </View>
-  )
-})
-
 /** The modes in their glass capsule, the one in use marked in yellow as Photos marks it. */
 const Rail = memo(function Rail({ mode, onMode, vertical }: { mode: Mode; onMode: (mode: Mode) => void; vertical: boolean }) {
   return (
@@ -428,7 +385,6 @@ const Rail = memo(function Rail({ mode, onMode, vertical }: { mode: Mode; onMode
  * which renders again with every step of a ruler: the bar replaces all its items when any changes.
  */
 const Bar = memo(function Bar({
-  title,
   mode,
   ready,
   changed,
@@ -445,7 +401,6 @@ const Bar = memo(function Bar({
   onReset,
   onRevert,
 }: {
-  title: string
   mode: Mode
   ready: boolean
   changed: boolean
@@ -467,7 +422,6 @@ const Bar = memo(function Bar({
   const stands = shapeStands(shape.name)
   return (
     <>
-      <Stack.Screen options={{ title }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Cancel" separateBackground disabled={busy} onPress={onCancel} />
         <Stack.Toolbar.Button icon="flip.horizontal" accessibilityLabel="Flip" hidden={!cropping} disabled={!idle} onPress={onFlip} />
@@ -493,7 +447,7 @@ const Bar = memo(function Bar({
         </Stack.Toolbar.Menu>
         <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More" disabled={!idle}>
           <Stack.Toolbar.MenuAction icon="arrow.counterclockwise" disabled={!resettable} onPress={onReset}>
-            {cropping ? 'Reset Crop' : mode === 'filters' ? 'Reset Filter' : 'Reset Adjustments'}
+            {cropping ? 'Reset Crop' : 'Reset Adjustments'}
           </Stack.Toolbar.MenuAction>
           <Stack.Toolbar.MenuAction icon="arrow.uturn.backward" destructive hidden={!edited} onPress={onRevert}>
             Revert to Original
@@ -535,6 +489,8 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
   const [aside, setAside] = useState<Record<string, number>>({})
   const [shape, setShape] = useState<Shape>(FREE)
   const [cropToken, setCropToken] = useState(0)
+  /** Raised when a value its ruler shows is set from somewhere else: the ruler is made anew there. */
+  const [set, setSet] = useState(0)
   const [busy, setBusy] = useState(false)
   const [comparing, setComparing] = useState(false)
 
@@ -621,7 +577,11 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
     ])
   }, [changed, leave])
 
-  const flip = useCallback(() => setEdit(flipped), [])
+  const flip = useCallback(() => {
+    setEdit(flipped)
+    // The tilt goes the other way with the photo.
+    setSet((n) => n + 1)
+  }, [])
   const rotate = useCallback(() => {
     setEdit(rotated)
     // A shape lying down stands up with the photo.
@@ -643,12 +603,11 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
       setEdit(withoutCrop)
       setShape(FREE)
       setCropToken((token) => token + 1)
-    } else if (mode === 'filters') {
-      setEdit((now) => ({ ...now, filter: undefined, filterAmount: NEUTRAL.filterAmount }))
     } else {
-      setEdit((now) => ({ ...now, adjust: {} }))
+      setEdit(withoutColor)
       setAside({})
     }
+    setSet((n) => n + 1)
   }, [mode])
 
   // Letting go may never be heard of where the photo stops being held for another reason.
@@ -678,21 +637,14 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
     const value = now.adjust[item.name] ?? 0
     const back = value !== 0 ? 0 : (held[item.name] ?? item.on ?? 0)
     if (back === value) return
+    void Haptics.selectionAsync()
     setEdit((e) => withAdjust(e, item.name, back))
     setAside(({ [item.name]: _, ...rest }) => (value !== 0 ? { ...rest, [item.name]: value } : rest))
+    setSet((n) => n + 1)
   }, [])
 
-  const filterIndex = Math.max(0, FILTERS.findIndex((filter) => (filter.name ?? undefined) === edit.filter))
-  const pickFilter = useCallback((index: number) => setEdit((now) => ({ ...now, filter: FILTERS[index]?.name ?? undefined })), [])
-  const setFilterAmount = useCallback((filterAmount: number) => setEdit((now) => ({ ...now, filterAmount })), [])
   const setStraighten = useCallback((straighten: number) => setEdit((now) => ({ ...now, straighten })), [])
   const none = useCallback(() => {}, [])
-
-  // A filter's tile shows it over the adjustments, the photo the way up it is now.
-  const under = useMemo(
-    () => ({ ...NEUTRAL, adjust: edit.adjust, turns: edit.turns, flip: edit.flip }),
-    [edit.adjust, edit.turns, edit.flip],
-  )
 
   const insets = useMemo(
     () =>
@@ -702,7 +654,7 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
     [landscape, safe.top, safe.left, safe.bottom, safe.right],
   )
 
-  const label = mode === 'adjust' ? adjustment.title : mode === 'filters' ? (FILTERS[filterIndex]?.title ?? '') : 'Straighten'
+  const label = mode === 'adjust' ? adjustment.title : 'Straighten'
   const shown = useMemo(() => (comparing ? withoutColor(edit) : edit), [comparing, edit])
 
   const renderDial = useCallback(
@@ -713,10 +665,6 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
       return <Dial symbol={item.symbol} share={value / 100} text={signed(value)} selected={selected} aside={item.name in aside} />
     },
     [edit.adjust, aside],
-  )
-  const renderFilter = useCallback(
-    (index: number, selected: boolean) => <FilterTile Canvas={Canvas} assetId={assetId} edit={under} name={FILTERS[index]?.name ?? null} selected={selected} />,
-    [Canvas, assetId, under],
   )
   const renderStraighten = useCallback(
     (_: number, selected: boolean) => (
@@ -743,17 +691,6 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
         vertical={landscape}
         render={renderDial}
       />
-    ) : mode === 'filters' ? (
-      <Wheel
-        key={`filters:${way}`}
-        count={FILTERS.length}
-        selected={filterIndex}
-        onSelect={pickFilter}
-        slot={TILE_SLOT}
-        length={length}
-        vertical={landscape}
-        render={renderFilter}
-      />
     ) : (
       <Wheel
         key={`crop:${way}`}
@@ -769,7 +706,7 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
   const ruler =
     mode === 'adjust' ? (
       <Ruler
-        key={`${adjustment.name}:${way}`}
+        key={`${adjustment.name}:${way}:${set}`}
         value={edit.adjust[adjustment.name] ?? 0}
         min={adjustment.min}
         max={100}
@@ -780,24 +717,9 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
         length={length}
         vertical={landscape}
       />
-    ) : mode === 'filters' ? (
-      edit.filter ? (
-        <Ruler
-          key={`filter:${way}`}
-          value={edit.filterAmount}
-          min={0}
-          max={100}
-          step={1}
-          tick={2}
-          major={5}
-          onChange={setFilterAmount}
-          length={length}
-          vertical={landscape}
-        />
-      ) : null
     ) : (
       <Ruler
-        key={`straighten:${way}`}
+        key={`straighten:${way}:${set}`}
         value={edit.straighten}
         min={-STRAIGHTEN_MAX}
         max={STRAIGHTEN_MAX}
@@ -813,13 +735,12 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
   return (
     <View style={styles.root}>
       <Bar
-        title={landscape && opened ? label : ''}
         mode={mode}
         ready={opened !== null}
         changed={changed}
         busy={busy}
         edited={opened?.edited ?? false}
-        resettable={mode === 'crop' ? hasCrop(edit) : mode === 'filters' ? edit.filter !== undefined : Object.keys(edit.adjust).length > 0}
+        resettable={mode === 'crop' ? hasCrop(edit) : hasColor(edit)}
         shape={shape}
         onCancel={cancel}
         onDone={done}
@@ -842,7 +763,7 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
         onCrop={onCrop}
         onFail={onFail}
       />
-      {/* Held, the photo shows without its colour edits, as Photos shows the original. Not in Crop,
+      {/* Held, the photo shows without its adjustments, as Photos shows the original. Not in Crop,
           where the photo is the canvas's to drag. */}
       {opened && mode !== 'crop' && hasColor(edit) && (
         <Pressable
@@ -867,6 +788,12 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
           <View style={styles.rulerAcross}>{ruler}</View>
           <Rail mode={mode} onMode={pickMode} vertical={false} />
         </View>
+      )}
+      {/* Not the bar's title: the bar replaces every item it has when its title changes. */}
+      {opened && landscape && !comparing && (
+        <Text style={[styles.label, styles.labelOver, { top: safe.top + (BAR - LABEL) / 2 }]} numberOfLines={1} pointerEvents="none">
+          {label.toUpperCase()}
+        </Text>
       )}
       {opened && landscape && (
         <View style={[styles.leading, { left: safe.left + EDGE, top: safe.top + BAR, bottom: safe.bottom + EDGE }]} pointerEvents={busy ? 'none' : 'box-none'}>
@@ -895,8 +822,8 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
 export const canEdit = EditCanvasView !== null && ImageryEditor !== null
 
 /**
- * The editor, as Photos lays it out: the photo, the modes in a capsule (Adjust, Filters, Crop),
- * and over them the mode's dials or filters and the ruler that sets the one in the middle. The
+ * The editor, as Photos lays it out: the photo, the modes in a capsule (Adjust and Crop), and over
+ * them the mode's dials and the ruler that sets the one in the middle. The
  * photo is drawn, cropped and saved by the media kit's canvas; this is everything around it.
  */
 export function Editor({ id }: { id: string }) {
@@ -924,10 +851,6 @@ const styles = StyleSheet.create({
   face: { width: DIAL - 5, height: DIAL - 5, borderRadius: (DIAL - 5) / 2, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' },
   amount: { fontSize: 15, fontWeight: '600', fontVariant: ['tabular-nums'], paddingHorizontal: 4 },
 
-  tile: { width: TILE, height: TILE, borderRadius: 9, overflow: 'hidden', borderWidth: 2, borderColor: 'transparent' },
-  tileOn: { borderColor: '#fff' },
-  tilePicture: { flex: 1 },
-
   rail: { alignSelf: 'center' },
   railAcross: { flexDirection: 'row', height: RAIL, paddingHorizontal: 8 },
   railDown: { width: RAIL, paddingVertical: 8 },
@@ -941,6 +864,7 @@ const styles = StyleSheet.create({
 
   below: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingTop: 6 },
   label: { height: LABEL, lineHeight: LABEL, textAlign: 'center', color: '#fff', fontSize: 12, fontWeight: '600', letterSpacing: 0.6 },
+  labelOver: { position: 'absolute', left: 0, right: 0 },
   stripAcross: { height: STRIP },
   rulerAcross: { height: RULER, marginBottom: 10 },
   leading: { position: 'absolute', justifyContent: 'center' },

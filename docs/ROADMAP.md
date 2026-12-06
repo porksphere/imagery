@@ -25,8 +25,9 @@ parity list says which.
 
 In no fixed order: these are what is left of the phases below.
 
-- **The editor's rest** ([spec/screens/editor.md](../spec/screens/editor.md)): checking it on a
-  phone; then perspective, videos, photos only on the server, and an editor on the web.
+- **The editor's rest** ([spec/screens/editor.md](../spec/screens/editor.md)): getting it right
+  on a phone, where its first build was rough; then perspective, videos, photos only on the
+  server, and an editor on the web. Filters are left out until there are ones worth having.
 - **Locked Folder:** photos kept out of the library and its lists, end-to-end encrypted.
 - **Backup from computers that aren't the server:** a folder on a laptop followed and sent, as
   the phone's library is.
@@ -73,8 +74,8 @@ both apps build in CI, even while one leads.
 
    Built: the Google Takeout importer, on the web ([IMPORTING.md](IMPORTING.md)); a photo kept as
    its original and one edit, on the server, the web and the iPhone
-   ([LIBRARY.md](LIBRARY.md) → A photo and its edit); and the iPhone's editor, Adjust, Filters and
-   Crop ([spec/screens/editor.md](../spec/screens/editor.md)).
+   ([LIBRARY.md](LIBRARY.md) → A photo and its edit); and the iPhone's editor, Adjust and Crop
+   ([spec/screens/editor.md](../spec/screens/editor.md)).
 
 Beside the phases: versions, and what an app and a server of different ages owe each other
 ([RELEASES.md](RELEASES.md)); and the server measured and tuned at 100,000 photos.

@@ -10,15 +10,12 @@ export interface CropFrame {
 
 /**
  * An edit of a photo, as the editor's screen holds it and the canvas draws it. It is saved with
- * the photo in the photo library, so a name here keeps its meaning for good: a new adjustment or
- * filter is a new name (modules/imagery-media/ios/PhotoEdit.swift reads the same names).
+ * the photo in the photo library, so a name here keeps its meaning for good: a new adjustment is a
+ * new name (modules/imagery-media/ios/PhotoEdit.swift reads the same names).
  */
 export interface PhotoEdit {
   /** Each adjustment by name, -100 to 100 (0 to 100 for one that only goes one way); absent at 0. */
   adjust: Record<string, number>
-  filter?: string
-  /** How much of the filter shows, 0 to 100. */
-  filterAmount: number
   crop: CropFrame
   /** Degrees the crop is turned against the photo, clockwise as seen, -45 to 45. */
   straighten: number
@@ -29,7 +26,6 @@ export interface PhotoEdit {
 
 export const NEUTRAL: PhotoEdit = {
   adjust: {},
-  filterAmount: 100,
   crop: { x: 0.5, y: 0.5, width: 1, height: 1 },
   straighten: 0,
   turns: 0,
@@ -66,20 +62,6 @@ export const ADJUSTMENTS: Adjustment[] = [
   { name: 'vignette', title: 'Vignette', symbol: 'smallcircle.filled.circle', min: -100 },
 ]
 
-/** Photos' filters, in its order; the first is none. */
-export const FILTERS: { name: string | null; title: string }[] = [
-  { name: null, title: 'Original' },
-  { name: 'vivid', title: 'Vivid' },
-  { name: 'vividWarm', title: 'Vivid Warm' },
-  { name: 'vividCool', title: 'Vivid Cool' },
-  { name: 'dramatic', title: 'Dramatic' },
-  { name: 'dramaticWarm', title: 'Dramatic Warm' },
-  { name: 'dramaticCool', title: 'Dramatic Cool' },
-  { name: 'mono', title: 'Mono' },
-  { name: 'silvertone', title: 'Silvertone' },
-  { name: 'noir', title: 'Noir' },
-]
-
 export const STRAIGHTEN_MAX = 45
 
 function clamp(value: number, min: number, max: number): number {
@@ -106,8 +88,6 @@ export function readEdit(value: unknown): PhotoEdit {
   const whole = !(width > 0 && height > 0)
   return {
     adjust,
-    filter: typeof from.filter === 'string' && FILTERS.some((f) => f.name === from.filter) ? from.filter : undefined,
-    filterAmount: clamp(number(from.filterAmount, 100), 0, 100),
     crop: whole ? NEUTRAL.crop : { x: number(frame.x, 0.5), y: number(frame.y, 0.5), width, height },
     straighten: clamp(number(from.straighten, 0), -STRAIGHTEN_MAX, STRAIGHTEN_MAX),
     turns: ((Math.trunc(number(from.turns, 0)) % 4) + 4) % 4,
@@ -124,8 +104,6 @@ export function sameEdit(a: PhotoEdit, b: PhotoEdit): boolean {
   for (const name of names) {
     if ((a.adjust[name] ?? 0) !== (b.adjust[name] ?? 0)) return false
   }
-  if ((a.filter ?? null) !== (b.filter ?? null)) return false
-  if (a.filter && a.filterAmount !== b.filterAmount) return false
   return (
     a.turns === b.turns &&
     a.flip === b.flip &&
@@ -149,10 +127,10 @@ export function withAdjust(edit: PhotoEdit, name: string, value: number): PhotoE
   return { ...edit, adjust }
 }
 
-/** The colour of an edit alone, on the photo as it is framed: what Reset takes away in Adjust and
- *  Filters, and what holding the photo shows it without. */
+/** The photo as it is framed, without its adjustments: what Reset leaves in Adjust, and what
+ *  holding the photo shows. */
 export function withoutColor(edit: PhotoEdit): PhotoEdit {
-  return { ...edit, adjust: {}, filter: undefined, filterAmount: NEUTRAL.filterAmount }
+  return { ...edit, adjust: {} }
 }
 
 export function withoutCrop(edit: PhotoEdit): PhotoEdit {
