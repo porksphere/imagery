@@ -16,12 +16,13 @@ import {
   FederatedUpload,
   FederatedUploaded,
   federation,
-  FeedEvent,
+  type FeedEvent,
   type InviteV1,
   type PartnerLibrary,
   type PartnerV1,
   type Person,
   type PersonAccess,
+  readFeedLine,
   type User,
 } from '@imagery/contracts'
 import { extname, isMedia } from '@imagery/contracts/files'
@@ -32,9 +33,11 @@ import { uuidv7 } from '../ids.ts'
 import type { JobKind } from '../jobs.ts'
 import { sha256File } from '../library/hash.ts'
 import type { LibraryRow } from '../library/library.ts'
+import { newer } from '../library/marker.ts'
 import { joinRel, META_DIR, sanitizeName, toAbs } from '../library/paths.ts'
 import { assetFor, type Viewer } from '../people.ts'
 import type { Uploads } from '../uploads.ts'
+import { BUILD } from '../version.ts'
 import { type Federation, hostOf, type Verified } from './federation.ts'
 import { ownAddress, rememberPerson } from './home.ts'
 import { sendLater } from './outbox.ts'
@@ -316,11 +319,16 @@ function sanitize(asset: AssetV1): AssetV1 {
   return { ...rest, favorite: false, archived: false, rating: null, edited: false, albumOnly: true, shared: true, path: asset.path.split('/').pop() ?? '' }
 }
 
-/** Applies what the album's server sent; true when it asked to be read again from the start. */
-function apply(db: Db, shareId: string, events: FeedEvent[]): { again: boolean; stale: string[]; gone: boolean } {
+/**
+ * Applies what the album's server sent; true when it asked to be read again from the start. `unread`
+ * says the page held something this build couldn't read, a newer server's, and the share remembers
+ * which build left it.
+ */
+function apply(db: Db, shareId: string, events: FeedEvent[], unread: boolean): { again: boolean; stale: string[]; gone: boolean } {
   return db.transaction(() => {
     const share = loadShare(db, shareId)
     if (!share?.accepted_at) return { again: false, stale: [], gone: true }
+    if (unread) db.prepare('UPDATE remote_share SET unread = ? WHERE id = ?').run(BUILD, shareId)
     const lib = [libraryOf(db, share.user_id)]
     const stale: string[] = []
     let cursor = share.cursor
@@ -393,6 +401,9 @@ function apply(db: Db, shareId: string, events: FeedEvent[]): { again: boolean; 
  */
 export async function pull(fed: Federation, db: Db, dataDir: string, shareId: string): Promise<void> {
   if (!fed.enabled()) return
+  // What another build of this server left unread, this one may read: from the start, which brings
+  // every photo again and takes none away.
+  db.prepare("UPDATE remote_share SET cursor = '0', unread = NULL WHERE id = ? AND unread IS NOT NULL AND unread != ?").run(shareId, BUILD)
   for (let round = 0; round < PULL_ROUNDS; round++) {
     const share = loadShare(db, shareId)
     if (!share?.accepted_at) return
@@ -408,8 +419,8 @@ export async function pull(fed: Federation, db: Db, dataDir: string, shareId: st
       return
     }
     if (!res.ok) throw new Error(`${share.server} answered ${res.status}`)
-    const read = await readPages(res, (events) => {
-      const done = apply(db, shareId, events)
+    const read = await readPages(res, (events, unread) => {
+      const done = apply(db, shareId, events, unread)
       if (done.gone) forgetShare(dataDir, shareId)
       else for (const id of done.stale) forget(dataDir, shareId, id)
       return done.gone ? 'gone' : done.again ? 'again' : null
@@ -432,12 +443,19 @@ const LINE_MAX_BYTES = 16 * 1024 * 1024
  * however long the feed runs. Past `FEED_MAX_BYTES` it stops, for the next request to go on from the
  * last cursor; `take` stops it too, when what it applied says so.
  */
-async function readPages(res: Response, take: (events: FeedEvent[]) => 'gone' | 'again' | null): Promise<'done' | 'more' | 'gone' | 'again'> {
+async function readPages(res: Response, take: (events: FeedEvent[], unread: boolean) => 'gone' | 'again' | null): Promise<'done' | 'more' | 'gone' | 'again'> {
   const reader = res.body?.getReader()
   if (!reader) return 'done'
   const decoder = new TextDecoder()
   let pending = ''
   let page: FeedEvent[] = []
+  let unread = false
+  const read = (line: string) => {
+    const event = readFeedLine(line)
+    if (event) page.push(event)
+    else unread = true
+    return event
+  }
   let size = 0
   let pages = 0
   for (;;) {
@@ -454,11 +472,11 @@ async function readPages(res: Response, take: (events: FeedEvent[]) => 'gone' | 
     }
     for (const line of lines) {
       if (!line) continue
-      const event = FeedEvent.parse(JSON.parse(line))
-      page.push(event)
-      if (event.type !== 'CursorV1' && event.type !== 'ResetRequiredV1') continue
-      const said = take(page)
+      const event = read(line)
+      if (event?.type !== 'CursorV1' && event?.type !== 'ResetRequiredV1') continue
+      const said = take(page, unread)
       page = []
+      unread = false
       pages++
       if (said) {
         await reader.cancel()
@@ -467,8 +485,8 @@ async function readPages(res: Response, take: (events: FeedEvent[]) => 'gone' | 
     }
   }
   pending += decoder.decode()
-  if (pending) page.push(FeedEvent.parse(JSON.parse(pending)))
-  return (page.length && take(page)) || 'done'
+  if (pending) read(pending)
+  return ((page.length || unread) && take(page, unread)) || 'done'
 }
 
 /** A response's body as text, refused past `max` bytes: any server can send anything. */
@@ -1066,7 +1084,7 @@ function readRemoteFile(abs: string): RemoteFile | null {
   const access = (a: unknown): a is PersonAccess => a === 'view' || a === 'add'
   try {
     const data = JSON.parse(readFileSync(abs, 'utf8')) as Partial<RemoteFile>
-    if (data.imagery !== 'remote') return null
+    if (data.imagery !== 'remote' || newer(data.version)) return null
     return {
       imagery: 'remote',
       version: 1,

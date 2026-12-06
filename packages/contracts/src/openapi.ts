@@ -37,7 +37,9 @@ const routes: Route[] = [
     request: c.ChangePassword,
     status: 204,
   },
+  { method: 'get', path: c.api.about, summary: 'What this server is and can do: its version, the protocols it speaks, its abilities', response: c.About, public: true },
   { method: 'get', path: c.api.serverInfo, summary: "Where the library is, and its disk's free space (admins only)", response: c.ServerInfo },
+  { method: 'get', path: c.api.devices, summary: 'Every phone and browser signed in, with the app each last asked with (admins only)', response: c.DeviceList },
   { method: 'post', path: c.api.uploadCheck, summary: 'Which of these checksums the library already holds', request: c.UploadCheckRequest, response: c.UploadCheckResponse },
   { method: 'post', path: c.api.uploads, summary: 'Start an upload, or learn the photo is already there', request: c.CreateUploadRequest, response: c.CreateUploadResponse },
   { method: 'put', path: '/api/uploads/{id}/files/{file}/parts/{part}', summary: 'Send one part of one file', binaryBody: true, status: 204 },
@@ -364,7 +366,13 @@ export function openapi(): Record<string, unknown> {
   }
   return {
     openapi: '3.1.0',
-    info: { title: 'Imagery', version: '0.1.0', description: 'The self-hosted photo library server. See docs/ARCHITECTURE.md.' },
+    info: {
+      title: 'Imagery',
+      // The protocol, not a release: what a server can do beyond it is in `abilities` (docs/RELEASES.md).
+      version: String(c.PROTOCOL),
+      description: 'The self-hosted photo library server. See docs/ARCHITECTURE.md.',
+      'x-abilities': [...c.ABILITIES],
+    },
     components: {
       securitySchemes: {
         bearer: { type: 'http', scheme: 'bearer', description: 'The token a sign-in returns' },

@@ -13,6 +13,7 @@ import {
 } from './federation/partners.ts'
 import type { JobKind } from './jobs.ts'
 import type { LibraryRow } from './library/library.ts'
+import { newer } from './library/marker.ts'
 import { joinRel, META_DIR, sanitizeName, toAbs } from './library/paths.ts'
 import { addressDomain, PARTNER_SEES, personOf, type Viewer } from './people.ts'
 
@@ -272,7 +273,7 @@ export function writePartnersFile(db: Db, root: string, libraryId: string): void
 function readPartnersFile(abs: string): PartnersFile | null {
   try {
     const data = JSON.parse(readFileSync(abs, 'utf8')) as Partial<PartnersFile>
-    if (data.imagery !== 'partners') return null
+    if (data.imagery !== 'partners' || newer(data.version)) return null
     return {
       imagery: 'partners',
       version: 1,

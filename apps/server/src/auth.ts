@@ -1,6 +1,6 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import type { Account, User } from '@imagery/contracts'
+import type { Account, Device, User } from '@imagery/contracts'
 import type { Db } from './db.ts'
 import { randomToken, sha256, uuidv7 } from './ids.ts'
 import { sanitizeName, toAbs } from './library/paths.ts'
@@ -116,6 +116,40 @@ export function sessionUser(db: Db, token: string): User | null {
     sha256(token),
   ) as UserRow | undefined
   return row ? toUser(row) : null
+}
+
+/** How often a session's last request is written down: every request would be a write a thumbnail. */
+const SEEN_EVERY_MS = 5 * 60_000
+const seen = new Map<string, { at: number; app: string | null }>()
+
+/**
+ * The app a request names itself as, in a header of its own: `0.2.0.14 (iOS; 812)`. Not the
+ * User-Agent, which on a phone is three things by turns: the app's requests, the system's
+ * uploader's and the image loader's each send their own.
+ */
+export const APP_HEADER = 'imagery-app'
+
+export function appOf(header: string | undefined): string | null {
+  return header !== undefined && /^[\w.+-]{1,40}(?: \([^()]{1,60}\))?$/.test(header) ? header : null
+}
+
+/** Notes that a session asked just now, and with which app where the request said. */
+export function sessionSeen(db: Db, token: string, app: string | null): void {
+  const hash = sha256(token)
+  const last = seen.get(hash)
+  const now = Date.now()
+  if (last && (app === null || last.app === app) && now - last.at < SEEN_EVERY_MS) return
+  seen.set(hash, { at: now, app: app ?? last?.app ?? null })
+  if (seen.size > 10_000) seen.clear()
+  db.prepare('UPDATE session SET last_seen_at = ?, app = coalesce(?, app) WHERE token_hash = ?').run(now, app, hash)
+}
+
+/** Every phone and browser signed in, the one that asked last first. */
+export function listDevices(db: Db): Device[] {
+  const rows = db
+    .prepare('SELECT user.name AS account, session.device_name, session.app, session.last_seen_at FROM session JOIN user ON user.id = session.user_id ORDER BY session.last_seen_at DESC')
+    .all() as { account: string; device_name: string | null; app: string | null; last_seen_at: number }[]
+  return rows.map((r) => ({ account: r.account, name: r.device_name, app: r.app, lastSeenAt: r.last_seen_at }))
 }
 
 export function userById(db: Db, id: string): User | null {

@@ -1,9 +1,10 @@
 import { join } from 'node:path'
 import type { KeyObject } from 'node:crypto'
-import { type Address, FEDERATION_VERSION, federation, type KeySet, ServerKey, WellKnown } from '@imagery/contracts'
+import { type Address, FEDERATION_ABILITIES, FEDERATION_VERSION, federation, federationSpoken, type KeySet, ServerKey, sharedProtocol, WellKnown } from '@imagery/contracts'
 import { HttpError } from '../auth.ts'
 import { type Db, getState, setState } from '../db.ts'
 import { addressDomain, handleOf } from '../people.ts'
+import { VERSION } from '../version.ts'
 import { KeyRing, publicKeyOf, SignatureError, type Signer, type SigningKey, signRequest, verifyRequest } from './signatures.ts'
 
 /** Someone on another server, as their domain's `.well-known` answered for them. */
@@ -48,6 +49,20 @@ export function blockedBy(db: Db, server: string): string | null {
  * This server as other servers know it (docs/SHARING.md → Between servers): its public address, its
  * library's id and its key, and the requests it makes of them and checks from them.
  */
+const SPOKEN = { min: FEDERATION_VERSION, max: FEDERATION_VERSION }
+
+/** Two servers talk in the newest protocol both speak. With none, one of them is to be updated, and this says which. */
+function refuseIfApart(known: WellKnown, host: string): void {
+  const theirs = federationSpoken(known)
+  if (sharedProtocol(theirs, SPOKEN) !== null) return
+  throw new HttpError(
+    409,
+    theirs.min > SPOKEN.max
+      ? `${host} runs a newer Imagery than this server can share with: this server needs updating`
+      : `${host} runs an older Imagery than this server can share with: it needs updating`,
+  )
+}
+
 export class Federation {
   readonly #db: Db
   readonly #keyFile: string
@@ -128,7 +143,14 @@ export class Federation {
   wellKnown(user?: string): WellKnown | null {
     const server = this.server()
     if (!server || !this.enabled()) return null
-    const answer: WellKnown = { server, instance: this.instance(), jwksUri: `${server}${federation.keys}`, federation: FEDERATION_VERSION }
+    const answer: WellKnown = {
+      server,
+      instance: this.instance(),
+      jwksUri: `${server}${federation.keys}`,
+      federation: FEDERATION_VERSION,
+      version: VERSION,
+      abilities: [...FEDERATION_ABILITIES],
+    }
     if (user === undefined) return answer
     const account = this.localAccount(user)
     if (!account) return null
@@ -179,6 +201,7 @@ export class Federation {
     const parsed = WellKnown.safeParse(res.ok ? await res.json().catch(() => null) : null)
     if (!parsed.success || !parsed.data.user) throw new HttpError(404, `${domain} doesn’t answer for Imagery`)
     const known = parsed.data
+    refuseIfApart(known, domain)
     const person: Discovered = { address, name: known.user!.name, server: known.server.replace(/\/+$/, ''), instance: known.instance }
     this.#refuseIfBlocked(person.server)
     this.#discovered.set(address, { at: Date.now(), person })
@@ -216,6 +239,7 @@ export class Federation {
       if (parsed.success) known = parsed.data
     } catch {}
     if (!known || known.server.replace(/\/+$/, '') !== base) throw new HttpError(404, `${host} doesn’t share albums with other servers`)
+    refuseIfApart(known, host)
     return { server: base, instance: known.instance }
   }
 
@@ -231,6 +255,7 @@ export class Federation {
     }
     const known = WellKnown.safeParse(await get(`${server}${federation.wellKnown}`))
     if (!known.success || known.data.server.replace(/\/+$/, '') !== server || new URL(known.data.jwksUri).origin !== new URL(server).origin) return
+    if (sharedProtocol(federationSpoken(known.data), SPOKEN) === null) return
     const set = (await get(known.data.jwksUri)) as { keys?: unknown } | null
     const keys = new Map<string, KeyObject>()
     for (const k of Array.isArray(set?.keys) ? set.keys : []) {

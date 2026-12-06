@@ -2,8 +2,11 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Imagery",
-    "version": "0.1.0",
-    "description": "The self-hosted photo library server. See docs/ARCHITECTURE.md."
+    "version": "1",
+    "description": "The self-hosted photo library server. See docs/ARCHITECTURE.md.",
+    "x-abilities": [
+      "edits"
+    ]
   },
   "components": {
     "securitySchemes": {
@@ -503,6 +506,71 @@
         }
       }
     },
+    "/api/about": {
+      "get": {
+        "summary": "What this server is and can do: its version, the protocols it speaks, its abilities",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "commit": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "protocol": {
+                      "type": "object",
+                      "properties": {
+                        "min": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "max": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "min",
+                        "max"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "abilities": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "commit",
+                    "protocol",
+                    "abilities"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error, as { \"error\": string }"
+          }
+        }
+      }
+    },
     "/api/server": {
       "get": {
         "summary": "Where the library is, and its disk's free space (admins only)",
@@ -541,6 +609,67 @@
                     "publicUrl",
                     "freeBytes",
                     "totalBytes"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error, as { \"error\": string }"
+          }
+        }
+      }
+    },
+    "/api/server/devices": {
+      "get": {
+        "summary": "Every phone and browser signed in, with the app each last asked with (admins only)",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "devices": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "account": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "app": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "lastSeenAt": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "account",
+                          "name",
+                          "app",
+                          "lastSeenAt"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "devices"
                   ],
                   "additionalProperties": false
                 }
@@ -5066,6 +5195,20 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
+                    },
+                    "federationMin": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "version": {
+                      "type": "string"
+                    },
+                    "abilities": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     },
                     "user": {
                       "type": "object",

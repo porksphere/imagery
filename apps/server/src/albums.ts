@@ -5,6 +5,7 @@ import { audienceOf, type Db, recordChangeFor } from './db.ts'
 import { rememberPerson } from './federation/home.ts'
 import { type AlbumRole, albumFor, assetFor, sharedAlbums, type Viewer } from './people.ts'
 import type { LibraryRow } from './library/library.ts'
+import { newer } from './library/marker.ts'
 import { joinRel, META_DIR, sanitizeName, toAbs } from './library/paths.ts'
 import { uuidv7 } from './ids.ts'
 
@@ -240,7 +241,7 @@ export function writeAlbumFile(db: Db, root: string, id: string): void {
 function parseAlbumFile(text: string): AlbumFile | null {
   try {
     const data = JSON.parse(text) as Partial<AlbumFile>
-    if (data.imagery !== 'album' || typeof data.id !== 'string' || !/^[0-9A-Za-z-]{8,64}$/.test(data.id)) return null
+    if (data.imagery !== 'album' || newer(data.version) || typeof data.id !== 'string' || !/^[0-9A-Za-z-]{8,64}$/.test(data.id)) return null
     if (typeof data.name !== 'string' || data.name.trim() === '' || !Array.isArray(data.photos)) return null
     return {
       imagery: 'album',

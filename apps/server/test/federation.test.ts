@@ -31,6 +31,7 @@ import { REMOTE_CONTRIBUTION_LIMITS } from '../src/federation/home.ts'
 import { acceptedShares, importRemoteFiles, unsentContributions } from '../src/federation/member.ts'
 import { importPartnersFiles } from '../src/partners.ts'
 import { sendLater } from '../src/federation/outbox.ts'
+import { BUILD, VERSION } from '../src/version.ts'
 import type { Server } from '../src/server.ts'
 import { type Harness, harness, makePhoto, outside } from './helpers.ts'
 
@@ -48,13 +49,16 @@ describe('an album shared with someone on another server', () => {
   const servers = new Map<string, () => Server>()
   /** What answers instead of a server while a test puts something in front of it. */
   let inFront: ((url: URL) => Response | 'unreachable' | undefined) | null = null
+  /** What a server's own answer is turned into on its way back, while a test has it say more. */
+  let rewrite: ((url: URL, res: Response) => Promise<Response>) | null = null
   const fetch = async (url: string, init: RequestInit) => {
     const instead = inFront?.(new URL(url))
     if (instead === 'unreachable') throw new TypeError('fetch failed')
     if (instead) return instead
     const target = servers.get(new URL(url).host)
     if (!target) throw new TypeError('fetch failed')
-    return target().app.request(url, init)
+    const res = await target().app.request(url, init)
+    return rewrite ? rewrite(new URL(url), res) : res
   }
   let a: Harness
   let b: Harness
@@ -149,6 +153,7 @@ describe('an album shared with someone on another server', () => {
     assert.equal(known.server, 'https://a.test')
     assert.equal(known.user?.address, 'carol@a.test')
     assert.equal(known.jwksUri, `https://a.test${federation.keys}`)
+    assert.deepEqual([known.federation, known.version, known.abilities], [1, VERSION, []])
     const nobody = await a.server.app.request(`${federation.wellKnown}?user=nobody`)
     assert.equal(nobody.status, 404)
     // A link's page asks from any address: where someone's server is, or that there is no such account.
@@ -235,6 +240,66 @@ describe('an album shared with someone on another server', () => {
     assert.deepEqual(album.assetIds.map((id) => assets.get(id)?.path), ['p2.jpg', 'p3.jpg'])
     assert.equal(album.access, 'add')
     assert.equal(assets.size, 2)
+  })
+
+  it('reads past what a newer server sends that it doesn’t know, and reads the album again once it is another build', async () => {
+    const share = () => b.server.db.prepare('SELECT id, grant_id, cursor, unread FROM remote_share').get() as { id: string; grant_id: string; cursor: string; unread: string | null }
+    const { id, grant_id: grant } = share()
+    const before = await bobs()
+    const known = [...(await a.assets()).values()].find((x) => x.id === p2)!
+    // A kind of event added since, and a photo of a kind added since, ahead of the album as it is.
+    const future = [{ type: 'MemoryV1', data: { id: 'm1', photos: [p2] } }, { type: 'AssetV1', data: { ...known, id: 'from-the-future', kind: 'burst' } }]
+    const asked: string[] = []
+    rewrite = async (url, res) => {
+      if (url.pathname !== federation.feed(grant) || !res.ok) return res
+      asked.push(url.searchParams.get('cursor')!)
+      return new Response(`${future.map((e) => JSON.stringify(e)).join('\n')}\n${await res.text()}`, { status: 200, headers: res.headers })
+    }
+    const pull = async () => {
+      asked.length = 0
+      b.server.jobs.enqueue('pull', id)
+      await settle()
+      return bobs()
+    }
+    const same = (now: Awaited<ReturnType<typeof bobs>>) => {
+      assert.deepEqual([...now.assets.keys()].sort(), [...before.assets.keys()].sort())
+      assert.deepEqual([...now.albums.values()].map((x) => [x.name, x.assetIds.length]), [...before.albums.values()].map((x) => [x.name, x.assetIds.length]))
+    }
+
+    same(await pull())
+    assert.equal(share().unread, BUILD, 'the share remembers which build left something unread')
+    assert.ok(!asked.includes('0'))
+
+    // The same build asks no differently the next time. Another build reads it all again, once.
+    same(await pull())
+    assert.ok(!asked.includes('0'))
+    b.server.db.prepare("UPDATE remote_share SET unread = '0.1.0' WHERE id = ?").run(id)
+    same(await pull())
+    assert.deepEqual(asked.slice(0, 1), ['0'])
+    assert.equal(share().unread, BUILD, 'and still can’t read it, so remembers again')
+    assert.notEqual(share().cursor, '0')
+
+    rewrite = null
+    b.server.db.prepare('UPDATE remote_share SET unread = NULL WHERE id = ?').run(id)
+  })
+
+  it('refuses to share with a server it has no protocol in common with, and says which of them is behind', async () => {
+    const speaking = (said: object) => {
+      inFront = (url) =>
+        url.host === 'b.test' && url.pathname === federation.wellKnown
+          ? Response.json({ server: 'https://b.test', instance: 'elsewhere', jwksUri: `https://b.test${federation.keys}`, user: { name: 'Zoe', address: 'zoe@b.test' }, ...said })
+          : undefined
+    }
+    const refusal = async (address: string) => {
+      const res = await a.request('POST', api.albumPeople(ALBUM), { address, access: 'view' })
+      return [res.status, ((await res.json()) as { error: string }).error]
+    }
+    speaking({ federation: 3, federationMin: 2 })
+    assert.deepEqual(await refusal('zoe@b.test'), [409, 'b.test runs a newer Imagery than this server can share with: this server needs updating'])
+    speaking({ federation: 0 })
+    assert.deepEqual(await refusal('zoe@b.test'), [409, 'b.test runs an older Imagery than this server can share with: it needs updating'])
+    inFront = null
+    assert.equal((await aliceAlbum()).sharedWith?.length, 1)
   })
 
   it('refuses another server’s grant to the server that asks', async () => {

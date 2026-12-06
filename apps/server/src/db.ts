@@ -2,7 +2,12 @@ import Database from 'better-sqlite3'
 
 export type Db = Database.Database
 
-const migrations: string[] = [
+/**
+ * Only ever appended to: `user_version` is how many of these a database has run, so one changed or
+ * put in ahead of another leaves every database that ran the old ones wrong, with nothing to say so.
+ * db.test.ts holds each one's hash and fails when a shipped one moves.
+ */
+export const migrations: string[] = [
   `
   CREATE TABLE user (
     id TEXT PRIMARY KEY,
@@ -639,6 +644,13 @@ const migrations: string[] = [
   -- upload's files are wanted.
   ALTER TABLE upload ADD COLUMN edit TEXT;
   `,
+  `
+  -- The app a session last asked with, for an admin to see which devices are behind.
+  ALTER TABLE session ADD COLUMN app TEXT;
+  -- The build that left something in a share's feed unread, as a newer server's: the next build to
+  -- pull the share reads it again from the start.
+  ALTER TABLE remote_share ADD COLUMN unread TEXT;
+  `,
 ]
 
 /** A photo here as a search reads it, by its id, which mustn't be named under the aliases inside. */
@@ -700,6 +712,13 @@ export function openDb(file: string, until = migrations.length): Db {
 
 function migrate(db: Db, until: number): void {
   const current = db.pragma('user_version', { simple: true }) as number
+  if (current > migrations.length) {
+    db.close()
+    throw new Error(
+      `this database was written by a newer Imagery (its schema is ${current}; this build knows ${migrations.length}). ` +
+        'Update Imagery, or run the build that last used it. Nothing was changed.',
+    )
+  }
   for (let version = current; version < until; version++) {
     db.transaction(() => {
       db.exec(migrations[version]!)

@@ -362,7 +362,11 @@ sequenceDiagram
   federates.
 - **Versions.** Servers upgrade independently. The federation protocol has its own version,
   advertised in `.well-known`, and two servers use the highest version they share. Feed event types
-  are versioned already, for phones.
+  are versioned already, for phones. (As built: `federation` is the newest a server speaks and
+  `federationMin` the oldest, with its version and its abilities beside them. Two servers whose
+  ranges don't meet share nothing, and the one asking is told which of them needs updating. A
+  server reads past what a newer one's feed sends that it can't read, and reads that album again
+  from the start once it is updated itself: [RELEASES.md](RELEASES.md) → Between servers.)
 - **Abuse.** Federation is invite-only. There is no follow and no public directory, so a server
   only hears from servers its own users have shared with. Admins can block a server or turn
   federation off. Requests from each remote server are rate-limited, and contributions are capped

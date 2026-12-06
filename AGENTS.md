@@ -1,9 +1,10 @@
 # Imagery
 
 A self-hosted photo library. The design lives in `docs/`: `ARCHITECTURE.md` (the whole system),
-`LIBRARY.md` (the folder is the library), `SHARING.md` (grants, links, federation). Read the
-relevant one before changing what it describes, and change it in the same commit when the code
-moves away from it.
+`LIBRARY.md` (the folder is the library), `SHARING.md` (grants, links, federation), `RELEASES.md`
+(versions, and what an app and a server of different ages owe each other). Read the relevant one
+before changing what it describes, and change it in the same commit when the code moves away from
+it.
 
 # Layout
 
@@ -31,6 +32,14 @@ moves away from it.
 - **Imagery never rewrites a photo.** It writes sidecars and new files beside originals.
 - **Nothing is trashed while the library is offline or when much of it vanishes at once.**
   `Library.sweepMissing` is the only place an asset goes to the trash from outside.
+- **A name on the wire never changes what it means.** Phones and other servers are updated later
+  than this one, or never. A new field, event or op is safe to add; a new value in a field that
+  readers already know is not, and neither is a call an app must know of before it acts: those
+  take a new event version or an ability (`ABILITIES` in `packages/contracts`), and an app asks
+  for an ability by name, never by reading a version (docs/RELEASES.md → Abilities).
+- **Migrations are only ever added at the end,** the server's and the phone's alike: every database
+  out there has run the ones before. A test holds each list by its hashes; a new migration adds
+  its own to it.
 
 # Comments
 

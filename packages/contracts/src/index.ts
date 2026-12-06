@@ -192,6 +192,20 @@ export type FeedEvent = z.infer<typeof FeedEvent>
 
 export const FEED_CONTENT_TYPE = 'application/jsonl'
 
+/**
+ * One line of a feed, read by a side that may be older than the one that wrote it. An event of a
+ * type this build doesn't know, or one it knows carrying a value added since, is `null`: skipped,
+ * and for the reader to remember, since a newer build of it would have read it (docs/RELEASES.md →
+ * What a newer build wrote). Only a line that is no event at all throws.
+ */
+export function readFeedLine(line: string): FeedEvent | null {
+  const raw: unknown = JSON.parse(line)
+  const read = FeedEvent.safeParse(raw)
+  if (read.success) return read.data
+  if (typeof raw === 'object' && raw !== null && typeof (raw as { type?: unknown }).type === 'string') return null
+  throw new Error('a feed sent a line that is not an event')
+}
+
 export const User = z.object({
   id: z.string(),
   name: z.string(),
@@ -408,6 +422,10 @@ export type AlbumDetail = z.infer<typeof AlbumDetail>
 export const ApplyOpsRequest = z.object({ ops: z.array(Op).min(1).max(500) })
 export type ApplyOpsRequest = z.infer<typeof ApplyOpsRequest>
 
+/** The request as a server reads it: a change a newer app sends that this server doesn't know is
+ *  refused alone, with the others in its request applied. */
+export const ApplyOpsRequestRead = z.object({ ops: z.array(z.unknown()).min(1).max(500) })
+
 export const OpStatus = z.enum(['applied', 'duplicate', 'rejected'])
 export type OpStatus = z.infer<typeof OpStatus>
 
@@ -513,6 +531,61 @@ export type NewPassword = z.infer<typeof NewPassword>
 
 export const ChangePassword = NewPassword.extend({ current: z.string().max(256) })
 export type ChangePassword = z.infer<typeof ChangePassword>
+
+/**
+ * The protocol an app and a server speak: bumped only by a change no build before it could follow at
+ * all, which nothing so far has been. Everything else is an ability.
+ */
+export const PROTOCOL = 1
+
+/** The oldest and the newest protocol a side speaks. */
+export const Speaks = z.object({ min: z.number().int(), max: z.number().int() })
+export type Speaks = z.infer<typeof Speaks>
+
+/** The newest protocol two sides both speak, or null when there is none and one of them must be updated. */
+export function sharedProtocol(a: Speaks, b: Speaks): number | null {
+  const newest = Math.min(a.max, b.max)
+  return newest >= Math.max(a.min, b.min) ? newest : null
+}
+
+/**
+ * What a server can do beyond what every server could when abilities were first named
+ * (docs/RELEASES.md → Abilities). An app asks for one by name before it uses it, and never reads the
+ * version to decide. A name never changes what it means: a change an older build couldn't follow
+ * takes a new name, listed beside the old one for as long as the old way is still served.
+ *
+ * - `edits`: a photo's edit is kept with it (docs/LIBRARY.md → A photo and its edit). The upload
+ *   check says `edited` of every checksum, an upload of a photo the server has brings its edit,
+ *   `RevertToOriginal` takes one off, and `GET /api/assets/:id` and `?unedited` answer.
+ */
+export const ABILITIES = ['edits'] as const
+export type Ability = (typeof ABILITIES)[number]
+
+/** What a server says of itself to anyone who asks, signed in or not. */
+export const About = z.object({
+  /** For people, and never compared by code: `0.2.0` is a release, `0.2.0.14` a build since it. */
+  version: z.string(),
+  /** The commit it was built from, where the build knows. */
+  commit: z.string().nullable(),
+  protocol: Speaks,
+  /** A name this build doesn't know is a newer server's. */
+  abilities: z.array(z.string()),
+})
+export type About = z.infer<typeof About>
+
+/** A phone or a browser signed in to an account, as an admin sees it. */
+export const Device = z.object({
+  account: z.string(),
+  /** The name the device gave as it signed in; a browser gives none. */
+  name: z.string().nullable(),
+  /** The app it last named in `Imagery-App` (`0.2.0.14 (iOS; 812)`), or null for a browser. */
+  app: z.string().nullable(),
+  lastSeenAt: z.number().int(),
+})
+export type Device = z.infer<typeof Device>
+
+export const DeviceList = z.object({ devices: z.array(Device) })
+export type DeviceList = z.infer<typeof DeviceList>
 
 /** Where the library is and how much room is left on its disk (admins only). */
 export const ServerInfo = z.object({
@@ -725,6 +798,15 @@ export type LibraryStatus = z.infer<typeof LibraryStatus>
  */
 export const FEDERATION_VERSION = 1
 
+/** As `ABILITIES`, for what one server asks of another beyond the first protocol. None is named yet. */
+export const FEDERATION_ABILITIES: readonly string[] = []
+
+/** What a server speaks between servers, from what its domain answered. */
+export const federationSpoken = (known: { federation: number; federationMin?: number | undefined }): Speaks => ({
+  min: known.federationMin ?? known.federation,
+  max: known.federation,
+})
+
 /** An Ed25519 public key, as a JWK. Its `kid` is `<server>#<id>`, the key id a signature names. */
 export const ServerKey = z.object({
   kid: z.string(),
@@ -747,7 +829,12 @@ export const WellKnown = z.object({
   instance: z.string(),
   /** Where the server's key set is, at the server's own address. */
   jwksUri: z.string().url(),
+  /** The newest federation protocol the server speaks, and the oldest where that isn't the same one. */
   federation: z.number().int(),
+  federationMin: z.number().int().optional(),
+  version: z.string().optional(),
+  /** As `About.abilities`: what one server may ask of another beyond the first protocol. */
+  abilities: z.array(z.string()).optional(),
   /** The account asked for with `?user=`. */
   user: z.object({ name: z.string(), address: z.string() }).optional(),
 })
@@ -887,7 +974,10 @@ export const api = {
   users: '/api/users',
   userPassword: (id: string) => `/api/users/${id}/password`,
   myPassword: '/api/auth/me/password',
+  /** Open to anyone: what this server is and can do. */
+  about: '/api/about',
   serverInfo: '/api/server',
+  devices: '/api/server/devices',
   serverSettings: '/api/server/settings',
   federationSettings: '/api/server/federation',
   /** POST: a new key at once, the old one taken out of the key set, for a key that may have been copied. */

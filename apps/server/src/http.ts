@@ -10,7 +10,8 @@ import { createMiddleware } from 'hono/factory'
 import { z, ZodError } from 'zod'
 import {
   api,
-  ApplyOpsRequest,
+  ApplyOpsRequestRead,
+  type ApplyOpsResponse,
   AuthStatus,
   BlockServerRequest,
   ChangePassword,
@@ -34,6 +35,7 @@ import {
   JoinShareRequest,
   type LibraryStatus,
   NewPassword,
+  Op,
   PartnerViewRequest,
   type ServerInfo,
   ServerSettings,
@@ -54,10 +56,11 @@ import { renamePlaces } from './places.ts'
 import { search } from './search.ts'
 import { mimeFor } from './media/mime.ts'
 import { FEED_WAIT_MAX_S, feed, type LoadedAsset, listAssets, loadAsset, mapPoints, nameShown, timelineBucket, timelineBuckets, toAssetV1, waitForFeed } from './assets.ts'
-import { checkPassword, createSession, createUser, endSession, HttpError, listAccounts, login, ownLibrary, sessionUser, setPassword, userCount, visibleLibraries } from './auth.ts'
+import { APP_HEADER, appOf, checkPassword, createSession, createUser, endSession, HttpError, listAccounts, listDevices, login, ownLibrary, sessionSeen, sessionUser, setPassword, userCount, visibleLibraries } from './auth.ts'
 import { openapi } from '@imagery/contracts/openapi'
 import { Limiter, clientAddress } from './limits.ts'
 import { applyOps } from './ops.ts'
+import { about } from './version.ts'
 import {
   checkDiskRoom,
   checkLinkPassword,
@@ -153,6 +156,8 @@ class LockedError extends Error {
 
 type Env = { Variables: { user: User; token: string } }
 
+const KNOWN_OPS = new Set<string>(Op.options.map((option) => option.shape.type.value))
+
 export function createApp(server: Server): Hono<Env> {
   const { db, config, library, uploads, jobs, places, federation: fed } = server
   const enqueue = (kind: Parameters<typeof jobs.enqueue>[0], id: string) => jobs.enqueue(kind, id)
@@ -171,6 +176,7 @@ export function createApp(server: Server): Hono<Env> {
     const token = header?.startsWith('Bearer ') ? header.slice(7) : getCookie(c, COOKIE)
     const user = token ? sessionUser(db, token) : null
     if (!token || !user) throw new HttpError(401, 'sign in first')
+    sessionSeen(db, token, appOf(c.req.header(APP_HEADER)))
     c.set('user', user)
     c.set('token', token)
     await next()
@@ -261,6 +267,10 @@ export function createApp(server: Server): Hono<Env> {
     setPassword(db, id, body.password, id === c.get('user').id ? c.get('token') : undefined)
     return c.body(null, 204)
   })
+
+  app.get(api.about, (c) => c.json(about(), 200, { 'cache-control': 'no-cache' }))
+
+  app.get(api.devices, authed, admin, (c) => c.json({ devices: listDevices(db) }))
 
   app.get(api.serverInfo, authed, admin, async (c) => {
     const disk = await statfs(config.libraryRoot).catch(() => null)
@@ -421,8 +431,19 @@ export function createApp(server: Server): Hono<Env> {
   })
 
   app.post(api.ops, authed, async (c) => {
-    const body = ApplyOpsRequest.parse(await c.req.json())
-    return c.json(applyOps(db, library, c.get('user'), body.ops, (kind, id) => jobs.enqueue(kind, id)))
+    const body = ApplyOpsRequestRead.parse(await c.req.json())
+    // A kind of change this server has never heard of is a newer app's: refused alone, where it
+    // stood among the others. One it knows and can't read is a mistake, and fails the request.
+    const unknown = (op: unknown) => !KNOWN_OPS.has((op as { type?: unknown } | null)?.type as string)
+    const known = body.ops.filter((op) => !unknown(op)).map((op) => Op.parse(op))
+    const applied = known.length ? applyOps(db, library, c.get('user'), known, (kind, id) => jobs.enqueue(kind, id)).results : []
+    let next = 0
+    const results = body.ops.map((op) =>
+      unknown(op)
+        ? { opId: String((op as { opId?: unknown } | null)?.opId ?? ''), status: 'rejected' as const, error: 'this server doesn’t know that change; it may need updating' }
+        : applied[next++]!,
+    )
+    return c.json({ results } satisfies ApplyOpsResponse)
   })
 
   const photos = (c: Context<Env>) => photosOf(db, viewerOf(db, c.get('user')))

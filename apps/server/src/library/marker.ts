@@ -17,15 +17,31 @@ export function markerPath(root: string): string {
   return join(root, META_DIR, 'library.json')
 }
 
+/**
+ * The format of what Imagery keeps in the folder (.imagery/ and its sidecars), which the marker
+ * names. It goes up only when a build writes something an older one would misread, and from then on
+ * no older build opens the folder (docs/RELEASES.md → The folder).
+ */
+export const LIBRARY_FORMAT = 1
+
+/** A file of Imagery's own in the folder that a newer build wrote in a form this one would misread: left alone. */
+export const newer = (version: unknown, known = 1): boolean => typeof version === 'number' && version > known
+
 export function readMarker(root: string): LibraryMarker | null {
   const file = markerPath(root)
   if (!existsSync(file)) return null
-  return JSON.parse(readFileSync(file, 'utf8')) as LibraryMarker
+  const marker = JSON.parse(readFileSync(file, 'utf8')) as LibraryMarker & { version: number }
+  if (marker.version > LIBRARY_FORMAT) {
+    throw new Error(
+      `${root} was last used by a newer Imagery (its format is ${marker.version}; this build reads up to ${LIBRARY_FORMAT}). Update Imagery. Nothing was changed.`,
+    )
+  }
+  return marker
 }
 
 export function createMarker(root: string): LibraryMarker {
   mkdirSync(join(root, META_DIR), { recursive: true })
-  const marker: LibraryMarker = { id: uuidv7(), version: 1, template: DEFAULT_TEMPLATE, createdAt: Date.now() }
+  const marker: LibraryMarker = { id: uuidv7(), version: LIBRARY_FORMAT, template: DEFAULT_TEMPLATE, createdAt: Date.now() }
   writeFileSync(markerPath(root), JSON.stringify(marker, null, 2) + '\n')
   return marker
 }

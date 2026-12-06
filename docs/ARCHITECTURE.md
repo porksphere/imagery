@@ -218,6 +218,9 @@ deleted), `asset_version`, `change_log`, `op_log` (operation ids already applied
   visible through. Leaving an album then removes only what that album alone showed.
 - `outbox`, `upload_task`, `sync_cursor`, `local_embedding`.
 
+Its migrations are a list only ever added to at the end, held by a test, and an app that finds a
+newer build's database opens nothing ([RELEASES.md](RELEASES.md) → What a newer build wrote).
+
 ---
 
 ## Sync
@@ -248,7 +251,9 @@ still open (Postgres: `pg_snapshot_xmin(pg_current_snapshot())`).
   (an album someone on another server wants to share, until it is answered; accepted, it arrives as
   an `AlbumV1` like any other, docs/SHARING.md → Between servers), `{"type":"ScopeAddedV1",…}`, and a final `{"type":"CursorV1","cursor":…}`. Event types are
   versioned. The server keeps writing old versions for older app builds, so an app and a server can
-  be upgraded independently, and an app skips an event type it doesn't know.
+  be upgraded independently. An app skips an event it can't read, of a kind it doesn't know or
+  carrying a value added since, and reads the feed again from the start once it is updated
+  ([RELEASES.md](RELEASES.md) → What a newer build wrote).
 - The device writes events in batches and moves its cursor only after the batch is saved. There is
   no separate ack call, because the next request carries the cursor.
 - The server reads the change log a hundred changes at a time, renders each page whole (its photos
@@ -496,7 +501,10 @@ What that costs:
 - **The signature expires every seven days.** A backup app that silently stops is the worst
   failure there is. The app reads its provisioning profile's expiry date (comical's widget code
   already reads the embedded profile) and warns ahead of time. The server flags a device that
-  stopped checking in, on the web and in the other apps.
+  stopped checking in, on the web and in the other apps. (Built so far: the web's Settings lists
+  each signed-in device with its app's version and when it last asked; nothing flags one yet.)
+- **Channels.** Each release's build is the `ios-release` source; main's nightly and each push's
+  build have their own ([RELEASES.md](RELEASES.md) → Cutting a release).
 - Nothing else in the design changes when the app moves to the stores.
 
 ### iOS (target iOS 26+, Liquid Glass throughout)
@@ -749,8 +757,11 @@ services:
   Tailscale works without setup. **Connect** (paid, below) works with no port forwarding.
 - **Finding the server:** Bonjour/mDNS (`_imagery._tcp`) on the LAN, or scanning a QR code from the
   web app's settings.
-- **Upgrades:** migrations run at start. The API and feed keep older event versions, so an
-  un-updated phone keeps working.
+- **Upgrades:** migrations run at start, and a server opens neither a database nor a folder that a
+  newer build wrote. A phone that isn't updated keeps working: the server lists what it can do,
+  an app asks before relying on any of it, and each reads past what it doesn't know of the other's
+  ([RELEASES.md](RELEASES.md)). `:latest` is the newest release, `:X.Y` stays within one, and
+  `:nightly` is main.
 - **No outbound calls by default:** no telemetry, offline geocoding, and map tiles from a configured
   source.
 
@@ -861,7 +872,8 @@ flowchart TB
 
 - **`packages/contracts`** holds the API and the sync event types as zod schemas. The server, the
   core and the web app import them directly. They also generate OpenAPI 3.1, for other people's
-  clients and scripts.
+  clients and scripts. It holds the protocol number and the list of abilities too, and the one
+  reader of a feed's lines that every side uses ([RELEASES.md](RELEASES.md)).
 - **The conformance suite** is a set of scripted scenarios run against a real server in Docker:
   the same hash uploaded twice; a delete made while offline; joining a shared album mid-sync; a
   cursor past the compaction window; a Live Photo arriving in parts; a long transaction holding the

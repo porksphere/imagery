@@ -59,6 +59,9 @@ D:\Pictures\Imagery\                 the root: you choose it
   library's id, settings, album files and trash. A lock file in it stops a second server from
   managing the same library at once. Nothing else of Imagery's goes in the folder: thumbnails,
   previews and transcodes live in the app's data folder, which can be on another disk.
+  `library.json` also names the format of what Imagery keeps here, and each file under `.imagery`
+  its own: a server leaves alone what a newer build wrote in a form it doesn't read, a single file
+  or the whole folder ([RELEASES.md](RELEASES.md) → The folder).
 - **Each account has a top-level folder,** and a file belongs to the account whose folder it is
   under. `Shared/` belongs to everyone: every account sees it, and until each person has favorites
   of their own, nobody changes its photos from Imagery. Someone with an existing collection can instead point an

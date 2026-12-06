@@ -9,7 +9,7 @@
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "true",
+    "test": "node --test src/*.test.ts",
     "openapi": "node scripts/write-openapi.ts"
   },
   "dependencies": {
