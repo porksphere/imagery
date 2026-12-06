@@ -297,6 +297,8 @@ struct TileContent {
   var thumbhash: String? = nil
   /** Where its backup is, while it has one to do: "queued", "uploading" or "failed". */
   var backup: String? = nil
+  /** Words along its foot, which they have to themselves: in the trash, the days it has left. */
+  var note: String = ""
 }
 
 /// One tile, in the grid and in the pinch's other densities alike, so the two draw the same.
@@ -312,6 +314,7 @@ final class TileView: UIView {
   private var requestedPixels: CGFloat = 0
   private var heart: UIImageView?
   private var durationLabel: UILabel?
+  private var noteLabel: UILabel?
   private var check: UIImageView?
   private var cloud: UIImageView?
   private var selecting = false
@@ -432,7 +435,8 @@ final class TileView: UIView {
   }
 
   private func updateBadges() {
-    let favorite = roomy && content?.favorite == true
+    let note = roomy ? (content?.note ?? "") : ""
+    let favorite = roomy && content?.favorite == true && note.isEmpty
     if favorite && heart == nil {
       let view = UIImageView(image: UIImage(systemName: "heart.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)))
       view.tintColor = .white
@@ -442,7 +446,17 @@ final class TileView: UIView {
     }
     heart?.isHidden = !favorite
 
-    let duration = roomy && !selecting ? (content?.duration ?? "") : ""
+    if !note.isEmpty && noteLabel == nil {
+      let label = UILabel()
+      label.font = .systemFont(ofSize: 12, weight: .semibold)
+      label.textColor = .white
+      Self.shadow(label.layer)
+      addSubview(label)
+      noteLabel = label
+    }
+    noteLabel?.text = note
+
+    let duration = roomy && !selecting && note.isEmpty ? (content?.duration ?? "") : ""
     if !duration.isEmpty && durationLabel == nil {
       let label = UILabel()
       label.font = .systemFont(ofSize: 12, weight: .semibold)
@@ -520,6 +534,16 @@ final class TileView: UIView {
         x: bounds.width - durationLabel.frame.width - 6,
         y: bounds.height - durationLabel.frame.height - 4
       )
+    }
+    if let noteLabel {
+      noteLabel.sizeToFit()
+      noteLabel.frame.origin = CGPoint(
+        x: ((bounds.width - noteLabel.frame.width) / 2).rounded(),
+        y: bounds.height - noteLabel.frame.height - 4
+      )
+      // Select's circle has the corner: on a tile too narrow for both, the words give way.
+      let crowded = selecting && noteLabel.frame.maxX > bounds.width - 30
+      noteLabel.isHidden = (noteLabel.text ?? "").isEmpty || crowded
     }
     if let check {
       check.sizeToFit()

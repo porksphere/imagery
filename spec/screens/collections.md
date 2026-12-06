@@ -33,8 +33,10 @@ Everything grouped: Apple Photos' Collections tab (iOS 26/27) is the reference.
       list but their albums. A photo's long press, the viewer's More and Select's More archive it,
       and in the Archive the same three unarchive it. A photo only on this iPhone is backed up and
       archived on the server once it lands, and leaves the Library at once;
-    - **Recently Deleted:** the server's trash, its photos deleted in the last 30 days. A photo's
-      long press offers Recover and Delete Permanently; the viewer, Delete and Recover at the ends
+    - **Recently Deleted:** the server's trash, its photos deleted in the last 30 days. Each tile
+      says along its foot how long it has left ("12 days"), as Photos' does, with no heart or
+      video length beside it; in Select, on a tile too narrow for both, the words give way to
+      the circle. A photo's long press offers Recover and Delete Permanently; the viewer, Delete and Recover at the ends
       of its bottom bar, and Select the same, as Photos' Recently Deleted does; the bar's menu,
       Recover All and Delete All. Deleting for good asks first and can't be undone; the server
       keeps the photo's checksum so a phone that still has it doesn't upload it again.

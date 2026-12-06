@@ -161,7 +161,7 @@ export function timelineQuery(scope: Scope, filter: Filter = 'all'): string | nu
   }
   if (scope.kind === 'trash') {
     return `SELECT 'imagery://' || id || '?v=' || updated_at AS id, favorite, kind = 'video' AS video, duration_ms, thumbhash,
-              width, height, kind = 'live' AS live, 0 AS screenshot, taken_ms AS sort, 1 AS backed, archived
+              width, height, kind = 'live' AS live, 0 AS screenshot, taken_ms AS sort, 1 AS backed, archived, deleted_at
             FROM remote_asset WHERE deleted_at IS NOT NULL ${filterClause(filter)} ORDER BY sort, id`
   }
   // The archive is its own place; everywhere else but an album leaves archived photos out, and

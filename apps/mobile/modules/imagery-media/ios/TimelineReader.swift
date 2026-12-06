@@ -16,6 +16,8 @@ enum TimelineReader {
     var dates: [Double] = []
     /// Whether each is safely on the server, from the eleventh.
     var backed: [Bool] = []
+    /// When each went into the trash, in milliseconds, from the thirteenth: only the trash's query has one.
+    var deleted: [Double?] = []
   }
 
   private static var connections: [String: OpaquePointer] = [:]
@@ -39,6 +41,7 @@ enum TimelineReader {
     var rows = Rows()
     let dated = sqlite3_column_count(statement) > 9
     let knowsBacked = sqlite3_column_count(statement) > 10
+    let trashed = sqlite3_column_count(statement) > 12
     while sqlite3_step(statement) == SQLITE_ROW {
       guard let id = sqlite3_column_text(statement, 0) else {
         continue
@@ -50,6 +53,7 @@ enum TimelineReader {
       rows.thumbhashes.append(sqlite3_column_text(statement, 4).map { String(cString: $0) })
       rows.dates.append(dated ? sqlite3_column_double(statement, 9) : 0)
       rows.backed.append(knowsBacked && sqlite3_column_int64(statement, 10) != 0)
+      rows.deleted.append(trashed && sqlite3_column_type(statement, 12) != SQLITE_NULL ? sqlite3_column_double(statement, 12) : nil)
     }
     return rows
   }

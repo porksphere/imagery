@@ -252,6 +252,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
   var durations: [String] = [] {
     didSet { dataChanged = true }
   }
+  /// What each tile says along its foot, in the trash: the days it has left.
+  private var notes: [String] = []
   /// When each photo was taken (ms), for the dates over the grid; read with the rows from the database.
   var dates: [Double] = [] {
     didSet { datesChanged = true }
@@ -563,11 +565,22 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
         self.ids = rows.ids
         self.favorites = rows.favorites
         self.durations = zip(rows.videos, rows.durations).map { video, ms in video ? Self.duration(ms ?? 0) : "" }
+        let now = Date().timeIntervalSince1970 * 1000
+        self.notes = rows.deleted.map { at in at.map { Self.daysLeft(deleted: $0, now: now) } ?? "" }
         self.thumbhashes = rows.thumbhashes
         self.backed = rows.backed
         self.apply()
       }
     }
+  }
+
+  private static let trashDays = 30.0
+
+  /// How long a photo deleted then has before the server deletes it for good.
+  private static func daysLeft(deleted: Double, now: Double) -> String {
+    let day = 24 * 60 * 60_000.0
+    let left = max(0, Int(((deleted - now) / day + trashDays).rounded(.up)))
+    return left == 1 ? "1 day" : "\(left) days"
   }
 
   private static func duration(_ milliseconds: Int) -> String {
@@ -823,7 +836,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
       fit: aspectFit,
       pixels: pixels,
       thumbhash: index < thumbhashes.count ? thumbhashes[index] : nil,
-      backup: backupBadges[localIDs[index]]
+      backup: backupBadges[localIDs[index]],
+      note: index < notes.count ? notes[index] : ""
     )
   }
 
@@ -856,7 +870,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     cell.tile.setSelecting(selecting, selected: selectedIDs.contains(ids[index]))
     cell.alpha = ids[index] == hiddenID ? 0 : 1
     let video = index < durations.count && !durations[index].isEmpty
-    cell.accessibilityLabel = video ? "Video" : "Photo"
+    let note = index < notes.count ? notes[index] : ""
+    cell.accessibilityLabel = (video ? "Video" : "Photo") + (note.isEmpty ? "" : ", \(note) left")
     cell.accessibilityTraits = selecting && selectedIDs.contains(ids[index]) ? [.image, .selected] : .image
   }
 
@@ -1445,6 +1460,7 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     let localIDs = self.localIDs
     let favorites = self.favorites
     let durations = self.durations
+    let notes = self.notes
     let thumbhashes = self.thumbhashes
     let fit = aspectFit
     let radius = levels[level].radius
@@ -1464,7 +1480,8 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
         radius: radius,
         fit: fit,
         pixels: pixels,
-        thumbhash: index < thumbhashes.count ? thumbhashes[index] : nil
+        thumbhash: index < thumbhashes.count ? thumbhashes[index] : nil,
+        note: index < notes.count ? notes[index] : ""
       )
     }
     stage.addSubview(ghost)
