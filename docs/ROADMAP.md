@@ -33,6 +33,13 @@ In no fixed order: these are what is left of the phases below.
   other can't (the iPhone has the viewer's filmstrip, the long-press menu and search's suggestions;
   the web has captions, the album's cover, your own password, and a photo on the server as a
   file). The rows are at the end of [`spec/parity.yaml`](../spec/parity.yaml).
+- **Stacks:** shots that belong together shown as one tile with a count, the best on top and the
+  rest a swipe away inside it, as Google Photos stacks look-alike photos and Apple Photos keeps a
+  burst. A Live Photo and a RAW with its JPEG are one photo already; not yet a burst (PhotoKit
+  says which frames are one, and which the camera chose), nor photos taken seconds apart that look
+  alike, which needs no ML: the same camera, a few seconds, and thumbnails that nearly match. The
+  server decides and the feed says, so every app shows the same stacks; choosing the top one,
+  taking a photo out, and keeping one and deleting the rest are written down like any other change.
 - **Locked Folder:** photos kept out of the library and its lists, end-to-end encrypted.
 - **Backup from computers that aren't the server:** a folder on a laptop followed and sent, as
   the phone's library is.

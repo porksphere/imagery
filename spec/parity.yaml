@@ -10,6 +10,7 @@ viewer:            { ios: done, android: planned, web: done }
 viewer-filmstrip:  { ios: done, android: planned, web: planned }
 viewer-info:       { ios: done, android: planned, web: done }  # iOS: EXIF and place read from PhotoKit; server photos carry only their date, size, camera and place, which is all the web shows
 live-photos:       { ios: done, android: planned, web: done }  # iOS: server photos play only on the phone that took them, for now; web: the LIVE pill plays the server's video, where the browser can
+stacks:            { ios: planned, android: planned, web: planned }  # a burst, and look-alike shots taken seconds apart, as one tile with a count and a top pick (docs/ROADMAP.md → Next); a Live Photo and a RAW with its JPEG are one photo already
 grid-dates:        { ios: done, android: planned, web: done }     # the visible dates under the title, month labels on the densest grid
 favorites:         { ios: building, android: planned, web: done }
 collections:       { ios: building, android: planned, web: done }
