@@ -24,7 +24,11 @@ export const AssetV1 = z.object({
   libraryId: z.string(),
   kind: AssetKind,
   checksum: Checksum,
-  /** Every checksum the original has had, oldest first, so a device's copy from before an edit still matches. */
+  /**
+   * Every checksum the original has had, oldest first, and its edit's last: the bytes a device may
+   * hold of this photo, so its copy from before something saved over the file still matches, and so
+   * does the edit saved to it.
+   */
   checksums: z.array(Checksum),
   mime: z.string(),
   /** The wall-clock time where the photo was taken, `YYYY-MM-DDTHH:mm:ss`. */
@@ -50,6 +54,17 @@ export const AssetV1 = z.object({
   place: PlaceV1.nullable().optional(),
   /** The camera, as its make and model name it ("Apple iPhone 15 Pro"). */
   camera: z.string().nullable().optional(),
+  /**
+   * Shown as an edit of its original, which is kept: its pictures and its file are the edit's, the
+   * original is its owner's to fetch, and reverting takes the edit off. Absent from a server older
+   * than edits.
+   */
+  edited: z.boolean().optional(),
+  /**
+   * What its pictures are drawn from, to keep one by: it changes when the photo is edited or
+   * reverted, which its checksum doesn't. Absent from a server older than edits.
+   */
+  version: z.string().optional(),
   /**
    * Added to a shared album by someone else, and kept out of Photos: it shows in its albums only.
    * Absent from a server older than share links.
@@ -206,7 +221,13 @@ export type UploadCheckStatus = z.infer<typeof UploadCheckStatus>
 
 export const UploadCheckResponse = z.object({
   results: z.array(
-    z.object({ checksum: Checksum, status: UploadCheckStatus, assetId: z.string().nullable() }),
+    z.object({
+      checksum: Checksum,
+      status: UploadCheckStatus,
+      assetId: z.string().nullable(),
+      /** The photo has an edit already, so one offered for it would take that one's place. */
+      edited: z.boolean().optional(),
+    }),
   ),
 })
 export type UploadCheckResponse = z.infer<typeof UploadCheckResponse>
@@ -250,6 +271,7 @@ export const CreateUploadResponse = z.discriminatedUnion('status', [
     status: z.literal('upload'),
     uploadId: z.string(),
     partSize: z.number().int(),
+    /** The files to send, by their place in the request: all of them, or for a photo already in the library only the edit it lacks. */
     files: z.array(z.object({ index: z.number().int(), parts: z.number().int() })),
   }),
   z.object({ status: z.literal('present'), asset: AssetV1 }),
@@ -295,6 +317,8 @@ export const Op = z.discriminatedUnion('type', [
   /** Deletes a photo in the trash for good, before its 30 days are up: its files go, and its
    *  checksum is kept so a phone that still has it doesn't upload it again. */
   z.object({ type: z.literal('DeleteForever'), ...OpBase }),
+  /** Takes a photo's edit off it: the edited copy goes to the trash for its 30 days, and the photo is its original again. */
+  z.object({ type: z.literal('RevertToOriginal'), ...OpBase }),
   z.object({ type: z.literal('SetRating'), ...OpBase, value: z.number().int().min(0).max(5).nullable() }),
   z.object({ type: z.literal('SetDescription'), ...OpBase, value: z.string().max(4000).nullable() }),
   z.object({

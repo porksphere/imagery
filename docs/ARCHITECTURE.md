@@ -129,7 +129,8 @@ These get settled first. Everything else can move.
    file's bytes. SHA-256 is built into CryptoKit, `MessageDigest`, Node and WebCrypto, and ARM
    phones accelerate it in hardware. The checksum is how a device photo and a server photo are known
    to be the same photo, so the algorithm can never quietly change. An asset keeps every checksum it
-   has had, so a phone's copy still matches after the file is edited on the PC.
+   has had, so a phone's copy still matches after the file is edited on the PC, and counts its
+   edit's among them, so an edited copy held somewhere is the same photo too.
 3. **The sync cursor's meaning.** Clients store it. If it can skip a change, data silently goes
    missing. See [Sync](#sync).
 4. **Imagery never rewrites a photo, and an asset is a set of files.** Other programs may change a
@@ -284,16 +285,20 @@ add and remove sets, which commute. No CRDTs.
 2. **Hash** the original's bytes with streaming SHA-256. Cache the result by
    (platform id, modification date, size).
 3. **Check.** `POST /uploads/check {checksums}` reports each one as present, trashed,
-   tombstoned (you deleted it) or missing.
-4. **Create.** `POST /uploads` names the asset's files (original, paired video, rendition) and
-   metadata, and returns an upload id and a plan of parts. A phone sends its capture time, used
+   tombstoned (you deleted it) or missing, and for one that is present whether the photo has an
+   edit.
+4. **Create.** `POST /uploads` names the asset's files (original, paired video, rendition,
+   adjustments) and metadata, and returns an upload id and a plan of parts for the files the
+   server wants: all of them, or for a photo it already has only the edit it lacks
+   ([LIBRARY.md](LIBRARY.md) → A photo and its edit). A phone sends its capture time, used
    when the file carries no date; a browser sends the file's modified time, used only when neither
    the file nor its name carries one.
 5. **Transfer.** Each part is its own upload from a file on disk, which is the only kind of upload a
    background session runs. Most photos fit in one part, and create, transfer and complete then
    happen in one request.
 6. **Complete.** The server checks sizes and checksums, creates the asset with all its files at
-   once (never half a Live Photo), and queues processing.
+   once (never half a Live Photo), each named so that the folder groups them, and queues
+   processing.
 
 An upload begun more than a week ago and never completed (a tab closed, a phone gone) is given up
 and its parts deleted.

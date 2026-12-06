@@ -630,6 +630,15 @@ const migrations: string[] = [
     WHERE date_source = 'device' AND deleted_at IS NULL;
   ${queueFromTrigger('sidecar', "SELECT id FROM asset WHERE date_source = 'device' AND deleted_at IS NULL")}
   `,
+  `
+  -- What a photo's pictures were last drawn from, its edit or its original: a thumbnail's address
+  -- carries it, so that an edit made or reverted shows instead of the cached picture.
+  ALTER TABLE asset ADD COLUMN drawn TEXT;
+  UPDATE asset SET drawn = (SELECT d.source_checksum FROM derivative d WHERE d.asset_id = asset.id AND d.kind = 'thumbnail');
+  -- An upload that brings an edit to a photo already in the library: the photo, and which of the
+  -- upload's files are wanted.
+  ALTER TABLE upload ADD COLUMN edit TEXT;
+  `,
 ]
 
 /** A photo here as a search reads it, by its id, which mustn't be named under the aliases inside. */
@@ -678,19 +687,20 @@ function queueFromTrigger(kind: string, ids: string): string {
       WHERE kind = '${kind}' AND asset_id IN (SELECT id FROM (${ids}));`
 }
 
-export function openDb(file: string): Db {
+/** `until` stops short of the newest schema, for a test of what a later migration does to rows already there. */
+export function openDb(file: string, until = migrations.length): Db {
   const db = new Database(file)
   db.pragma('journal_mode = WAL')
   db.pragma('synchronous = NORMAL')
   db.pragma('foreign_keys = ON')
   db.pragma('busy_timeout = 5000')
-  migrate(db)
+  migrate(db, until)
   return db
 }
 
-function migrate(db: Db): void {
+function migrate(db: Db, until: number): void {
   const current = db.pragma('user_version', { simple: true }) as number
-  for (let version = current; version < migrations.length; version++) {
+  for (let version = current; version < until; version++) {
     db.transaction(() => {
       db.exec(migrations[version]!)
       db.pragma(`user_version = ${version + 1}`)

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import { type AlbumList, api, type AssetV1 } from '@imagery/contracts'
 import { httpClient, type ImportProgress, importTakeout, readTakeout, readZip, type Takeout } from '@imagery/takeout'
 import { googleJson, makeZip, type ZipInput } from '@imagery/takeout/testing'
+import { sha256File } from '../src/library/hash.ts'
 import { type Harness, harness, makePhoto, makeVideo, outside } from './helpers.ts'
 
 describe('importing a Google Takeout through the API, as a browser does', () => {
@@ -130,6 +132,24 @@ describe('importing a Google Takeout through the API, as a browser does', () => 
     assert.deepEqual([again.uploaded, again.present, again.deleted, again.failed], [0, 6, 1, []])
     assert.equal((await named('IMG_0001.jpg')).favorite, false)
     assert.deepEqual(await albums(), { summer: 2, 'Lisbon 2019': 1 })
+  })
+
+  it("brings Google's edit to a photo that has none, and leaves one that has its own", async () => {
+    const third = await named('IMG_0003.jpg')
+    const edit = () => (h.server.db.prepare("SELECT checksum FROM asset_file WHERE asset_id = ? AND role = 'rendition'").get(third.id) as { checksum: string } | undefined)?.checksum
+    const googles = edit()
+    await h.json('POST', api.ops, { ops: [{ type: 'RevertToOriginal', opId: 'revert-third', assetId: third.id }] })
+    assert.equal(edit(), undefined)
+    const back = await run()
+    assert.deepEqual([back.uploaded, back.present, back.failed], [1, 5, []])
+    assert.equal(edit(), googles)
+
+    const own = await makePhoto(h.server, outside('FullSizeRender.jpg'), { width: 120, color: { r: 250, g: 250, b: 0 } })
+    await h.upload(join(h.root, 'Alice', '2019', '2019-06', 'IMG_0003.jpg'), 'IMG_0003.jpg', [{ role: 'rendition', abs: own, name: 'FullSizeRender.jpg' }])
+    const kept = await run()
+    await h.settle()
+    assert.deepEqual([kept.uploaded, kept.present, kept.failed], [0, 6, []])
+    assert.equal(edit(), await sha256File(own))
   })
 
   it('leaves a library its folder alone can rebuild, edits and albums and all', async () => {

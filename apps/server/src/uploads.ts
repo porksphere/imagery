@@ -1,8 +1,10 @@
 import { constants, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { copyFile, open, rename, rm, stat } from 'node:fs/promises'
-import { basename, extname, join } from 'node:path'
+import { extname, join } from 'node:path'
 import type { ExifTool } from 'exiftool-vendored'
 import type { CreateUploadRequest, UploadCheckResponse, UploadCheckStatus, User } from '@imagery/contracts'
+import { filedNames } from '@imagery/contracts/files'
+import { filesToShare } from './assets.ts'
 import { HttpError, ownLibrary } from './auth.ts'
 import type { Config } from './config.ts'
 import { audienceOf, type Db, recordChange, recordChangeFor } from './db.ts'
@@ -10,7 +12,7 @@ import { uuidv7 } from './ids.ts'
 import type { JobKind } from './jobs.ts'
 import { sha256File } from './library/hash.ts'
 import { isMediaContent } from './library/sniff.ts'
-import type { Library, LibraryRow, ReceivedFile } from './library/library.ts'
+import type { EditFile, Library, LibraryRow, ReceivedFile } from './library/library.ts'
 import { joinRel, sanitizeName, toAbs } from './library/paths.ts'
 import { renderTemplate, withSuffix } from './library/template.ts'
 import { dateFromFilename, localAt, type TakenDate } from './media/dates.ts'
@@ -25,6 +27,13 @@ interface UploadRow {
   library_id: string
   request: string
   part_size: number
+  /** For an edit of a photo already here: `{ assetId, files }`, the indexes of the files wanted. */
+  edit: string | null
+}
+
+interface EditPlan {
+  assetId: string
+  files: number[]
 }
 
 /**
@@ -48,7 +57,8 @@ export interface Contributor {
 
 /** A photo to copy into an account's library, from wherever its files are. */
 export interface CopySource {
-  checksum: string
+  /** The photo's checksum where it is known before the copy; the copy is hashed either way. */
+  checksum: string | null
   date: TakenDate
   files: { role: 'original' | 'paired_video'; name: string; copy: (to: string) => Promise<void> }[]
   /** Files from outside the library are taken only as a photo or a video, as a guest's are. */
@@ -82,14 +92,22 @@ export class Uploads {
     return join(this.#config.dataDir, 'uploads', uploadId)
   }
 
+  /**
+   * Whether the library holds these bytes: as a photo's original, as one it had before something
+   * saved over it, or as its edit. Each is looked up by its own index, however large the library.
+   */
   status(libraryId: string, checksum: string): { status: UploadCheckStatus; assetId: string | null } {
     const hit = this.#db
       .prepare(
-        `SELECT a.id, a.deleted_at FROM asset a
-         WHERE a.library_id = ? AND (a.checksum = ? OR EXISTS (SELECT 1 FROM asset_version v WHERE v.asset_id = a.id AND v.checksum = ?))
-         ORDER BY a.deleted_at IS NOT NULL LIMIT 1`,
+        `SELECT id, deleted_at FROM (
+           SELECT a.id, a.deleted_at FROM asset a WHERE a.checksum = @sum AND a.library_id = @lib
+           UNION ALL
+           SELECT a.id, a.deleted_at FROM asset_version v JOIN asset a ON a.id = v.asset_id WHERE v.checksum = @sum AND a.library_id = @lib
+           UNION ALL
+           SELECT a.id, a.deleted_at FROM asset_file f JOIN asset a ON a.id = f.asset_id WHERE f.checksum = @sum AND f.role = 'rendition' AND a.library_id = @lib
+         ) ORDER BY deleted_at IS NOT NULL LIMIT 1`,
       )
-      .get(libraryId, checksum, checksum) as { id: string; deleted_at: number | null } | undefined
+      .get({ sum: checksum, lib: libraryId }) as { id: string; deleted_at: number | null } | undefined
     if (hit) return { status: hit.deleted_at === null ? 'present' : 'trashed', assetId: hit.id }
     const tomb = this.#db.prepare('SELECT 1 FROM tombstone WHERE library_id = ? AND checksum = ?').get(libraryId, checksum)
     return { status: tomb ? 'tombstoned' : 'missing', assetId: null }
@@ -97,27 +115,54 @@ export class Uploads {
 
   check(user: User, checksums: string[]): UploadCheckResponse {
     const lib = ownLibrary(this.#db, user)
-    return { results: checksums.map((checksum) => ({ checksum, ...this.status(lib, checksum) })) }
+    return {
+      results: checksums.map((checksum) => {
+        const found = this.status(lib, checksum)
+        return { checksum, ...found, edited: found.assetId !== null && this.#library.edited(found.assetId) }
+      }),
+    }
   }
 
   create(uploader: Uploader, request: CreateUploadRequest): Created {
     const existing = this.status(uploader.libraryId, request.files[0]!.checksum)
+    const by = uploader.contributor
+    let edit: EditPlan | null = null
     if (existing.status === 'present' && existing.assetId) {
-      if (uploader.contributor) this.#join(uploader.contributor, existing.assetId)
-      return { status: 'present', assetId: existing.assetId }
+      if (by) this.#join(by, existing.assetId)
+      // Only its owner changes how a photo looks: someone adding it to an album brings no edit.
+      const wanted = by ? [] : this.#editWanted(existing.assetId, request)
+      if (wanted.length === 0) return { status: 'present', assetId: existing.assetId }
+      edit = { assetId: existing.assetId, files: wanted }
     }
     const id = uuidv7()
-    const by = uploader.contributor
     this.#db
-      .prepare('INSERT INTO upload (id, user_id, library_id, request, part_size, created_at, guest_id, remote_person_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, uploader.userId, uploader.libraryId, JSON.stringify(request), PART_SIZE, Date.now(), by?.guest ?? null, by?.remote ?? null)
+      .prepare('INSERT INTO upload (id, user_id, library_id, request, part_size, created_at, guest_id, remote_person_id, edit) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, uploader.userId, uploader.libraryId, JSON.stringify(request), PART_SIZE, Date.now(), by?.guest ?? null, by?.remote ?? null, edit && JSON.stringify(edit))
     mkdirSync(this.#dir(id), { recursive: true })
     return {
       status: 'upload',
       uploadId: id,
       partSize: PART_SIZE,
-      files: request.files.map((f, index) => ({ index, parts: Math.max(1, Math.ceil(f.size / PART_SIZE)) })),
+      files: request.files
+        .map((f, index) => ({ index, parts: Math.max(1, Math.ceil(f.size / PART_SIZE)) }))
+        .filter((f) => !edit || edit.files.includes(f.index)),
     }
+  }
+
+  /**
+   * Which of an upload's files a photo already here still wants: an edit it doesn't have, with the
+   * adjustments that made it. An edit that was filed as a photo of its own is put right on the
+   * spot, and then needn't be sent.
+   */
+  #editWanted(assetId: string, request: CreateUploadRequest): number[] {
+    const index = (role: 'rendition' | 'adjustments') => request.files.findIndex((f) => f.role === role)
+    const [rendition, adjustments] = [index('rendition'), index('adjustments')]
+    const takes = rendition < 0 ? null : this.#library.takesEdit(assetId, request.files[rendition]!.checksum)
+    if (takes !== 'edit') return takes === 'adjustments' && adjustments >= 0 ? [adjustments] : []
+    const wanted = [rendition, adjustments].filter((i) => i >= 0)
+    const misfiled = this.#library.misfiledEdit(assetId, request.files[rendition]!.checksum, request.files[adjustments])
+    if (!misfiled || this.#library.receiveEdit(assetId, misfiled.files, misfiled.assetId) !== null) return wanted
+    return misfiled.files.length === wanted.length ? [] : [adjustments]
   }
 
   /** A contributor's photo joins the album they are adding to; the album's file and the feed follow. */
@@ -139,13 +184,13 @@ export class Uploads {
     })()
   }
 
-  #upload(uploader: Uploader, uploadId: string): { row: UploadRow; request: CreateUploadRequest } {
+  #upload(uploader: Uploader, uploadId: string): { row: UploadRow; request: CreateUploadRequest; edit: EditPlan | null } {
     const by = uploader.contributor
     const row = this.#db
       .prepare('SELECT * FROM upload WHERE id = ? AND user_id = ? AND guest_id IS ? AND remote_person_id IS ?')
       .get(uploadId, uploader.userId, by?.guest ?? null, by?.remote ?? null) as UploadRow | undefined
     if (!row) throw new HttpError(404, 'no such upload')
-    return { row, request: JSON.parse(row.request) as CreateUploadRequest }
+    return { row, request: JSON.parse(row.request) as CreateUploadRequest, edit: row.edit ? (JSON.parse(row.edit) as EditPlan) : null }
   }
 
   async putPart(uploader: Uploader, uploadId: string, fileIndex: number, partIndex: number, body: Uint8Array): Promise<void> {
@@ -171,9 +216,10 @@ export class Uploads {
 
   /** Resolves with the asset the upload became, or already was. */
   async complete(uploader: Uploader, uploadId: string): Promise<string> {
-    const { row, request } = this.#upload(uploader, uploadId)
+    const { row, request, edit } = this.#upload(uploader, uploadId)
     const dir = this.#dir(uploadId)
     for (const [index, file] of request.files.entries()) {
+      if (edit && !edit.files.includes(index)) continue
       const have = (
         this.#db.prepare('SELECT count(*) AS n FROM upload_part WHERE upload_id = ? AND file_index = ?').get(uploadId, index) as {
           n: number
@@ -195,6 +241,7 @@ export class Uploads {
 
     const library = this.#library.libraries().find((l) => l.id === row.library_id)
     if (!library) throw new HttpError(500, 'the upload has no library')
+    if (edit) return this.#completeEdit(uploadId, request, edit)
     const original = request.files[0]!
 
     const duplicate = this.status(row.library_id, original.checksum)
@@ -229,22 +276,46 @@ export class Uploads {
     return assetId
   }
 
+  /** An edit sent for a photo already here goes beside it; the same edit sent twice is filed once. */
+  async #completeEdit(uploadId: string, request: CreateUploadRequest, edit: EditPlan): Promise<string> {
+    const files: EditFile[] = edit.files.map((i) => {
+      const f = request.files[i]!
+      return { role: f.role as EditFile['role'], from: join(this.#dir(uploadId), String(i)), name: cleanName(f.name), checksum: f.checksum }
+    })
+    const folder = this.#library.folderOf(edit.assetId)
+    if (folder === null) {
+      this.#discard(uploadId)
+      throw new HttpError(409, 'the photo is no longer in the library')
+    }
+    // Beside the photo under names the scanner ignores, then renamed into place.
+    for (const [i, f] of files.entries()) {
+      const partial = toAbs(this.#library.root, joinRel(folder, `.${uploadId}.${edit.files[i]}.imagery-partial`))
+      await moveAcrossDevices(f.from, partial)
+      f.from = partial
+    }
+    // Read again now the files are in place: the same edit may have arrived meanwhile, or the photo been reverted.
+    const takes = this.#library.takesEdit(edit.assetId, request.files.find((f) => f.role === 'rendition')!.checksum)
+    const taken = files.filter((f) => (takes === 'edit' ? files.some((r) => r.role === 'rendition') : takes === 'adjustments' && f.role === 'adjustments'))
+    const failed = taken.length > 0 ? this.#library.receiveEdit(edit.assetId, taken) : null
+    for (const f of files) rmSync(f.from, { force: true })
+    this.#discard(uploadId)
+    if (failed) throw new HttpError(409, failed)
+    return edit.assetId
+  }
+
   /** Copies a photo someone shares with the account from this library into the account's own: Save to Library. */
   async saveCopy(user: User, assetId: string): Promise<{ assetId: string; already: boolean }> {
-    const source = this.#db.prepare('SELECT checksum, taken_local, taken_offset, taken_precision FROM asset WHERE id = ?').get(assetId) as {
-      checksum: string
+    const source = this.#db.prepare('SELECT taken_local, taken_offset, taken_precision FROM asset WHERE id = ?').get(assetId) as {
       taken_local: string
       taken_offset: number | null
       taken_precision: TakenDate['precision']
     }
-    const files = this.#db
-      .prepare("SELECT role, path FROM asset_file WHERE asset_id = ? AND role IN ('original', 'paired_video') ORDER BY role != 'original'")
-      .all(assetId) as { role: 'original' | 'paired_video'; path: string }[]
-    if (files[0]?.role !== 'original') throw new HttpError(404, 'the photo has no original')
+    const files = filesToShare(this.#db, assetId)
+    if (files.length === 0) throw new HttpError(404, 'the photo has no original')
     return this.save(user, {
-      checksum: source.checksum,
+      checksum: files[0]!.checksum,
       date: { local: source.taken_local, offset: source.taken_offset, precision: source.taken_precision, source: 'device' },
-      files: files.map((f) => ({ role: f.role, name: basename(f.path), copy: (to) => copyFile(toAbs(this.#library.root, f.path), to) })),
+      files: files.map((f) => ({ role: f.role, name: f.name, copy: (to) => copyFile(toAbs(this.#library.root, f.path), to) })),
     })
   }
 
@@ -255,8 +326,8 @@ export class Uploads {
   async save(user: User, source: CopySource): Promise<{ assetId: string; already: boolean }> {
     const libraryId = ownLibrary(this.#db, user)
     const library = this.#library.libraries().find((l) => l.id === libraryId)!
-    const have = this.status(libraryId, source.checksum)
-    if (have.status === 'present' && have.assetId) return { assetId: have.assetId, already: true }
+    const have = source.checksum === null ? null : this.status(libraryId, source.checksum)
+    if (have?.status === 'present' && have.assetId) return { assetId: have.assetId, already: true }
     const { date } = source
     const target = renderTemplate(this.#library.template(), { account: library.folder, local: date.local, filename: source.files[0]!.name }).dir
     mkdirSync(toAbs(this.#library.root, target), { recursive: true })
@@ -293,11 +364,11 @@ export class Uploads {
   /** Everything here is synchronous, so the scanner can't see the files between the rename and the insert. */
   #place(library: LibraryRow, target: string, request: CreateUploadRequest, staged: string[], date: TakenDate): string {
     const taken = this.#library.namesIn(target)
-    const names = request.files.map((f) => f.name)
+    const names = filedNames(request.files.map((f) => ({ role: f.role, name: cleanName(f.name) })))
     let n = 1
-    while (names.some((name) => taken.has(withSuffix(cleanName(name), n).toLowerCase()))) n++
+    while (names.some((name) => taken.has(withSuffix(name, n).toLowerCase()))) n++
     const received: ReceivedFile[] = request.files.map((f, i) => {
-      const rel = joinRel(target, withSuffix(cleanName(names[i]!), n))
+      const rel = joinRel(target, withSuffix(names[i]!, n))
       renameSync(staged[i]!, toAbs(this.#library.root, rel))
       return { role: f.role, rel, checksum: f.checksum }
     })

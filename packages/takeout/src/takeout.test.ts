@@ -39,7 +39,12 @@ describe('edited copies', () => {
   it('belong to the photo whose name they start with, in any language, one each', () => {
     const names = ['IMG_1.jpg', 'IMG_1-modifié.jpg', 'IMG_10.jpg', 'IMG_10-edited.jpg', 'IMG_10-edited(1).jpg', 'IMG_2.MP4', 'IMG_2-edited.mp4']
     const described = new Map(['IMG_1.jpg', 'IMG_10.jpg', 'IMG_2.MP4'].map((n) => [n, true]))
-    assert.deepEqual(Object.fromEntries(editedCopies(names, described)), { 'IMG_1-modifié.jpg': 'IMG_1.jpg', 'IMG_10-edited.jpg': 'IMG_10.jpg' })
+    assert.deepEqual(Object.fromEntries(editedCopies(names, described)), {
+      'IMG_1-modifié.jpg': 'IMG_1.jpg',
+      'IMG_10-edited.jpg': 'IMG_10.jpg',
+      'IMG_2-edited.mp4': 'IMG_2.MP4',
+    })
+    assert.deepEqual(Object.fromEntries(editedCopies(['IMG_3.jpg', 'IMG_3-edited.mp4'], new Map([['IMG_3.jpg', true]]))), {})
   })
 })
 

@@ -213,8 +213,7 @@ export function partnerGrantEvent(db: Db, grant: PartnerGrantRow, entity: string
   }
   const asset = op === 'delete' ? null : assetForPartnerGrant(db, grant, id)
   if (!asset) return { type: 'AssetDeleteV1', data: { id } }
-  const { ready: _, ...shown } = asset
-  return { type: 'AssetV1', data: asShared(shown) }
+  return { type: 'AssetV1', data: asShared(asset) }
 }
 
 /** The file record of the grants: who on other servers the library is shared with, from when, and their grant. */

@@ -52,7 +52,8 @@ import { importPartnersFiles, leavePartner, listPartners, partnerPhotos, photosO
 import { addressDomain, claimPending, people, personOf, seesAsset, sharePerson, unsharePerson, viewerOf } from './people.ts'
 import { renamePlaces } from './places.ts'
 import { search } from './search.ts'
-import { FEED_WAIT_MAX_S, feed, listAssets, loadAsset, mapPoints, timelineBucket, timelineBuckets, toAssetV1, waitForFeed } from './assets.ts'
+import { mimeFor } from './media/mime.ts'
+import { FEED_WAIT_MAX_S, feed, type LoadedAsset, listAssets, loadAsset, mapPoints, nameShown, timelineBucket, timelineBuckets, toAssetV1, waitForFeed } from './assets.ts'
 import { checkPassword, createSession, createUser, endSession, HttpError, listAccounts, login, ownLibrary, sessionUser, setPassword, userCount, visibleLibraries } from './auth.ts'
 import { openapi } from '@imagery/contracts/openapi'
 import { Limiter, clientAddress } from './limits.ts'
@@ -572,7 +573,7 @@ export function createApp(server: Server): Hono<Env> {
   }
 
   /** A file from the library, in ranges for a video's player, inline or as a download. */
-  const sendFile = (c: Context, rel: string, mime: string, disposition: 'inline' | 'attachment', extra: Record<string, string> = {}) => {
+  const sendFile = (c: Context, rel: string, mime: string, disposition: 'inline' | 'attachment', extra: Record<string, string> = {}, name = rel.split('/').pop()!) => {
     const abs = toAbs(library.root, rel)
     if (!existsSync(abs)) throw new HttpError(404, 'the file is missing from the library folder')
     const size = statSync(abs).size
@@ -580,7 +581,7 @@ export function createApp(server: Server): Hono<Env> {
       'content-type': mime,
       'accept-ranges': 'bytes',
       'x-content-type-options': 'nosniff',
-      'content-disposition': `${disposition}; filename*=UTF-8''${encodeURIComponent(rel.split('/').pop()!)}`,
+      'content-disposition': `${disposition}; filename*=UTF-8''${encodeURIComponent(name)}`,
       'cache-control': 'private, no-cache',
       ...extra,
     }
@@ -596,9 +597,13 @@ export function createApp(server: Server): Hono<Env> {
     return c.body(body, 200, { ...headers, 'content-length': String(size) })
   }
 
-  const pairedVideoPath = (assetId: string) => {
-    const row = db.prepare("SELECT path FROM asset_file WHERE asset_id = ? AND role = 'paired_video'").get(assetId) as { path: string } | undefined
-    if (!row) throw new HttpError(404, 'no paired video')
+  /**
+   * A Live Photo's video. Its owner's alone once the photo is edited: the video is of what the edit
+   * may have cut away, and to anyone else the photo is a still then.
+   */
+  const pairedVideoPath = (asset: LoadedAsset, own: boolean) => {
+    const row = db.prepare("SELECT path FROM asset_file WHERE asset_id = ? AND role = 'paired_video'").get(asset.id) as { path: string } | undefined
+    if (!row || (asset.edited && !own)) throw new HttpError(404, 'no paired video')
     return row.path
   }
 
@@ -616,14 +621,24 @@ export function createApp(server: Server): Hono<Env> {
   app.get('/api/assets/:id/paired-video', authed, async (c) => {
     const remote = await fromAfar(c, 'paired-video')
     if (remote) return remote
-    const asset = visibleAsset(c.get('user'), c.req.param('id'))
-    return sendFile(c, pairedVideoPath(asset.id), 'video/quicktime', 'inline')
+    const user = c.get('user')
+    const asset = visibleAsset(user, c.req.param('id'))
+    return sendFile(c, pairedVideoPath(asset, seesAsset(db, viewerOf(db, user), asset) === 'own'), 'video/quicktime', 'inline')
   })
 
+  /** A photo's file as the photo is now: its edit where it has one, in the edit's own format. */
+  const sendShown = (c: Context, asset: LoadedAsset, disposition: 'inline' | 'attachment' = 'inline', extra: Record<string, string> = {}) =>
+    sendFile(c, asset.shown, asset.shown === asset.path ? asset.mime : mimeFor(asset.shown), disposition, extra, nameShown(asset))
+
+  // The photo as it is now. What it was before an edit is its owner's alone to fetch (`?unedited`):
+  // an edit may have cut out the very thing that wasn't to be shared.
   app.get('/api/assets/:id/original', authed, async (c) => {
     const remote = await fromAfar(c, 'original')
     if (remote) return remote
-    const asset = visibleAsset(c.get('user'), c.req.param('id'))
+    const user = c.get('user')
+    const asset = visibleAsset(user, c.req.param('id'))
+    if (c.req.query('unedited') === undefined) return sendShown(c, asset)
+    if (seesAsset(db, viewerOf(db, user), asset) !== 'own') throw new HttpError(403, "only a photo's owner can get it as it was before an edit")
     return sendFile(c, asset.path, asset.mime, 'inline')
   })
 
@@ -726,8 +741,8 @@ export function createApp(server: Server): Hono<Env> {
     if (!asset) throw new HttpError(404, 'no such asset')
     const kind = c.req.param('kind') as RemoteMediaKind
     if (kind === 'thumbnail' || kind === 'preview') return sendDerivative(c, asset.id, kind)
-    if (kind === 'paired-video') return sendFile(c, pairedVideoPath(asset.id), 'video/quicktime', 'inline')
-    return sendFile(c, asset.path, asset.mime, 'inline')
+    if (kind === 'paired-video') return sendFile(c, pairedVideoPath(asset, false), 'video/quicktime', 'inline')
+    return sendShown(c, asset)
   })
 
   // Someone who may add to the album sends a photo of theirs, as an account uploads to its own server.
@@ -856,19 +871,19 @@ export function createApp(server: Server): Hono<Env> {
     const asset = sharedFile(c, link)
     // Videos play from their original, so a link that offers no downloads still streams them.
     if (!link.grant.allow_download && asset.kind !== 'video') throw new HttpError(403, 'this link offers no downloads')
-    return sendFile(c, asset.path, asset.mime, c.req.query('download') !== undefined ? 'attachment' : 'inline', SANDBOX)
+    return sendShown(c, asset, c.req.query('download') !== undefined ? 'attachment' : 'inline', SANDBOX)
   })
 
   app.get(`${api.share(':token')}/assets/:id/paired-video`, (c) => {
     const asset = sharedFile(c, share(c))
-    return sendFile(c, pairedVideoPath(asset.id), 'video/quicktime', 'inline', SANDBOX)
+    return sendFile(c, pairedVideoPath(asset, false), 'video/quicktime', 'inline', SANDBOX)
   })
 
   // The cover as a JPEG for a messenger's preview: some take no WebP, and WhatsApp wants it small.
   app.get(`${api.share(':token')}/cover.jpg`, async (c) => {
     const cover = linkCover(db, share(c))
     if (!cover) throw new HttpError(404, 'the album is empty')
-    const cached = join(config.dataDir, 'previews', `${cover.id}-${cover.checksum.slice(0, 12)}.jpg`)
+    const cached = join(config.dataDir, 'previews', `${cover.id}-${cover.version}.jpg`)
     if (!existsSync(cached)) {
       const row = db.prepare("SELECT path FROM derivative WHERE asset_id = ? AND kind = 'preview'").get(cover.id) as { path: string } | undefined
       if (!row) throw new HttpError(404, 'no preview yet')

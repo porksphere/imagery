@@ -1,6 +1,6 @@
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { open, stat } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import {
@@ -25,7 +25,7 @@ import {
   type User,
 } from '@imagery/contracts'
 import { extname, isMedia } from '@imagery/contracts/files'
-import { loadAsset } from '../assets.ts'
+import { filesToShare, loadAsset } from '../assets.ts'
 import { HttpError } from '../auth.ts'
 import { cached, type Db, queueJob, recordChangeFor } from '../db.ts'
 import { uuidv7 } from '../ids.ts'
@@ -313,7 +313,7 @@ export const acceptedShares = (db: Db) => (db.prepare('SELECT id FROM remote_sha
 /** A photo from another server, as this server keeps it: the owner's own marks gone, only its file name. */
 function sanitize(asset: AssetV1): AssetV1 {
   const { partner: _, ...rest } = asset
-  return { ...rest, favorite: false, archived: false, rating: null, albumOnly: true, shared: true, path: asset.path.split('/').pop() ?? '' }
+  return { ...rest, favorite: false, archived: false, rating: null, edited: false, albumOnly: true, shared: true, path: asset.path.split('/').pop() ?? '' }
 }
 
 /** Applies what the album's server sent; true when it asked to be read again from the start. */
@@ -741,7 +741,9 @@ export async function remoteMedia(fed: Federation, db: Db, dataDir: string, view
   if (!row) return null
   const url = `${row.server}${federation.asset(row.grant_id, row.origin_id, kind)}`
   if (kind === 'thumbnail' || kind === 'preview') {
-    const file = join(cacheDir(dataDir, row.id), `${row.asset_id}.${kind}.webp`)
+    // Kept by what it was drawn from, so an edit made on its server since is fetched and not the picture from before.
+    const { version, checksum } = JSON.parse(row.data) as AssetV1
+    const file = join(cacheDir(dataDir, row.id), `${row.asset_id}.${version ?? checksum.slice(0, 12)}.${kind}.webp`)
     const headers = { 'content-type': 'image/webp', 'cache-control': 'private, max-age=31536000, immutable', 'x-content-type-options': 'nosniff' }
     if (existsSync(file)) return new Response(readFileSync(file), { headers })
     const res = await fed.request(url, 'GET').catch(() => null)
@@ -884,17 +886,15 @@ export async function contribute(fed: Federation, db: Db, root: string, shareId:
     const asset = db.prepare('SELECT taken_local, taken_offset FROM asset WHERE id = ? AND deleted_at IS NULL').get(next.asset_id) as
       | { taken_local: string; taken_offset: number | null }
       | undefined
-    const files = db
-      .prepare("SELECT role, path, checksum FROM asset_file WHERE asset_id = ? AND role IN ('original', 'paired_video') ORDER BY role != 'original'")
-      .all(next.asset_id) as { role: 'original' | 'paired_video'; path: string; checksum: string | null }[]
-    if (share.access !== 'add' || !asset || files[0]?.role !== 'original') {
+    const files = filesToShare(db, next.asset_id)
+    if (share.access !== 'add' || !asset || files.length === 0) {
       giveUp(next.asset_id, asset && share.access !== 'add' ? `${share.owner_name} changed the album so you can only look at it` : undefined)
       continue
     }
     const paths = files.map((f) => toAbs(root, f.path))
     const request: CreateUploadRequest = { files: [] }
     for (const [i, f] of files.entries()) {
-      request.files.push({ role: f.role, name: basename(f.path), size: (await stat(paths[i]!)).size, checksum: f.checksum ?? (await sha256File(paths[i]!)) })
+      request.files.push({ role: f.role, name: f.name, size: (await stat(paths[i]!)).size, checksum: f.checksum ?? (await sha256File(paths[i]!)) })
     }
     if (asset.taken_offset !== null) {
       request.takenAt = Date.parse(`${asset.taken_local}Z`) - asset.taken_offset * 60_000

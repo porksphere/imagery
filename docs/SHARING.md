@@ -183,6 +183,23 @@ server it is the same, asked about first (Partners between servers, below).
   when, and whose libraries it has in its Photos (docs/LIBRARY.md), so a rebuilt database shares
   again. A file naming an account not made yet keeps it until it is.
 
+### An edited photo
+
+Whoever a photo is shared with is given it as it is now and nothing of what it was edited from,
+since an edit often cuts out the very thing that wasn't to be shared. It holds for a link, an
+account on the server, a partner and another server alike (built 2026-12-06;
+[LIBRARY.md](LIBRARY.md) → A photo and its edit).
+
+- **The file is the edit,** under the photo's own name with the edit's ending (`IMG_1234.jpg` for
+  an `IMG_1234.HEIC` edited to a JPEG): to download, to play, and to Save to Library, which copies
+  the edit alone, as the saver's original. A photo of yours added to an album on another server
+  is sent the same way.
+- **What it was before is its owner's alone:** `GET /api/assets/:id/original?unedited` answers 403
+  to anyone else, and no link or other server has such a route.
+- **An edited Live Photo is a still to anyone else.** Its video is of what the edit may have cut
+  away, so it isn't served, and the photo's `kind` is `photo`. Its owner still has the Live Photo.
+- **Nothing says it was edited:** `edited` is its owner's to see.
+
 ## Five ways in
 
 | Who | What holds the grant | What they get |

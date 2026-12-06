@@ -92,8 +92,10 @@ export async function importTakeout(takeout: Takeout, client: ImageryClient, opt
       progress.deleted++
       return
     }
+    // A photo already there with no edit takes Google's. One it has stays: the library's is the later.
+    const offered = files.map((f, i) => ({ ...f, checksum: checksums[i]! })).filter((f) => !(found?.edited && f.role === 'rendition'))
     const request: CreateUploadRequest = {
-      files: files.map((f, i) => ({ role: f.role, name: f.name.slice(0, 255), size: f.source.size, checksum: checksums[i]! })),
+      files: offered.map((f) => ({ role: f.role, name: f.name.slice(0, 255), size: f.source.size, checksum: f.checksum })),
       deviceName: 'Google Photos',
       ...(item.takenAt !== null && { takenAt: item.takenAt, takenOffset: offsetAt(item.takenAt) }),
     }
@@ -103,8 +105,8 @@ export async function importTakeout(takeout: Takeout, client: ImageryClient, opt
       asset = created.asset
       progress.present++
     } else {
-      for (const [index, f] of files.entries()) {
-        await sendFile(client, created.uploadId, index, f.source, created.partSize, created.files[index]!.parts, (n) => add(n / 2), signal)
+      for (const { index, parts } of created.files) {
+        await sendFile(client, created.uploadId, index, offered[index]!.source, created.partSize, parts, (n) => add(n / 2), signal)
       }
       asset = (await retrying(() => client.completeUpload(created.uploadId), signal)).asset
       progress.uploaded++

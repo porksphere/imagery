@@ -46,8 +46,8 @@ D:\Pictures\Imagery\                 the root: you choose it
 │   ├── 2026\2026-11\
 │   │   ├── IMG_1234.HEIC
 │   │   ├── IMG_1234.MOV             its Live Photo video, under the same name
-│   │   ├── IMG_E1234.HEIC           the iPhone's edited version, beside the original
-│   │   ├── IMG_1234.AAE             the iPhone's adjustments
+│   │   ├── IMG_1234 (edited).jpg    its edit, shown in its place
+│   │   ├── IMG_1234.AAE             the iPhone's adjustments, which made the edit
 │   │   └── IMG_1234.HEIC.xmp        what was changed in Imagery
 │   ├── Contributions\Lisbon 2026\Sam\   what Sam added to Alice's shared album by its link
 │   └── Old camera\                  anything dropped in stays where it was put
@@ -76,12 +76,20 @@ D:\Pictures\Imagery\                 the root: you choose it
 - **Original filenames are kept.** A clash gets a suffix: `IMG_1234 (2).HEIC`.
 - **Files that belong together sit together under one name:**
   - a Live Photo's HEIC and MOV;
-  - an iPhone edit as `IMG_E1234.HEIC` beside its original, with the `.AAE` file, which is how
-    Apple's own exports name them;
-  - an edited copy as `IMG_1234 (edited).jpg` beside its original, which is how Imagery files an
-    edit made elsewhere (Google Photos' edits, by the [importer](IMPORTING.md)) and how its own
-    editor will file one;
-  - a RAW and JPEG pair (`DSC_0001.NEF` and `DSC_0001.JPG`), shown in the app as one photo.
+  - a photo's or a video's edit as `IMG_1234 (edited).jpg` beside its original, with an iPhone's
+    adjustments as `IMG_1234.AAE`. Every edit Imagery files is named so, whatever it arrived as:
+    one made on an iPhone, which sends it as `FullSizeRender.jpg` and `Adjustments.plist`, names
+    that say nothing of the photo; one made elsewhere (Google Photos' edits, by the
+    [importer](IMPORTING.md)); and its own editor's. A clash's number stays last:
+    `IMG_1234 (2).HEIC` has `IMG_1234 (edited) (2).jpg`;
+  - an iPhone edit as `IMG_E1234.HEIC`, which is how Apple's own exports name one, where a folder
+    already holds it;
+  - a RAW and JPEG pair (`DSC_0001.NEF` and `DSC_0001.JPG`), shown in the app as one photo. The
+    JPEG is the camera's, not an edit.
+
+  The server names an upload's files itself (`filedNames` in `packages/contracts`, `files.ts`),
+  after the original wherever the names sent wouldn't group, so that the folder alone puts every
+  photo back together. See [A photo and its edit](#a-photo-and-its-edit).
 
   Pairing goes by folder and base name, plus the content identifiers the formats carry. Apple's
   content identifier links a Live Photo's two halves.
@@ -316,6 +324,39 @@ not the path.
 `IMG_1234.HEIC` and the photo was then edited on the PC. The phone still has the old bytes. Matching
 against the history keeps the phone's copy marked as backed up, rather than uploading it again as a
 new photo, and the phone's timeline shows the newer version.
+
+## A photo and its edit
+
+A photo is its original and at most one edit of it, as in Apple Photos and Google Photos: the edit
+is what is shown, and the original stays beside it to go back to. Built on the server, 2026-12-06.
+
+- **The edit is a file beside the original** (`IMG_1234 (edited).jpg`), so the folder alone says
+  which photos are edited, and Explorer shows both. A video's edit is a video beside it.
+- **What is shown is the edit:** its thumbnail and preview, its size and its length. When and
+  where it was taken, and with what, are the original's. The photo's file, where one is asked
+  for (a download, a video playing), is the edit; its owner alone can ask for the original
+  (`GET /api/assets/:id/original?unedited`).
+- **An edit made after the photo was backed up is taken on its own.** An upload that names a
+  photo already in the library and brings an edit is asked for the edit alone, which is put
+  beside the original. A later edit replaces the one before.
+- **Revert to Original takes the edit off** (the `RevertToOriginal` change). The original was
+  never touched, so nothing is restored: the edit and its adjustments leave the folder.
+- **An edit taken off, by a later one or by reverting, waits in `.imagery/trash/edits/`** for the
+  trash's 30 days, in a folder named for when and for which photo, and is then removed. Apple and
+  Google keep nothing of an edit that was replaced; this is a net under a mistake and has no
+  screen of its own. It is put back by hand, by moving the file beside its original again.
+- **Pictures are addressed by what they were drawn from** (`version` on a photo: the start of the
+  edit's checksum, or the original's), so an edit made or reverted shows at once instead of the
+  cached thumbnail.
+- **Anyone but its owner is given the edit alone** ([SHARING.md](SHARING.md) → An edited photo).
+- **An edit filed as a photo of its own is put right.** Before uploads were named, an iPhone's
+  edit was filed as `FullSizeRender.jpg` beside its original, and the folder read it as another
+  photo. When the phone next offers that edit, the server finds the stray by its bytes and makes
+  it the photo's edit, with `Adjustments.plist` if it is the one sent. Only a stray nobody has
+  done anything with: one that is a favorite, archived, rated, described or in an album stays a
+  photo, and the edit is sent as any other.
+- **The recipe isn't kept yet.** An iPhone's adjustments are stored as it sent them and read by
+  nothing; Imagery's own editor will write its recipe to the sidecar.
 
 ## Editing and deleting from Imagery
 

@@ -49,8 +49,8 @@ export function applyOps(
         results.push({ opId: op.opId, status: 'applied' })
       } else {
         recordChange(db, library, op.assetId, 'upsert')
-        // Where a photo is deleted lives in where its files are, not in its sidecar.
-        if (op.type !== 'SetTrashed') enqueue('sidecar', op.assetId)
+        // Where a photo is deleted lives in where its files are, not in its sidecar; so does its edit.
+        if (op.type !== 'SetTrashed' && op.type !== 'RevertToOriginal') enqueue('sidecar', op.assetId)
         results.push({ opId: op.opId, status: 'applied' })
       }
     }
@@ -74,6 +74,7 @@ function apply(db: Db, folder: Library, library: string, op: AssetOp): string | 
     return folder.restore(op.assetId)
   }
   if (asset.deleted_at !== null) return 'the photo is in the trash'
+  if (op.type === 'RevertToOriginal') return folder.revert(op.assetId)
 
   const set = (field: SidecarField, sql: string, ...values: unknown[]) => {
     const pending = parsePending(asset.sidecar_pending)

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
+import { filedNames, isEditedCopy } from '@imagery/contracts/files'
 import { type DiskFile, groupFolder } from './groups.ts'
 import { sanitizeName } from './paths.ts'
 import { renderTemplate, withSuffix } from './template.ts'
@@ -40,7 +41,15 @@ describe('groupFolder', () => {
       { original: 'IMG_1234.HEIC', pairedVideo: 'IMG_1234.MP4', rendition: 'IMG_1234 (edited).jpg' },
     ])
     assert.deepEqual(shape(['beach (edited).jpg']), [{ original: 'beach (edited).jpg' }])
-    assert.deepEqual(shape(['clip.mp4', 'clip (edited).mp4']), [{ original: 'clip (edited).mp4' }, { original: 'clip.mp4' }])
+  })
+
+  it("puts an edited video with its original, and never as a photo's edit", () => {
+    assert.deepEqual(shape(['clip.mp4', 'clip (edited).mp4']), [{ original: 'clip.mp4', rendition: 'clip (edited).mp4' }])
+    assert.deepEqual(shape(['IMG_1234.MOV', 'IMG_E1234.MOV', 'IMG_1234.AAE']), [
+      { original: 'IMG_1234.MOV', rendition: 'IMG_E1234.MOV', adjustments: 'IMG_1234.AAE' },
+    ])
+    assert.deepEqual(shape(['IMG_1234.HEIC', 'IMG_1234 (edited).mov']), [{ original: 'IMG_1234 (edited).mov' }, { original: 'IMG_1234.HEIC' }])
+    assert.deepEqual(shape(['clip.mp4', 'clip (edited).jpg']), [{ original: 'clip (edited).jpg' }, { original: 'clip.mp4' }])
   })
 
   it("pairs a RAW with the camera's JPEG", () => {
@@ -57,6 +66,57 @@ describe('groupFolder', () => {
 
   it('leaves unrelated files of one name apart', () => {
     assert.deepEqual(shape(['clip.mp4', 'clip.mkv']), [{ original: 'clip.mkv' }, { original: 'clip.mp4' }])
+  })
+})
+
+describe('the names an upload is filed under', () => {
+  const named = (...files: [role: 'original' | 'paired_video' | 'rendition' | 'adjustments', name: string][]) =>
+    filedNames(files.map(([role, name]) => ({ role, name })))
+
+  it("names an iPhone's edit and its adjustments after the photo", () => {
+    assert.deepEqual(named(['original', 'IMG_1234.HEIC'], ['rendition', 'FullSizeRender.jpg'], ['adjustments', 'Adjustments.plist']), [
+      'IMG_1234.HEIC',
+      'IMG_1234 (edited).jpg',
+      'IMG_1234.AAE',
+    ])
+    assert.deepEqual(named(['original', 'IMG_1234.MOV'], ['rendition', 'FullSizeRender.mov']), ['IMG_1234.MOV', 'IMG_1234 (edited).mov'])
+  })
+
+  it('names every file of an edited Live Photo after its still', () => {
+    assert.deepEqual(
+      named(['original', 'IMG_1234.HEIC'], ['paired_video', 'IMG_1234.MOV'], ['rendition', 'FullSizeRender.jpg'], ['adjustments', 'Adjustments.plist']),
+      ['IMG_1234.HEIC', 'IMG_1234.MOV', 'IMG_1234 (edited).jpg', 'IMG_1234.AAE'],
+    )
+  })
+
+  it('keeps the number a clash gave the photo last', () => {
+    assert.deepEqual(named(['original', 'IMG_1234 (2).HEIC'], ['rendition', 'FullSizeRender.jpg']), ['IMG_1234 (2).HEIC', 'IMG_1234 (edited) (2).jpg'])
+  })
+
+  it('leaves names the folder groups already as they were sent', () => {
+    assert.deepEqual(named(['original', 'IMG_1234.HEIC'], ['paired_video', 'IMG_1234.MOV']), ['IMG_1234.HEIC', 'IMG_1234.MOV'])
+    assert.deepEqual(named(['original', 'DSC_0001.NEF'], ['rendition', 'DSC_0001.JPG']), ['DSC_0001.NEF', 'DSC_0001.JPG'])
+    assert.deepEqual(named(['original', 'IMG_1234.HEIC'], ['rendition', 'IMG_E1234.HEIC'], ['adjustments', 'IMG_1234.AAE']), [
+      'IMG_1234.HEIC',
+      'IMG_E1234.HEIC',
+      'IMG_1234.AAE',
+    ])
+    assert.deepEqual(named(['original', 'beach.jpg'], ['rendition', 'beach (edited).jpg']), ['beach.jpg', 'beach (edited).jpg'])
+  })
+
+  it('files each set of names as one photo', () => {
+    for (const files of [
+      named(['original', 'IMG_1234.HEIC'], ['paired_video', 'clip.MOV'], ['rendition', 'FullSizeRender.jpg'], ['adjustments', 'Adjustments.plist']),
+      named(['original', 'IMG_1234 (2).MOV'], ['rendition', 'FullSizeRender.mov'], ['adjustments', 'Adjustments.plist']),
+    ]) {
+      assert.equal(shape(files).length, 1, files.join(', '))
+    }
+  })
+
+  it("tells an edit from a RAW's JPEG by the two names", () => {
+    assert.ok(isEditedCopy('Alice/2026/IMG_1234.HEIC', 'Alice/2026/IMG_1234 (edited).jpg'))
+    assert.ok(isEditedCopy('IMG_1234 (2).HEIC', 'IMG_E1234 (2).HEIC'))
+    assert.ok(!isEditedCopy('DSC_0001.NEF', 'DSC_0001.JPG'))
   })
 })
 

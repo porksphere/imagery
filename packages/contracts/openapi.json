@@ -611,6 +611,9 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "edited": {
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -976,6 +979,12 @@
                                 "null"
                               ]
                             },
+                            "edited": {
+                              "type": "boolean"
+                            },
+                            "version": {
+                              "type": "string"
+                            },
                             "albumOnly": {
                               "type": "boolean"
                             },
@@ -1297,6 +1306,12 @@
                             "null"
                           ]
                         },
+                        "edited": {
+                          "type": "boolean"
+                        },
+                        "version": {
+                          "type": "string"
+                        },
                         "albumOnly": {
                           "type": "boolean"
                         },
@@ -1580,6 +1595,12 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "edited": {
+                              "type": "boolean"
+                            },
+                            "version": {
+                              "type": "string"
                             },
                             "albumOnly": {
                               "type": "boolean"
@@ -2211,6 +2232,28 @@
                           "properties": {
                             "type": {
                               "type": "string",
+                              "const": "RevertToOriginal"
+                            },
+                            "opId": {
+                              "type": "string",
+                              "minLength": 8,
+                              "maxLength": 64
+                            },
+                            "assetId": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "opId",
+                            "assetId"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "type": "string",
                               "const": "SetRating"
                             },
                             "opId": {
@@ -2762,6 +2805,12 @@
                               "null"
                             ]
                           },
+                          "edited": {
+                            "type": "boolean"
+                          },
+                          "version": {
+                            "type": "string"
+                          },
                           "albumOnly": {
                             "type": "boolean"
                           },
@@ -3033,6 +3082,12 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "edited": {
+                            "type": "boolean"
+                          },
+                          "version": {
+                            "type": "string"
                           },
                           "albumOnly": {
                             "type": "boolean"
@@ -3475,6 +3530,12 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "edited": {
+                            "type": "boolean"
+                          },
+                          "version": {
+                            "type": "string"
                           },
                           "albumOnly": {
                             "type": "boolean"
@@ -4091,6 +4152,12 @@
                               "string",
                               "null"
                             ]
+                          },
+                          "edited": {
+                            "type": "boolean"
+                          },
+                          "version": {
+                            "type": "string"
                           },
                           "albumOnly": {
                             "type": "boolean"
@@ -5818,6 +5885,12 @@
                                 "string",
                                 "null"
                               ]
+                            },
+                            "edited": {
+                              "type": "boolean"
+                            },
+                            "version": {
+                              "type": "string"
                             },
                             "albumOnly": {
                               "type": "boolean"

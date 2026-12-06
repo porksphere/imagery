@@ -240,16 +240,17 @@ export function describedFile(jsonName: string, title: string | null, names: rea
  * Edited copies Google made, by the names of their originals. Google gives every photo a JSON, so
  * a photo without one is a version of one that has: a Live Photo's video (which the folder's
  * grouping pairs by name), or an edit saved as `IMG_1234-edited.jpg`, its suffix in the account's
- * language.
+ * language. A video's edit is a video, and a photo's a picture.
  */
 export function editedCopies(names: readonly string[], described: ReadonlyMap<string, unknown>): Map<string, string> {
-  const originals = names.filter((n) => described.has(n) && classify(n) === 'image').sort((a, b) => stemOf(b).length - stemOf(a).length)
+  const edits = (name: string) => classify(name) === 'image' || classify(name) === 'video'
+  const originals = names.filter((n) => described.has(n) && edits(n)).sort((a, b) => stemOf(b).length - stemOf(a).length)
   const copies = new Map<string, string>()
   const used = new Set<string>()
   for (const orphan of names) {
-    if (described.has(orphan) || classify(orphan) !== 'image') continue
+    if (described.has(orphan) || !edits(orphan)) continue
     const stem = stemOf(orphan).toLowerCase()
-    const original = originals.find((o) => !used.has(o) && stem.startsWith(`${stemOf(o).toLowerCase()}-`))
+    const original = originals.find((o) => !used.has(o) && classify(o) === classify(orphan) && stem.startsWith(`${stemOf(o).toLowerCase()}-`))
     if (!original) continue
     used.add(original)
     copies.set(orphan, original)

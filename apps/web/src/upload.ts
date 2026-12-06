@@ -211,7 +211,8 @@ async function send(item: UploadItem): Promise<void> {
     // itself answers for the album.
     if (target.kind === 'library') {
       const [found] = (await retrying(() => uploadCheck([checksums[0]!]))).results
-      if (found?.status === 'present') return finish(item, 'present', found.assetId)
+      // A photo already there with no edit still takes the one chosen with it. One it has stays: the library's is the later.
+      if (found?.status === 'present' && (found.edited || !item.files.some((f) => f.role === 'rendition'))) return finish(item, 'present', found.assetId)
       // Chosen again, a photo in the trash comes back out of it rather than in twice.
       if (found?.status === 'trashed' && found.assetId) {
         await retrying(() => change([{ type: 'SetTrashed', opId: newId(), assetId: found.assetId!, value: false }]))
@@ -224,14 +225,16 @@ async function send(item: UploadItem): Promise<void> {
         files: item.files.map(({ role, file }, i) => ({ role, name: file.name, size: file.size, checksum: checksums[i]! })),
         ...(modified > 0 && { modifiedAt: modified, modifiedOffset: -new Date(modified).getTimezoneOffset() }),
       }
+      // The server asks for the files it wants by their place: all of them, or only an edit for a photo it has.
+      const partsOf = (wanted: { index: number; parts: number }[]) => item.files.map((_, i) => wanted.find((f) => f.index === i)?.parts ?? 0)
       if (target.kind === 'library') {
         const created = await retrying(() => createUpload(request))
         if (created.status === 'present') return finish(item, 'present', created.asset.id)
-        item.upload = { id: created.uploadId, partSize: created.partSize, parts: created.files.map((f) => f.parts), done: new Set() }
+        item.upload = { id: created.uploadId, partSize: created.partSize, parts: partsOf(created.files), done: new Set() }
       } else {
         const created = await retrying(() => share.createUpload(target.token, request))
         if (created.status === 'present') return finish(item, 'present', created.assetId)
-        item.upload = { id: created.uploadId, partSize: created.partSize, parts: created.files.map((f) => f.parts), done: new Set() }
+        item.upload = { id: created.uploadId, partSize: created.partSize, parts: partsOf(created.files), done: new Set() }
       }
     }
     item.state = 'sending'

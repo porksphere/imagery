@@ -1,6 +1,8 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { statfs } from 'node:fs/promises'
 import type { CreateLinkRequest, PlaceV1, SharedAsset, ShareGuest, ShareLink, ShareLinkList, ShareView, UpdateLinkRequest, User } from '@imagery/contracts'
+import { isEditedCopy } from '@imagery/contracts/files'
+import { versionOf } from './assets.ts'
 import { hashPassword, HttpError, ownLibrary, verifyPassword, visibleLibraries } from './auth.ts'
 import type { Config } from './config.ts'
 import { audienceOf, type Db, getState, recordChange, recordChangeFor, setState } from './db.ts'
@@ -332,6 +334,7 @@ interface SharedRow {
   id: string
   kind: SharedAsset['kind']
   checksum: string
+  drawn: string | null
   taken_local: string
   width: number | null
   height: number | null
@@ -345,11 +348,15 @@ interface SharedRow {
   added_by_name: string | null
   guest_name: string | null
   user_name: string | null
+  live_path: string | null
+  live_edit: string | null
 }
 
+const FILE_OF = (role: string) => `CASE WHEN a.kind = 'live' THEN (SELECT f.path FROM asset_file f WHERE f.asset_id = a.id AND f.role = '${role}') END`
 const SHARED_SELECT = `
-  SELECT a.id, a.kind, a.checksum, a.taken_local, a.width, a.height, a.duration_ms, a.thumbhash,
-    a.place_city, a.place_area, a.place_region, a.place_country, m.added_by_guest, m.added_by_name, g.name AS guest_name, u.name AS user_name
+  SELECT a.id, a.kind, a.checksum, a.drawn, a.taken_local, a.width, a.height, a.duration_ms, a.thumbhash,
+    a.place_city, a.place_area, a.place_region, a.place_country, m.added_by_guest, m.added_by_name, g.name AS guest_name, u.name AS user_name,
+    ${FILE_OF('original')} AS live_path, ${FILE_OF('rendition')} AS live_edit
   FROM album_asset m
   JOIN asset a ON a.id = m.asset_id AND a.deleted_at IS NULL AND a.ready = 1
   LEFT JOIN guest g ON g.id = m.added_by_guest
@@ -363,8 +370,9 @@ function sharedAsset(row: SharedRow, link: OpenLink, guest: ShareGuest | null): 
       : null
   return {
     id: row.id,
-    version: row.checksum.slice(0, 12),
-    kind: row.kind,
+    version: versionOf(row),
+    // An edited Live Photo is a still to anyone but its owner: its video is of what the edit may have cut away.
+    kind: row.live_path && row.live_edit && isEditedCopy(row.live_path, row.live_edit) ? 'photo' : row.kind,
     takenLocal: row.taken_local,
     width: row.width,
     height: row.height,
@@ -396,11 +404,11 @@ export function sharedAssetOf(db: Db, link: OpenLink, guest: ShareGuest | null, 
 }
 
 /** The photo a link's page leads with: the album's cover if it still shows, else its newest. */
-export function linkCover(db: Db, link: OpenLink): { id: string; checksum: string } | null {
+export function linkCover(db: Db, link: OpenLink): { id: string; version: string } | null {
   const rows = db.prepare(`${SHARED_SELECT} ORDER BY a.taken_local DESC, a.id DESC`).all(link.album.id) as SharedRow[]
   const cover = db.prepare('SELECT cover_id FROM album WHERE id = ?').get(link.album.id) as { cover_id: string | null }
   const row = rows.find((r) => r.id === cover.cover_id) ?? rows[0]
-  return row ? { id: row.id, checksum: row.checksum } : null
+  return row ? { id: row.id, version: versionOf(row) } : null
 }
 
 export interface LinkPreview {

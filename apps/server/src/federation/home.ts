@@ -416,8 +416,7 @@ export function grantEvent(db: Db, grant: GrantRow, entity: string, id: string, 
   }
   const asset = op === 'delete' ? null : assetForGrant(db, grant, id)
   if (!asset) return { type: 'AssetDeleteV1', data: { id } }
-  const { ready: _, ...shown } = asset
-  return { type: 'AssetV1', data: asShared(shown) }
+  return { type: 'AssetV1', data: asShared(asset) }
 }
 
 /**

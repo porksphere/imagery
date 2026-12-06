@@ -86,6 +86,9 @@ export class Processing {
     const fallbackOffset = (instant: number) => asset.hint_taken_offset ?? -new Date(instant).getTimezoneOffset()
 
     const meta = interpretTags(await this.exiftool.read(toAbs(root, original.path)), baseOf(original.path), fallbackOffset)
+    // When and where are the original's. How large and how long are the photo's as it is drawn: an edit crops and trims.
+    const rendition = files.find((f) => f.role === 'rendition')
+    const drawn = rendition ? interpretTags(await this.exiftool.read(toAbs(root, rendition.path)), baseOf(rendition.path)) : meta
     const side = sidecar ? interpretTags(await this.exiftool.read(toAbs(root, sidecar.path)), baseOf(sidecar.path)) : null
     const date = resolveTakenDate({
       sidecar: side?.date ?? null,
@@ -121,9 +124,9 @@ export class Processing {
         )
         .run(
           meta.mime,
-          meta.width ?? current.width,
-          meta.height ?? current.height,
-          meta.durationMs,
+          drawn.width ?? current.width,
+          drawn.height ?? current.height,
+          drawn.durationMs,
           lat,
           lon,
           keepDate ? current.taken_local : date.local,
@@ -262,8 +265,8 @@ export class Processing {
       if (width === null || height === null) [width, height] = [pw, ph]
       else if (width > height !== pw > ph) [width, height] = [height, width]
       this.#db
-        .prepare('UPDATE asset SET thumbhash = ?, width = ?, height = ?, updated_at = ? WHERE id = ?')
-        .run(thumbhash, width, height, Date.now(), assetId)
+        .prepare('UPDATE asset SET thumbhash = ?, width = ?, height = ?, drawn = ?, updated_at = ? WHERE id = ?')
+        .run(thumbhash, width, height, sourceChecksum, Date.now(), assetId)
       recordChange(this.#db, current.library_id, assetId, 'upsert')
     })()
   }

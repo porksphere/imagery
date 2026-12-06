@@ -54,7 +54,8 @@ used meanwhile; closing the tab stops the import, and importing again carries on
 - **A file with no JSON is a version of one that has.** A video by a photo's name is its Live
   Photo's half, which the folder rules pair. An image named after a photo with `-` and a word after
   it, `IMG_1234-edited.jpg` (the word in the account's language: `-modifié`, `-bearbeitet`), is
-  that photo's edit, renamed `IMG_1234 (edited).jpg`.
+  that photo's edit, renamed `IMG_1234 (edited).jpg`; a video named so after a video is that
+  video's.
 - **An album is a folder with a JSON of its own,** also named in the account's language
   (`metadata.json`, `métadonnées.json`), so it is known by what it holds: a `title` and no date
   taken. The title is the album's name; its folder's name can differ. Folders by year ("Photos from
@@ -77,11 +78,12 @@ used meanwhile; closing the tab stops the import, and importing again carries on
 | Archived | Archived |
 | Description | Description, unless the photo already has one in Imagery |
 | Albums | Albums, matched by name whatever the case, or made |
-| An edited copy | The photo's edited version, shown in its place with the original kept |
+| An edited copy | The photo's or video's edit, shown in its place with the original kept ([LIBRARY.md](LIBRARY.md) → A photo and its edit) |
 | In the trash | Left out |
 
 A photo already in the library, found by its checksum, isn't sent again: it is given what Google
-knew. One deleted in Imagery, in the trash or for good, is left deleted.
+knew, and Google's edit if it has none. An edit it already has stays, since the library's is the
+later one. One deleted in Imagery, in the trash or for good, is left deleted.
 
 ## Running it again
 
@@ -96,8 +98,6 @@ off. It keeps no record between runs, so it reads and hashes every file again to
   any photo's is.
 - **People.** Google's face groups aren't in a Takeout at all.
 - **Who an album was shared with, its comments and likes, and partner sharing.**
-- **An edited video's original.** A version is a photo's, so an edited video comes over as a video
-  of its own beside its original.
 - **A date set by hand to within a day of the photo's own.**
 
 ## References

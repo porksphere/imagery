@@ -116,8 +116,8 @@ export async function harness(overrides: Partial<Config> = {}): Promise<Harness>
       )
       const created = await h.json<CreateUploadResponse>('POST', api.uploads, { files, ...hints })
       if (created.status === 'present') return created.asset
-      for (const [i, f] of all.entries()) {
-        const bytes = readFileSync(f.abs)
+      for (const { index: i } of created.files) {
+        const bytes = readFileSync(all[i]!.abs)
         for (let part = 0; part * created.partSize < Math.max(bytes.length, 1); part++) {
           const chunk = bytes.subarray(part * created.partSize, (part + 1) * created.partSize)
           const res = await h.request('PUT', `${api.uploads}/${created.uploadId}/files/${i}/parts/${part}`, new Uint8Array(chunk))

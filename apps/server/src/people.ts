@@ -1,10 +1,11 @@
 import type { AlbumList, AlbumMember, AlbumV1, AssetV1, Person, PersonAccess, User } from '@imagery/contracts'
 import { loadAlbum } from './albums.ts'
-import type { LoadedAsset } from './assets.ts'
+import { type LoadedAsset, nameShown } from './assets.ts'
 import { HttpError, ownLibrary, visibleLibraries } from './auth.ts'
 import { audienceOf, cached, type Db, getState, recordChange, recordChangeFor } from './db.ts'
 import { uuidv7 } from './ids.ts'
 import type { JobKind } from './jobs.ts'
+import { mimeFor } from './media/mime.ts'
 
 /**
  * Sharing an album with accounts on this server (docs/SHARING.md → On one server). A grant is a
@@ -105,9 +106,24 @@ export function seesAsset(db: Db, viewer: Viewer, asset: Pick<AssetV1, 'id' | 'l
   return through ? 'shared' : null
 }
 
-/** Someone else's photo as the reader is shown it: in their albums alone, with none of its owner's own marks. */
-export function asShared(asset: AssetV1): AssetV1 {
-  return { ...asset, favorite: false, archived: false, rating: null, albumOnly: true, shared: true, path: asset.path.split('/').pop() ?? '' }
+/**
+ * Someone else's photo as the reader is shown it: in their albums alone, with none of its owner's own
+ * marks, and as it is now. An edited one is its edit and nothing more: a file of the edit's kind,
+ * and a still, since a Live Photo's video is of what the edit may have cut away.
+ */
+export function asShared(asset: LoadedAsset): AssetV1 {
+  const { ready: _, shown, ...rest } = asset
+  return {
+    ...rest,
+    ...(rest.edited && { kind: rest.kind === 'live' ? 'photo' : rest.kind, mime: mimeFor(shown) }),
+    favorite: false,
+    archived: false,
+    rating: null,
+    edited: false,
+    albumOnly: true,
+    shared: true,
+    path: nameShown(asset),
+  }
 }
 
 /** Who added each photo, where it was someone other than the album's owner. */
@@ -163,14 +179,14 @@ export function albumFor(db: Db, viewer: Viewer, id: string): AlbumV1 | null {
 
 /** A photo as the reader is shown it, or null when they don't see it (or it isn't ready to be shown). */
 export function assetFor(db: Db, viewer: Viewer, asset: LoadedAsset): AssetV1 | null {
-  const { ready, ...rest } = asset
+  const { ready, shown: _, ...own } = asset
   if (!ready) return null
-  const sees = seesAsset(db, viewer, rest)
+  const sees = seesAsset(db, viewer, own)
   if (sees === 'partner') {
-    const inPhotos = partnerSight(db, viewer, rest.id)?.in_photos === 1
-    return { ...asShared(rest), albumOnly: !inPhotos, partner: true }
+    const inPhotos = partnerSight(db, viewer, own.id)?.in_photos === 1
+    return { ...asShared(asset), albumOnly: !inPhotos, partner: true }
   }
-  return sees === 'own' ? rest : sees === 'shared' ? asShared(rest) : null
+  return sees === 'own' ? own : sees === 'shared' ? asShared(asset) : null
 }
 
 /** The albums other accounts on the server share with the reader, newest change first. */

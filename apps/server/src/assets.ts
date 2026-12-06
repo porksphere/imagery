@@ -1,5 +1,7 @@
 import type { AssetKind, AssetV1, DatePrecision, FeedEvent, MapPoints, TimelineBucket, TimelineBuckets } from '@imagery/contracts'
+import { extname, isEditedCopy } from '@imagery/contracts/files'
 import { cached, type Db, getState, onChange, setState } from './db.ts'
+import { baseOf } from './library/paths.ts'
 import { partnerFor, type PhotoScope } from './partners.ts'
 import { albumFor, assetFor, type Viewer } from './people.ts'
 import { inviteFor, type RemoteRow, remoteAlbumFor, remoteAssetFor, remoteRows, shareOwnerName } from './federation/member.ts'
@@ -25,7 +27,10 @@ interface AssetJoinRow {
   deleted_at: number | null
   updated_at: number
   ready: number
+  drawn: string | null
   path: string | null
+  edit_path: string | null
+  edit_checksum: string | null
   lat: number | null
   lon: number | null
   camera: string | null
@@ -35,12 +40,49 @@ interface AssetJoinRow {
   place_country: string | null
 }
 
-const SELECT_ASSET = `
-  SELECT a.*, f.path FROM asset a
+const FILES = `a.*, f.path, e.path AS edit_path, e.checksum AS edit_checksum`
+const FILES_OF = `
   LEFT JOIN asset_file f ON f.asset_id = a.id AND f.role = 'original'
-  WHERE a.id = ?`
+  LEFT JOIN asset_file e ON e.asset_id = a.id AND e.role = 'rendition'`
+const SELECT_ASSET = `SELECT ${FILES} FROM asset a ${FILES_OF} WHERE a.id = ?`
 
-export type LoadedAsset = AssetV1 & { ready: boolean }
+/** `shown` is the file a photo is as it is now, from the library root: its edit, or its original. */
+export type LoadedAsset = AssetV1 & { ready: boolean; shown: string }
+
+/** The name a photo's file goes out under: its own, with its edit's ending where the edit is what is sent. */
+export function nameShown(asset: { path: string; shown: string }): string {
+  const name = baseOf(asset.path)
+  return asset.shown === asset.path ? name : `${name.slice(0, name.length - extname(name).length)}${asset.shown.slice(asset.shown.length - extname(asset.shown).length)}`
+}
+
+export interface FileToShare {
+  role: 'original' | 'paired_video'
+  path: string
+  name: string
+  checksum: string | null
+}
+
+/**
+ * A photo's files as a copy of it for someone else is made from them, the photo first. An edited
+ * one is its edit alone, under the photo's name: what it was edited from stays its owner's, and so
+ * does a Live Photo's video, which is of what the edit may have cut away.
+ */
+export function filesToShare(db: Db, assetId: string): FileToShare[] {
+  const rows = db.prepare("SELECT role, path, checksum FROM asset_file WHERE asset_id = ? AND role IN ('original', 'paired_video', 'rendition')").all(assetId) as {
+    role: 'original' | 'paired_video' | 'rendition'
+    path: string
+    checksum: string | null
+  }[]
+  const original = rows.find((r) => r.role === 'original')
+  if (!original) return []
+  const edit = rows.find((r) => r.role === 'rendition' && isEditedCopy(original.path, r.path))
+  if (edit) return [{ role: 'original', path: edit.path, name: nameShown({ path: original.path, shown: edit.path }), checksum: edit.checksum }]
+  const video = rows.find((r) => r.role === 'paired_video')
+  return [original, ...(video ? [video] : [])].map((r) => ({ role: r.role as FileToShare['role'], path: r.path, name: baseOf(r.path), checksum: r.checksum }))
+}
+
+/** What a photo's pictures were drawn from, as their addresses carry it. */
+export const versionOf = (row: { drawn?: string | null; checksum: string }) => (row.drawn ?? row.checksum).slice(0, 12)
 
 /** A feed's page of photos, loaded at once while the page is rendered; see `changeFeed`. */
 let page: { db: Db; assets: Map<string, LoadedAsset> } | null = null
@@ -61,8 +103,7 @@ export function loadAssets(db: Db, ids: string[]): Map<string, LoadedAsset> {
   const json = JSON.stringify(ids)
   const rows = cached(
     db,
-    `SELECT a.*, f.path FROM json_each(?) j JOIN asset a ON a.id = j.value
-     LEFT JOIN asset_file f ON f.asset_id = a.id AND f.role = 'original'`,
+    `SELECT ${FILES} FROM json_each(?) j JOIN asset a ON a.id = j.value ${FILES_OF}`,
   ).all(json) as AssetJoinRow[]
   const checksums = new Map<string, string[]>()
   const versions = cached(db, 'SELECT asset_id, checksum FROM asset_version WHERE asset_id IN (SELECT value FROM json_each(?)) ORDER BY seen_at, rowid')
@@ -74,13 +115,15 @@ export function loadAssets(db: Db, ids: string[]): Map<string, LoadedAsset> {
   return new Map(rows.map((row) => [row.id, assetOf(row, checksums.get(row.id) ?? [])]))
 }
 
-function assetOf(row: AssetJoinRow, checksums: string[]): LoadedAsset {
+function assetOf(row: AssetJoinRow, versions: string[]): LoadedAsset {
+  const path = row.path ?? ''
+  const edited = row.edit_path !== null && isEditedCopy(path, row.edit_path)
   return {
     id: row.id,
     libraryId: row.library_id,
     kind: row.kind,
     checksum: row.checksum,
-    checksums,
+    checksums: row.edit_checksum && !versions.includes(row.edit_checksum) ? [...versions, row.edit_checksum] : versions,
     mime: row.mime,
     takenLocal: row.taken_local,
     takenOffset: row.taken_offset,
@@ -95,7 +138,7 @@ function assetOf(row: AssetJoinRow, checksums: string[]): LoadedAsset {
     rating: row.rating,
     description: row.description,
     deletedAt: row.deleted_at,
-    path: row.path ?? '',
+    path,
     updatedAt: row.updated_at,
     latitude: row.lat,
     longitude: row.lon,
@@ -103,12 +146,15 @@ function assetOf(row: AssetJoinRow, checksums: string[]): LoadedAsset {
       ? { city: row.place_city, area: row.place_area, region: row.place_region, country: row.place_country }
       : null,
     camera: row.camera || null,
+    edited,
+    version: versionOf(row),
     ready: row.ready === 1,
+    shown: edited ? row.edit_path! : path,
   }
 }
 
 export function toAssetV1(asset: LoadedAsset): AssetV1 {
-  const { ready: _, ...rest } = asset
+  const { ready: _, shown: __, ...rest } = asset
   return rest
 }
 
@@ -282,6 +328,7 @@ function remoteListed(r: RemoteRow) {
     duration_ms: a.durationMs,
     taken_local: a.takenLocal,
     checksum: a.checksum,
+    drawn: a.version ?? null,
     favorite: 0,
     lat: a.latitude ?? null,
     lon: a.longitude ?? null,
@@ -312,7 +359,7 @@ export function mapPoints(db: Db, scope: PhotoScope): MapPoints {
   }
   const rows = db
     .prepare(
-      `SELECT a.id, a.library_id, a.lat, a.lon, a.checksum, a.width, a.height, a.thumbhash, a.kind, a.duration_ms, a.taken_local, a.favorite FROM asset a
+      `SELECT a.id, a.library_id, a.lat, a.lon, a.checksum, a.drawn, a.width, a.height, a.thumbhash, a.kind, a.duration_ms, a.taken_local, a.favorite FROM asset a
        WHERE ${scope.where} AND ${LISTED} AND a.lat IS NOT NULL AND a.lon IS NOT NULL
        ORDER BY a.taken_local DESC, a.id DESC`,
     )
@@ -322,6 +369,7 @@ export function mapPoints(db: Db, scope: PhotoScope): MapPoints {
     lat: number
     lon: number
     checksum: string
+    drawn: string | null
     width: number | null
     height: number | null
     thumbhash: string | null
@@ -337,7 +385,7 @@ export function mapPoints(db: Db, scope: PhotoScope): MapPoints {
     points.ids.push(r.id)
     points.latitudes.push(r.lat)
     points.longitudes.push(r.lon)
-    points.versions.push(r.checksum.slice(0, 12))
+    points.versions.push(versionOf(r))
     points.ratios.push(r.width && r.height ? Math.round((r.width / r.height) * 1000) / 1000 : 1)
     points.thumbhashes.push(r.thumbhash)
     points.kinds.push(r.kind)
@@ -405,7 +453,7 @@ export function timelineBucket(db: Db, scope: PhotoScope, month: string): Timeli
   }
   const rows = db
     .prepare(
-      `SELECT a.id, a.library_id, a.kind, a.width, a.height, a.thumbhash, a.duration_ms, a.taken_local, a.checksum, a.favorite FROM asset a
+      `SELECT a.id, a.library_id, a.kind, a.width, a.height, a.thumbhash, a.duration_ms, a.taken_local, a.checksum, a.drawn, a.favorite FROM asset a
        WHERE ${scope.where} AND ${LISTED} AND a.taken_local >= ? AND a.taken_local < ?
        ORDER BY a.taken_local DESC, a.id DESC`,
     )
@@ -419,6 +467,7 @@ export function timelineBucket(db: Db, scope: PhotoScope, month: string): Timeli
     duration_ms: number | null
     taken_local: string
     checksum: string
+    drawn: string | null
     favorite: number
   }[]
   const remote = remoteRows(db, scope.remote, `${month}-00`, `${month}-99`).map(remoteListed)
@@ -430,7 +479,7 @@ export function timelineBucket(db: Db, scope: PhotoScope, month: string): Timeli
     bucket.kinds.push(r.kind)
     bucket.durations.push(r.duration_ms)
     bucket.takenLocal.push(r.taken_local)
-    bucket.versions.push(r.checksum.slice(0, 12))
+    bucket.versions.push(versionOf(r))
     bucket.favorites.push(favoriteIn(scope, r))
   }
   const sharedBy = sharedByOf(db, scope, listed)

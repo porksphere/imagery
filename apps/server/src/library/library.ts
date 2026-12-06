@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync } from 'node:fs'
 import { readdir, stat } from 'node:fs/promises'
 import { dirname, extname } from 'node:path'
 import watcher from '@parcel/watcher'
 import type { LibraryState } from '@imagery/contracts'
+import { filedNames, isEditedCopy } from '@imagery/contracts/files'
 import { importAlbumFiles } from '../albums.ts'
 import { importRemoteFiles } from '../federation/member.ts'
 import { importPartnersFiles } from '../partners.ts'
@@ -59,6 +61,18 @@ const NEEDS_CONFIRMATION = 'missing_needs_confirmation'
 export const TRASH_DIR = `${META_DIR}/trash`
 /** How long a deleted photo stays in the trash before it is gone for good. */
 export const TRASH_DAYS = 30
+/** Where an edit taken off its photo waits out the same days, in a folder named for when and whose. */
+export const EDITS_TRASH = `${TRASH_DIR}/edits`
+/** What an iPhone calls an edit and its adjustments, which is what they were filed as before uploads were named. */
+const UNNAMED_EDIT = /^fullsizerender((?: \(\d+\))?)\.\w+$/i
+
+/** A file sent as a photo's edit, or as the adjustments that made it, wherever it waits. */
+export interface EditFile {
+  role: 'rendition' | 'adjustments'
+  from: string
+  name: string
+  checksum: string
+}
 const CONFIRMED_AT = 'missing_confirmed_at'
 const LAST_SCAN = 'last_scan_at'
 
@@ -727,6 +741,15 @@ export class Library {
       .prepare("SELECT id, library_id FROM asset WHERE deleted_reason = 'user' AND deleted_at <= ?")
       .all(cutoff) as { id: string; library_id: string }[]
     for (const asset of old) this.#purge(asset, now)
+    let edits: string[] = []
+    try {
+      edits = readdirSync(toAbs(this.root, EDITS_TRASH))
+    } catch {
+      // No edit has been taken off a photo yet.
+    }
+    for (const name of edits) {
+      if (Number.parseInt(name, 10) <= cutoff) rmSync(toAbs(this.root, joinRel(EDITS_TRASH, name)), { recursive: true, force: true })
+    }
     return old.map((a) => a.id)
   }
 
@@ -761,6 +784,141 @@ export class Library {
     }
     rmSync(toAbs(this.root, joinRel(TRASH_DIR, asset.id)), { recursive: true, force: true })
     for (const d of derivatives) rmSync(toAbs(this.#config.dataDir, d.path), { force: true })
+  }
+
+  /** Whether a photo has an edit: an edited copy beside its original, as the folder names one. */
+  #edit(rows: FileRow[]): FileRow | null {
+    const original = rows.find((r) => r.role === 'original')
+    const rendition = rows.find((r) => r.role === 'rendition')
+    return original && rendition && isEditedCopy(original.path, rendition.path) ? rendition : null
+  }
+
+  #filesOf(assetId: string): FileRow[] {
+    return this.#db.prepare('SELECT * FROM asset_file WHERE asset_id = ?').all(assetId) as FileRow[]
+  }
+
+  /** Moves files a photo no longer has into the trash, where they stay as long as a deleted photo does. Says why not, or null. */
+  #setAside(assetId: string, rows: FileRow[]): string | null {
+    if (rows.length === 0) return null
+    let at = Date.now()
+    while (existsSync(toAbs(this.root, joinRel(EDITS_TRASH, `${at}-${assetId}`)))) at++
+    const present = rows.filter((r) => existsSync(toAbs(this.root, r.path)))
+    const failed = this.#moveAll(present.map((r) => [r.path, joinRel(EDITS_TRASH, `${at}-${assetId}`, baseOf(r.path))]))
+    if (failed) return failed
+    for (const r of rows) this.#db.prepare('DELETE FROM asset_file WHERE id = ?').run(r.id)
+    return null
+  }
+
+  /**
+   * Reverts a photo to its original: its edited copy and the adjustments that made it go to the
+   * trash for its days. Called inside the op's transaction. Says why not, or null.
+   */
+  revert(assetId: string): string | null {
+    if (!this.online()) return 'the library folder is offline'
+    const rows = this.#filesOf(assetId)
+    if (!this.#edit(rows)) return null
+    const failed = this.#setAside(assetId, rows.filter((r) => r.role === 'rendition' || r.role === 'adjustments'))
+    if (failed) return failed
+    this.#db.prepare('UPDATE asset SET updated_at = ? WHERE id = ?').run(Date.now(), assetId)
+    this.#enqueue('metadata', assetId)
+    return null
+  }
+
+  /** Whether a photo is shown as an edit of its original. */
+  edited(assetId: string): boolean {
+    return this.#edit(this.#filesOf(assetId)) !== null
+  }
+
+  /** The folder a photo's original is in, where what belongs with it goes; null for one that is gone or in the trash. */
+  folderOf(assetId: string): string | null {
+    const row = this.#db
+      .prepare("SELECT f.dir FROM asset a JOIN asset_file f ON f.asset_id = a.id AND f.role = 'original' WHERE a.id = ? AND a.deleted_at IS NULL")
+      .get(assetId) as { dir: string } | undefined
+    return row?.dir ?? null
+  }
+
+  /**
+   * What a photo would take of an edit sent for it: the edit, where it has none or has another, or
+   * only the adjustments that made the one it has. Nothing in place of a RAW's JPEG from the
+   * camera, which is no edit.
+   */
+  takesEdit(assetId: string, checksum: string): 'edit' | 'adjustments' | null {
+    const asset = this.#asset(assetId) as AssetRow | undefined
+    const rows = this.#filesOf(assetId)
+    if (!asset || asset.deleted_at !== null || !rows.some((r) => r.role === 'original')) return null
+    const rendition = rows.find((r) => r.role === 'rendition')
+    if (!rendition) return 'edit'
+    if (!this.#edit(rows)) return null
+    if (rendition.checksum !== checksum) return 'edit'
+    return rows.some((r) => r.role === 'adjustments') ? null : 'adjustments'
+  }
+
+  /**
+   * A photo's edit that was filed as a photo of its own, under the name an iPhone gave it, before
+   * uploads were named after their original: found by its bytes once the phone offers the edit
+   * again. Only one nobody has done anything with, so nothing said of it is lost with it. With
+   * it, the adjustments filed beside it under the same number, where they are the ones sent.
+   */
+  misfiledEdit(assetId: string, checksum: string, adjustments?: { size: number; checksum: string }): { assetId: string; files: EditFile[] } | null {
+    const row = this.#db
+      .prepare(
+        `SELECT f.* FROM asset s JOIN asset_file f ON f.asset_id = s.id AND f.role = 'original'
+         WHERE s.checksum = ? AND s.id != ? AND s.library_id = (SELECT library_id FROM asset WHERE id = ?)
+           AND s.deleted_at IS NULL AND s.favorite = 0 AND s.archived = 0 AND s.album_only = 0 AND s.rating IS NULL AND s.description IS NULL
+           AND NOT EXISTS (SELECT 1 FROM album_asset m WHERE m.asset_id = s.id)
+           AND (SELECT count(*) FROM asset_file o WHERE o.asset_id = s.id) = 1`,
+      )
+      .get(checksum, assetId, assetId) as FileRow | undefined
+    const named = row && UNNAMED_EDIT.exec(baseOf(row.path))
+    if (!row || !named || sidecarsOf(row.path).some((rel) => existsSync(toAbs(this.root, rel)))) return null
+    const files: EditFile[] = [{ role: 'rendition', from: toAbs(this.root, row.path), name: baseOf(row.path), checksum }]
+    const plist = toAbs(this.root, joinRel(row.dir, `Adjustments${named[1]}.plist`))
+    try {
+      if (adjustments && statSync(plist).size === adjustments.size && createHash('sha256').update(readFileSync(plist)).digest('hex') === adjustments.checksum) {
+        files.push({ role: 'adjustments', from: plist, name: baseOf(plist), checksum: adjustments.checksum })
+      }
+    } catch {
+      // No adjustments beside it: the phone sends them.
+    }
+    return { assetId: row.asset_id, files }
+  }
+
+  /**
+   * Gives a photo already in the library an edit sent for it: the files are named after the photo
+   * and put beside it, and what they replace goes to the trash for its days. `instead` is the
+   * photo the edit was filed as before, which goes. One synchronous step, as `recordReceived` is,
+   * so the scanner never sees the files as someone else's. Says why not, or null.
+   */
+  receiveEdit(assetId: string, files: EditFile[], instead?: string): string | null {
+    if (!this.online()) return 'the library folder is offline'
+    return this.#db.transaction(() => {
+      const asset = this.#asset(assetId) as AssetRow | undefined
+      const rows = this.#filesOf(assetId)
+      const original = rows.find((r) => r.role === 'original')
+      if (!asset || asset.deleted_at !== null || !original) return 'the photo is no longer in the library'
+      // New adjustments alone replace only the adjustments; a new edit replaces what made the old one too.
+      const replaced = rows.filter((r) => (files.some((f) => f.role === 'rendition') ? r.role === 'rendition' || r.role === 'adjustments' : r.role === 'adjustments'))
+      const names = filedNames([{ role: 'original', name: baseOf(original.path) }, ...files]).slice(1)
+      const targets = names.map((name) => joinRel(original.dir, name))
+      if (targets.some((rel) => existsSync(toAbs(this.root, rel)) && !replaced.some((r) => r.path === rel))) return 'another file is where the edit would go'
+      const failed = this.#setAside(assetId, replaced)
+      if (failed) return failed
+      if (instead) this.#remove(instead)
+      try {
+        for (const [i, f] of files.entries()) {
+          const rel = targets[i]!
+          renameSync(f.from, toAbs(this.root, rel))
+          this.#insertFile(assetId, f.role, { name: baseOf(rel), rel, ...statOf(toAbs(this.root, rel)) }, f.checksum)
+        }
+      } catch (err) {
+        return `couldn't file the edit: ${(err as Error).message}`
+      } finally {
+        this.#db.prepare('UPDATE asset SET updated_at = ? WHERE id = ?').run(Date.now(), assetId)
+        recordChange(this.#db, asset.library_id, assetId, 'upsert')
+        this.#enqueue('metadata', assetId)
+      }
+      return null
+    })()
   }
 
   waitingToTrash(): number {

@@ -62,10 +62,52 @@ function editedFrom(stem: string): string | null {
   return copy ? `${copy[1]}${copy[2]}` : null
 }
 
+const baseOf = (path: string) => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
+
+/**
+ * Whether a photo's rendition is an edit of it, by the two names: a RAW's JPEG from the camera is a
+ * rendition too, and shares its name.
+ */
+export function isEditedCopy(original: string, rendition: string): boolean {
+  return editedFrom(stemOf(baseOf(rendition))) === stemOf(baseOf(original))
+}
+
+export type FileRole = 'original' | 'paired_video' | 'rendition' | 'adjustments'
+type SecondaryRole = Exclude<FileRole, 'original'>
+
+const GROUPED_AS = { original: 'original', paired_video: 'pairedVideo', rendition: 'rendition', adjustments: 'adjustments' } as const
+
+/**
+ * What a photo's other file is named beside it, for the rules below to group them by: its Live
+ * Photo's video and its adjustments by its own name, its edit as `IMG_1234 (edited)`. A number a
+ * clash gave the photo stays last: `IMG_1234 (2).jpg` has `IMG_1234 (edited) (2).jpg`.
+ */
+export function nameBeside(original: string, role: SecondaryRole, from: string): string {
+  const stem = original.slice(0, original.length - extname(original).length)
+  if (role === 'adjustments') return `${stem}.AAE`
+  const ext = from.slice(from.length - extname(from).length)
+  if (role === 'paired_video') return `${stem}${ext}`
+  const numbered = /^(.*) (\(\d+\))$/.exec(stem)
+  return numbered ? `${numbered[1]} (edited) ${numbered[2]}${ext}` : `${stem} (edited)${ext}`
+}
+
+/**
+ * The names an upload's files are filed under, the original first, so that the folder alone puts
+ * them back together: as sent where the rules below group them already (a Live Photo's two halves,
+ * a RAW and its JPEG), and otherwise named after the original. An iPhone sends an edit as
+ * `FullSizeRender.jpg` with `Adjustments.plist`, which say nothing of the photo they belong to.
+ */
+export function filedNames(files: { role: FileRole; name: string }[]): string[] {
+  const groups = groupFolder(files)
+  if (groups.length === 1 && files.every((f) => groups[0]![GROUPED_AS[f.role]] === f)) return files.map((f) => f.name)
+  const original = files[0]!.name
+  return files.map((f) => (f.role === 'original' ? f.name : nameBeside(original, f.role, f.name)))
+}
+
 /**
  * The files of one folder, grouped the way they belong together: a Live Photo's still and its
- * video, a RAW and the camera's JPEG, an iPhone edit beside its original, and each photo's
- * sidecar and adjustments.
+ * video, a RAW and the camera's JPEG, an edit beside its original (a photo's or a video's), and
+ * each one's sidecar and adjustments.
  */
 export function groupFolder<F extends { name: string }>(files: F[]): FileGroup<F>[] {
   const media = files.filter((f) => ['image', 'raw', 'video'].includes(classify(f.name)))
@@ -76,7 +118,7 @@ export function groupFolder<F extends { name: string }>(files: F[]): FileGroup<F
   const byStem = new Map<string, F[]>()
   for (const f of media) {
     const stem = stemOf(f.name)
-    if (editedFrom(stem) !== null && classify(f.name) === 'image') {
+    if (editedFrom(stem) !== null && classify(f.name) !== 'raw') {
       renditions.push(f)
       continue
     }
@@ -107,7 +149,9 @@ export function groupFolder<F extends { name: string }>(files: F[]): FileGroup<F
   }
 
   for (const r of renditions) {
-    const base = groupsByStem.get(editedFrom(stemOf(r.name))!)?.find((g) => !g.rendition && classify(g.original.name) !== 'video')
+    // A video's edit is a video and a photo's a picture: an edited Live Photo's video isn't the photo's edit.
+    const video = classify(r.name) === 'video'
+    const base = groupsByStem.get(editedFrom(stemOf(r.name))!)?.find((g) => !g.rendition && (classify(g.original.name) === 'video') === video)
     if (base) base.rendition = r
     else add(stemOf(r.name), { original: r })
   }
