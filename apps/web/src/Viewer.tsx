@@ -1,5 +1,6 @@
 import { api, type AssetKind, type AssetV1 } from '@imagery/contracts'
-import { ChevronLeft, ChevronRight, Download, FileDown, Heart, Undo2, X } from 'lucide-react'
+import { placeTitle } from '@imagery/places'
+import { ChevronLeft, ChevronRight, Download, FileDown, Heart, Info, Undo2, X } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { asset as fetchAsset, change, newId } from './api.ts'
 import { ConfirmDialog } from './Dialog.tsx'
@@ -7,6 +8,8 @@ import { takenTitle } from './format.ts'
 import { libraryChanged } from './library.ts'
 import { accountMedia, type Media } from './media.ts'
 import { toast } from './toast.tsx'
+import { ViewerInfo } from './ViewerInfo.tsx'
+import { elsewhere, ViewerPhoto } from './ViewerPhoto.tsx'
 
 export interface ViewerItem {
   id: string
@@ -30,6 +33,15 @@ interface ViewerProps {
   media?: Media
 }
 
+/** The files a browser draws itself, so the photo's own can stand in for its preview when zoomed. */
+const DRAWN = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'])
+/** The longest side of the preview the server makes; a photo no larger has nothing more to show. */
+const PREVIEW_LONG_SIDE = 2048
+
+// Kept from one photo to the next, and from one opening of the viewer to the next, as the panel
+// in Google Photos is.
+let infoWanted = false
+
 export function Viewer({ items, current, onNavigate, onClose, onFavorite, actions, subtitle, media = accountMedia }: ViewerProps) {
   const index = items.findIndex((i) => i.id === current)
   const item = items[index]
@@ -41,6 +53,11 @@ export function Viewer({ items, current, onNavigate, onClose, onFavorite, action
   const account = media === accountMedia
   const [fetched, setFetched] = useState<AssetV1 | null>(null)
   const [reverting, setReverting] = useState(false)
+  const [info, setInfo] = useState(infoWanted)
+  const showInfo = (value: boolean) => {
+    infoWanted = value
+    setInfo(value)
+  }
   const id = item?.id
   useEffect(() => {
     if (!account || !id) return
@@ -75,74 +92,90 @@ export function Viewer({ items, current, onNavigate, onClose, onFavorite, action
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Typing a name, or answering a dialog, isn't steering the viewer.
-      if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('input, textarea, dialog'))) return
+      if (elsewhere(e) || e.metaKey || e.ctrlKey || e.altKey) return
       if (e.key === 'Escape') onClose()
       else if (e.key === 'ArrowLeft' && prev) onNavigate(prev.id)
       else if (e.key === 'ArrowRight' && next) onNavigate(next.id)
       else if (e.key === 'f' && item && onFavorite) onFavorite(item.id, !item.favorite)
+      else if (e.key === 'i' && account) showInfo(!info)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [item, prev, next, onNavigate, onClose, onFavorite])
+  }, [item, prev, next, onNavigate, onClose, onFavorite, account, info])
 
   if (!item) return null
   // Newer than the list's where the photo was just reverted.
   const version = shown?.version ?? item.version
+  const under = [shown?.place && placeTitle({ ...shown.place, area: shown.place.area ?? null }), edited && 'Edited', subtitle].filter(Boolean)
+  const larger = shown !== null && DRAWN.has(shown.mime) && Math.max(shown.width ?? 0, shown.height ?? 0) > PREVIEW_LONG_SIDE
   return (
     <div className="viewer" role="dialog" aria-modal="true">
-      <div className="viewer-bar">
-        <button className="quiet icon" onClick={onClose} aria-label="Close">
-          <X size={22} />
-        </button>
-        <span className="viewer-title">
-          {takenTitle(item.takenLocal)}
-          {(edited || subtitle) && <small>{[edited && 'Edited', subtitle].filter(Boolean).join(' · ')}</small>}
-        </span>
-        <span className="spacer" />
-        {edited && (
-          <>
-            <button className="quiet icon labelled on-dark" onClick={() => setReverting(true)} title="Revert to the original">
-              <Undo2 size={20} />
-              <span>Revert</span>
-            </button>
-            <a className="quiet icon labelled on-dark" href={`${api.original(item.id)}?unedited`} download title="Download the original, as it was before the edit">
-              <FileDown size={20} />
-              <span>Original</span>
+      <div className="viewer-stage">
+        <div className="viewer-bar">
+          <button className="quiet icon" onClick={onClose} aria-label="Close">
+            <X size={22} />
+          </button>
+          <span className="viewer-title">
+            {takenTitle(item.takenLocal)}
+            {under.length > 0 && <small>{under.join(' · ')}</small>}
+          </span>
+          <span className="spacer" />
+          {edited && (
+            <>
+              <button className="quiet icon labelled on-dark" onClick={() => setReverting(true)} title="Revert to the original">
+                <Undo2 size={20} />
+                <span>Revert</span>
+              </button>
+              <a className="quiet icon labelled on-dark" href={`${api.original(item.id)}?unedited`} download title="Download the original, as it was before the edit">
+                <FileDown size={20} />
+                <span>Original</span>
+              </a>
+            </>
+          )}
+          {account && (
+            <a className="quiet icon on-dark" href={media.original(item.id)} download aria-label="Download" title="Download">
+              <Download size={20} />
             </a>
-          </>
+          )}
+          {actions}
+          {account && (
+            <button className={`quiet icon on-dark${info ? ' lit' : ''}`} onClick={() => showInfo(!info)} aria-label="Info" aria-pressed={info} title="Info (i)">
+              <Info size={20} />
+            </button>
+          )}
+          {onFavorite && (
+            <button
+              className={`quiet icon${item.favorite ? ' on' : ''}`}
+              onClick={() => onFavorite(item.id, !item.favorite)}
+              aria-label={item.favorite ? 'Remove from favorites' : 'Add to favorites'}
+              aria-pressed={item.favorite}
+            >
+              <Heart size={22} fill={item.favorite ? 'currentColor' : 'none'} />
+            </button>
+          )}
+        </div>
+        {item.kind === 'video' ? (
+          <video key={`${item.id}-${version}`} src={media.original(item.id)} poster={media.preview(item.id, version)} controls autoPlay />
+        ) : (
+          <ViewerPhoto
+            key={`${item.id}-${version}`}
+            src={media.preview(item.id, version)}
+            full={larger ? `${media.original(item.id)}?v=${version}` : undefined}
+            fullWidth={shown?.width}
+          />
         )}
-        {account && (
-          <a className="quiet icon on-dark" href={media.original(item.id)} download aria-label="Download" title="Download">
-            <Download size={20} />
-          </a>
+        {prev && (
+          <button className="nav prev" onClick={() => onNavigate(prev.id)} aria-label="Previous">
+            <ChevronLeft size={32} />
+          </button>
         )}
-        {actions}
-        {onFavorite && (
-          <button
-            className={`quiet icon${item.favorite ? ' on' : ''}`}
-            onClick={() => onFavorite(item.id, !item.favorite)}
-            aria-label={item.favorite ? 'Remove from favorites' : 'Add to favorites'}
-            aria-pressed={item.favorite}
-          >
-            <Heart size={22} fill={item.favorite ? 'currentColor' : 'none'} />
+        {next && (
+          <button className="nav next" onClick={() => onNavigate(next.id)} aria-label="Next">
+            <ChevronRight size={32} />
           </button>
         )}
       </div>
-      {item.kind === 'video' ? (
-        <video key={`${item.id}-${version}`} src={media.original(item.id)} poster={media.preview(item.id, version)} controls autoPlay />
-      ) : (
-        <img key={item.id} src={media.preview(item.id, version)} alt="" />
-      )}
-      {prev && (
-        <button className="nav prev" onClick={() => onNavigate(prev.id)} aria-label="Previous">
-          <ChevronLeft size={32} />
-        </button>
-      )}
-      {next && (
-        <button className="nav next" onClick={() => onNavigate(next.id)} aria-label="Next">
-          <ChevronRight size={32} />
-        </button>
-      )}
+      {info && shown && <ViewerInfo asset={shown} onChanged={setFetched} onClose={() => showInfo(false)} />}
       {reverting && shown && (
         <ConfirmDialog
           title="Revert to the original?"

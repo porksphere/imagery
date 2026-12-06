@@ -8,7 +8,7 @@ library-pinch-zoom: { ios: building, android: planned, web: never }   # web: a w
 long-press-menu:   { ios: building, android: planned, web: planned }
 viewer:            { ios: done, android: planned, web: done }
 viewer-filmstrip:  { ios: done, android: planned, web: planned }
-viewer-info:       { ios: done, android: planned, web: planned }  # iOS: EXIF and place read from PhotoKit; server photos carry only their date and size
+viewer-info:       { ios: done, android: planned, web: done }  # iOS: EXIF and place read from PhotoKit; server photos carry only their date, size, camera and place, which is all the web shows
 live-photos:       { ios: done, android: planned, web: planned }  # server photos play only on the phone that took them, for now
 grid-dates:        { ios: done, android: planned, web: done }     # the visible dates under the title, month labels on the densest grid
 favorites:         { ios: building, android: planned, web: done }
@@ -40,8 +40,8 @@ partner-remote:    { ios: building, android: planned, web: done }  # a whole lib
 # Finer than a screen: what one app can do with a photo that another can't, found by reading the
 # web app and the iPhone's side by side on 2026-12-06. A row leaves this list for the one above it
 # belongs to once every platform that will have it does.
-viewer-zoom:       { ios: done, android: planned, web: planned }      # iOS: a pinch, to 4x; web: nothing yet
-captions:          { ios: planned, android: planned, web: planned }   # a photo's description: the server keeps it (SetDescription, in the sidecar), search reads it and a Takeout brings it, and no app shows or sets it
+viewer-zoom:       { ios: done, android: planned, web: done }         # iOS: a pinch, to 4x; web: wheel, pinch, double click and keys, into the photo's own file
+captions:          { ios: planned, android: planned, web: done }      # a photo's description: the server keeps it (SetDescription, in the sidecar), search reads it and a Takeout brings it; the web's Info shows and sets it, the iPhone doesn't yet
 taken-date:        { ios: planned, android: planned, web: planned }   # a wrong date put right: the server takes SetTakenDate and no app sends it
 ratings:           { ios: planned, android: planned, web: planned }   # the server keeps one to five stars (SetRating); no app shows them, and Photos has none: undecided whether any should
 album-cover:       { ios: planned, android: planned, web: done }      # web: Use as album cover in the viewer; iOS shows the cover chosen and can't choose

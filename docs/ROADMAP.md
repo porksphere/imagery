@@ -30,9 +30,9 @@ In no fixed order: these are what is left of the phases below.
   perspective, videos, photos only on the server, and an editor on the web. Filters are left out
   until there are ones worth having.
 - **The web and the iPhone doing the same things:** each can do a few things with a photo the
-  other can't (the iPhone has the viewer's info, zoom, filmstrip and Live Photos, and lists of
-  favorites and videos; the web has the album's cover, your own password, and a photo on the
-  server as a file). The rows are at the end of [`spec/parity.yaml`](../spec/parity.yaml).
+  other can't (the iPhone has the viewer's filmstrip and Live Photos, and lists of favorites and
+  videos; the web has captions, the album's cover, your own password, and a photo on the server
+  as a file). The rows are at the end of [`spec/parity.yaml`](../spec/parity.yaml).
 - **Locked Folder:** photos kept out of the library and its lists, end-to-end encrypted.
 - **Backup from computers that aren't the server:** a folder on a laptop followed and sent, as
   the phone's library is.

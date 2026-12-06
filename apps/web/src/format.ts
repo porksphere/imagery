@@ -18,6 +18,30 @@ export const monthTitle = (month: string) => monthFormat.format(wall(`${month}-0
 export const dayTitle = (day: string) => plainDayFormat.format(wall(`${day}T00:00:00`))
 export const takenTitle = (local: string) => `${dayFormat.format(wall(local))} · ${timeFormat.format(wall(local))}`
 
+const longDayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+const longMonthFormat = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })
+
+/** "Thursday, 19 November 2026", or as much of it as the photo knows: its month, or only its year. */
+export function takenDay(local: string, precision: 'exact' | 'day' | 'month' | 'year'): string {
+  if (precision === 'year') return local.slice(0, 4)
+  return (precision === 'month' ? longMonthFormat : longDayFormat).format(wall(local))
+}
+
+/** "15:15 · GMT+1": the clock where the photo was taken, and which zone that clock was in when the photo says. */
+export function takenTime(local: string, offset: number | null): string {
+  const time = timeFormat.format(wall(local))
+  if (offset === null) return time
+  const minutes = Math.abs(offset)
+  const zone = `GMT${offset === 0 ? '' : `${offset < 0 ? '−' : '+'}${Math.floor(minutes / 60)}${minutes % 60 ? `:${String(minutes % 60).padStart(2, '0')}` : ''}`}`
+  return `${time} · ${zone}`
+}
+
+/** "12 MP", "4.3 MP": how many pixels, as cameras count them. */
+export function megapixels(width: number, height: number): string {
+  const mp = (width * height) / 1e6
+  return `${mp >= 10 ? Math.round(mp) : mp >= 0.1 ? mp.toFixed(1) : mp.toFixed(2)} MP`
+}
+
 export function duration(ms: number | null): string {
   if (ms === null) return ''
   const total = Math.round(ms / 1000)

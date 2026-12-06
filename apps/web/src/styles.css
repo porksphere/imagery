@@ -251,16 +251,51 @@ button {
   inset: 0;
   z-index: 20;
   background: #000;
-  display: grid;
-  place-items: center;
+  display: flex;
   color: #fff;
 }
 
-.viewer img,
-.viewer video {
-  max-width: 100vw;
-  max-height: 100vh;
+.viewer-stage {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.viewer-stage video {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
+}
+
+.viewer-photo {
+  position: absolute;
+  inset: 0;
+  cursor: zoom-in;
+  touch-action: none;
+  user-select: none;
+}
+
+.viewer-photo.zoomed {
+  cursor: grab;
+}
+
+.viewer-photo.moving {
+  cursor: grabbing;
+}
+
+.viewer-photo img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: none;
+}
+
+.viewer-photo img.glide {
+  transition: transform 0.2s ease;
 }
 
 .viewer-bar {
@@ -276,8 +311,107 @@ button {
   z-index: 1;
 }
 
-.viewer .quiet:hover {
+.viewer-bar .quiet:hover {
   background: rgb(255 255 255 / 12%);
+}
+
+.viewer-bar .lit,
+.viewer-bar .lit:hover {
+  background: rgb(255 255 255 / 22%);
+}
+
+/* The photo's info, beside it; over it where the window has no room for both. */
+
+.viewer-info {
+  flex: none;
+  width: 360px;
+  overflow-y: auto;
+  background: var(--bg);
+  color: var(--text);
+  padding-bottom: 20px;
+}
+
+.viewer-info header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+}
+
+.viewer-info h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.info-caption {
+  display: block;
+  width: calc(100% - 40px);
+  margin: 8px 20px 12px;
+  padding: 8px 0;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: 1.4;
+  resize: none;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+textarea.info-caption:focus {
+  outline: none;
+  border-bottom-color: var(--accent);
+}
+
+.info-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  gap: 16px;
+  padding: 10px 20px;
+  align-items: start;
+}
+
+.info-row svg {
+  margin-top: 1px;
+  color: var(--muted);
+}
+
+.info-title {
+  overflow-wrap: anywhere;
+}
+
+.info-row small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.info-row a {
+  color: var(--accent);
+}
+
+.info-map {
+  height: 180px;
+  margin: 6px 20px 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--tile);
+  /* Leaflet's panes are numbered from 200 up; kept under the viewer's own layers. */
+  isolation: isolate;
+}
+
+@media (max-width: 760px) {
+  .viewer-info {
+    position: absolute;
+    inset: 0;
+    width: auto;
+    z-index: 2;
+  }
 }
 
 .nav {

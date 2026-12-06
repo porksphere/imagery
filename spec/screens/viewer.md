@@ -91,7 +91,23 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
 ## Differs by platform
 
 - **Android:** a Compose pager with a shared-element transition from the grid.
-- **Web:** arrow keys step, `f` favorites, Escape closes (none of them while a name is being typed
-  or a dialog is open). Add to album, Archive and Delete in the bar; in an album, Use as album cover
-  and Remove from album; in the Archive, Unarchive and Delete; in the Trash, Restore and Delete for
-  good.
+- **Web:** arrow keys step, `f` favorites, `i` shows the info, Escape closes (none of them while a
+  name is being typed or a dialog is open). Add to album, Archive and Delete in the bar; in an
+  album, Use as album cover and Remove from album; in the Archive, Unarchive and Delete; in the
+  Trash, Restore and Delete for good. The town the photo was taken in is under the date in the bar.
+  - **Zoom:** the wheel, or a pinch on a trackpad or a touch screen, about the pointer; a double
+    click in to 2.5x and back; a drag moves a photo larger than its space, and stops at its edges;
+    `+`, `-` and `0` from the keyboard. At rest a photo is its preview, never enlarged; past it the
+    photo's own file takes the preview's place where a browser can draw it (JPEG, PNG, WebP, GIF,
+    AVIF) and is larger, and the zoom goes on to two screen points a pixel, 4x at least. Each
+    photo starts at rest. A link's page zooms its preview, to 4x.
+  - **Info:** a panel beside the photo, 360pt wide, and over it in a window too narrow for both
+    (760pt); it stays up from one photo to the next and the next time the viewer opens. The
+    caption first, a field to type in ("Add a caption"), kept on leaving it or with Ctrl or ⌘ and
+    Enter, and put back by Escape; someone else's photo, or one in the trash, shows its caption
+    as text. Then the day and the time it was taken, with the zone its clock was in where the
+    photo says (as much of the date as is known: a month, a year); the file's name over its
+    megapixels, pixel size, length for a video, format and file size; the folder it is in, in the
+    library folder; the camera; and the place over a still map of it, with a link that opens
+    OpenStreetMap there. Not on a link's page. The lens and the exposure, which the iPhone reads
+    off its own copy, aren't the server's to give yet.
