@@ -10,6 +10,7 @@ import { toast, Toasts } from './toast.tsx'
 import { DropTarget, UploadButton, UploadTray } from './Uploads.tsx'
 import { onLinkUploads } from './upload.ts'
 import { Viewer, type ViewerItem } from './Viewer.tsx'
+import { Mark, Wordmark } from './Wordmark.tsx'
 
 type State = { kind: 'loading' } | { kind: 'gone'; title: string; detail: string } | { kind: 'locked' } | { kind: 'open'; view: ShareView }
 
@@ -59,7 +60,7 @@ export function SharePage({ token }: { token: string }) {
   if (state.kind === 'gone') {
     return (
       <main className="share-gone">
-        <span className="wordmark">Imagery</span>
+        <Wordmark />
         <h1>{state.title}</h1>
         <p>{state.detail}</p>
       </main>
@@ -104,7 +105,7 @@ function OpenShare({ token, view: v, reload }: { token: string; view: ShareView;
   return (
     <div className="share-page">
       <header className="bar">
-        <span className="wordmark">Imagery</span>
+        <Wordmark />
         <span className="spacer" />
         {v.joinable && (
           <button className="quiet icon labelled" onClick={() => setJoining(true)}>
@@ -303,6 +304,7 @@ function Unlock({ token, onUnlocked }: { token: string; onUnlocked: () => void }
   return (
     <main className="signin">
       <form onSubmit={submit}>
+        <Mark size={56} />
         <h1>Imagery</h1>
         <p className="hint">This album asks for a password.</p>
         <input type="password" autoFocus autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} />

@@ -20,6 +20,7 @@ import { StatusPill } from './StatusPill.tsx'
 import { Timeline } from './Timeline.tsx'
 import { Toasts } from './toast.tsx'
 import { DropTarget, UploadButton, UploadTray } from './Uploads.tsx'
+import { Wordmark } from './Wordmark.tsx'
 
 /** A partner's library shared with the account, once the sidebar has read who shares with it. */
 function PartnerPage({ userId, partners }: { userId: string; partners: ReturnType<typeof usePartners> }) {
@@ -75,7 +76,7 @@ export function App() {
         <button className="quiet icon menu-button" onClick={() => setDrawer(true)} aria-label="Albums and places">
           <Menu size={22} />
         </button>
-        <span className="wordmark">Imagery</span>
+        <Wordmark />
         <form
           className="search"
           role="search"
