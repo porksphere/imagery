@@ -10,8 +10,11 @@ Pod::Spec.new do |s|
   s.static_framework = true
 
   s.dependency 'ExpoModulesCore'
-  s.frameworks = 'Photos', 'PhotosUI', 'CryptoKit', 'BackgroundTasks', 'Security', 'MapKit', 'CoreLocation', 'ImageIO', 'CoreImage'
+  s.frameworks = 'Photos', 'PhotosUI', 'CryptoKit', 'BackgroundTasks', 'Security', 'MapKit', 'CoreLocation', 'ImageIO', 'CoreGraphics'
 
   s.source_files = '**/*.swift'
   s.swift_version = '5.9'
+  # The editor draws every pixel in Swift (EditMath): unoptimised, as a debug build would leave it,
+  # a picture takes seconds.
+  s.pod_target_xcconfig = { 'SWIFT_OPTIMIZATION_LEVEL' => '-O' }
 end

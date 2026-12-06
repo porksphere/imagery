@@ -1,16 +1,21 @@
-import CoreImage
+import CoreGraphics
 import Foundation
 import ImageIO
 import Photos
 
-/// A photo opened for editing: what the photo library hands over to edit, a smaller copy of it to
+/// A photo opened for editing: what the photo library hands over to edit, smaller copies of it to
 /// draw with, and the edit it was last saved with where that was Imagery's.
 final class EditBase {
   /// Kept for as long as the photo is open: the file it names is the library's to take back.
   let input: PHContentEditingInput
-  /// Upright, as large as the screen can show.
-  let preview: CIImage
-  let auto: [CIFilter]
+  /// Upright, as large as the screen can show. Never drawn on: every picture is made of a copy.
+  let preview: EditMath.Picture
+  /// Half that size, to draw while a control is moving.
+  let quick: EditMath.Picture
+  /// The photo's own longer side in its pixels: a copy is drawn as the photo will look at its size.
+  let longSide: Double
+  /// What Auto makes of the photo: as its last edit had it, where that had any.
+  let levels: EditMath.Levels
   let edit: PhotoEdit?
   /// Already edited, by Imagery or not: there is an original to go back to.
   let edited: Bool
@@ -18,13 +23,15 @@ final class EditBase {
   let over: Bool
 
   var size: CGSize {
-    preview.extent.size
+    CGSize(width: preview.width, height: preview.height)
   }
 
-  init(input: PHContentEditingInput, preview: CIImage, auto: [CIFilter], edit: PhotoEdit?, edited: Bool, over: Bool) {
+  init(input: PHContentEditingInput, preview: EditMath.Picture, quick: EditMath.Picture, longSide: Double, levels: EditMath.Levels, edit: PhotoEdit?, edited: Bool, over: Bool) {
     self.input = input
     self.preview = preview
-    self.auto = auto
+    self.quick = quick
+    self.longSide = longSide
+    self.levels = levels
     self.edit = edit
     self.edited = edited
     self.over = over
@@ -54,9 +61,9 @@ final class EditBase {
 enum EditSource {
   /// Posted on the main thread when a photo's picture has changed, with its `id`.
   static let changed = Notification.Name("ImageryPhotoEdited")
-  private static let previewSide: CGFloat = 2560
+  private static let previewSide = 2048
   /// The side of the copy Auto is worked out from, here and when saving.
-  private static let autoSide: CGFloat = 1024
+  private static let autoSide = 256
 
   private static func photo(_ localID: String) throws -> PHAsset {
     guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [localID], options: nil).firstObject else {
@@ -97,34 +104,34 @@ enum EditSource {
     }
   }
 
-  /// A copy of the picture no longer than `side`, upright.
-  private static func copy(_ url: URL, side: CGFloat) -> CIImage? {
-    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
-      return nil
-    }
-    let options: [CFString: Any] = [
-      kCGImageSourceCreateThumbnailFromImageAlways: true,
-      kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceThumbnailMaxPixelSize: side,
-      kCGImageSourceShouldCacheImmediately: true,
-    ]
-    guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-      return nil
-    }
-    return CIImage(cgImage: image)
+  /// What Auto makes of the photo, from a small copy of it: the same answer whenever it is asked.
+  private static func auto(_ source: CGImageSource) -> EditMath.Levels? {
+    EditRenderer.copy(source, side: autoSide).flatMap { EditRenderer.pixels($0) }.map(EditMath.autoLevels)
   }
 
   static func open(_ localID: String) async throws -> EditBase {
     let asset = try photo(localID)
     let input = try await request(asset)
-    guard let url = input.fullSizeImageURL, let preview = copy(url, side: previewSide), let measured = copy(url, side: autoSide) else {
+    guard let url = input.fullSizeImageURL, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+      let size = EditRenderer.size(source),
+      let copy = EditRenderer.copy(source, side: previewSide),
+      let preview = EditRenderer.pixels(copy),
+      let quick = EditRenderer.pixels(copy, width: max(1, (copy.width + 1) / 2), height: max(1, (copy.height + 1) / 2))
+    else {
       throw EditFailure("The photo couldn't be read.")
     }
-    let edit = input.adjustmentData.flatMap(reads)
+    var edit = input.adjustmentData.flatMap(reads)
+    guard let levels = edit?.levels ?? auto(source) else {
+      throw EditFailure("The photo couldn't be read.")
+    }
+    // The levels are the photo's, not the screen's: the screen hands an edit back without them.
+    edit?.levels = nil
     return EditBase(
       input: input,
       preview: preview,
-      auto: EditRenderer.autoFilters(for: measured),
+      quick: quick,
+      longSide: Double(max(size.width, size.height)),
+      levels: levels,
       edit: edit,
       edited: asset.hasAdjustments,
       over: edit == nil && asset.hasAdjustments
@@ -136,12 +143,14 @@ enum EditSource {
   static func save(_ localID: String, edit dictionary: [String: Any]) async throws -> Bool {
     let asset = try photo(localID)
     let input = try await request(asset)
-    guard let url = input.fullSizeImageURL, let source = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) else {
+    guard let url = input.fullSizeImageURL, let source = CGImageSourceCreateWithURL(url as CFURL, nil), let size = EditRenderer.size(source) else {
       throw EditFailure("The photo couldn't be read.")
     }
+    let last = input.adjustmentData.flatMap(reads)
     var edit = PhotoEdit(dictionary)
-    edit.over = input.adjustmentData.flatMap(reads) == nil && asset.hasAdjustments
-    let auto = edit.amount("auto") > 0 ? copy(url, side: autoSide).map(EditRenderer.autoFilters(for:)) ?? [] : []
+    edit.over = last == nil && asset.hasAdjustments
+    // The editor showed Auto as the photo's last edit had it, where that had any.
+    edit.levels = edit.amount("auto") > 0 ? last?.levels ?? auto(source) : nil
 
     let output = PHContentEditingOutput(contentEditingInput: input)
     output.adjustmentData = PHAdjustmentData(
@@ -149,14 +158,17 @@ enum EditSource {
       formatVersion: PhotoEdit.formatVersion,
       data: try JSONSerialization.data(withJSONObject: edit.dictionary)
     )
-    let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
-    try EditRenderer.queue.sync {
-      try EditRenderer.context.writeJPEGRepresentation(
-        of: EditRenderer.output(source, edit: edit, auto: auto),
-        to: output.renderedContentURL,
-        colorSpace: source.colorSpace ?? EditRenderer.display,
-        options: [quality: 0.93]
-      )
+    let written = EditRenderer.queue.sync { () -> Bool in
+      // The whole photo, upright. Its decoded copy is let go of before the edit is drawn: a large
+      // photo is held several times over as it is.
+      let whole = EditRenderer.copy(source, side: max(size.width, size.height)).flatMap { EditRenderer.pixels($0) }
+      guard let whole else {
+        return false
+      }
+      return EditRenderer.write(EditMath.rendered(whole, edit.math, edit.levels ?? EditMath.Levels()), to: output.renderedContentURL, like: source)
+    }
+    guard written else {
+      throw EditFailure("The edit couldn't be drawn.")
     }
     return try await change(localID) {
       PHAssetChangeRequest(for: asset).contentEditingOutput = output

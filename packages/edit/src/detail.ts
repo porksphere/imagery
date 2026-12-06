@@ -1,4 +1,5 @@
 import type { Pixels } from './color.ts'
+import { round } from './maths.ts'
 
 /** The adjustments that work on a pixel's neighbours: each 0 to 1. */
 export interface Detail {
@@ -78,7 +79,7 @@ function boxes(sigma: number): number[] {
   const ideal = Math.sqrt((12 * sigma * sigma) / 3 + 1)
   let lower = Math.floor(ideal)
   if (lower % 2 === 0) lower--
-  const m = Math.round((12 * sigma * sigma - 3 * lower * lower - 12 * lower - 9) / (-4 * lower - 4))
+  const m = round((12 * sigma * sigma - 3 * lower * lower - 12 * lower - 9) / (-4 * lower - 4))
   return [0, 1, 2].map((i) => (i < m ? lower : lower + 2))
 }
 

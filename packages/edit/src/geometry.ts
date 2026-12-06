@@ -1,3 +1,4 @@
+import { cos, round, sin } from './maths.ts'
 import { type CropFrame, type PhotoEdit, type Size, turnedSize } from './recipe.ts'
 
 /**
@@ -24,8 +25,8 @@ export function frameOf(crop: Crop, bounds: Size): CropFrame {
 
 /** Half the width and height of the upright box around the turned rectangle. */
 function halfBox(crop: Crop, angle: number): Size {
-  const c = Math.abs(Math.cos(angle))
-  const s = Math.abs(Math.sin(angle))
+  const c = Math.abs(cos(angle))
+  const s = Math.abs(sin(angle))
   return { width: (crop.width * c + crop.height * s) / 2, height: (crop.width * s + crop.height * c) / 2 }
 }
 
@@ -102,7 +103,7 @@ export function carried(crop: Crop, from: PhotoEdit, to: PhotoEdit, photo: Size)
 
 /** A point turned clockwise as it is seen, where y runs down. */
 export function turn(x: number, y: number, angle: number): [number, number] {
-  return [x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle)]
+  return [x * cos(angle) - y * sin(angle), x * sin(angle) + y * cos(angle)]
 }
 
 function mixed(from: Crop, to: Crop, by: number): Crop {
@@ -156,5 +157,5 @@ export function cropIn(edit: PhotoEdit, photo: Size): Crop {
 /** How large the photo is once an edit has cropped it. */
 export function editedSize(edit: PhotoEdit, photo: Size): Size {
   const crop = cropIn(edit, photo)
-  return { width: Math.max(1, Math.round(crop.width)), height: Math.max(1, Math.round(crop.height)) }
+  return { width: Math.max(1, round(crop.width)), height: Math.max(1, round(crop.height)) }
 }

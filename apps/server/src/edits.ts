@@ -3,24 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import sharp from 'sharp'
 import type { EditOpened } from '@imagery/contracts'
 import { isEditedCopy } from '@imagery/contracts/files'
-import {
-  type AutoLevels,
-  autoLevels,
-  cropOf,
-  cropRect,
-  cutTurned,
-  cutUpright,
-  draw,
-  isNeutral,
-  movedInside,
-  NO_AUTO,
-  type PhotoEdit,
-  type Pixels,
-  radians,
-  readEdit,
-  readKept,
-  writeKept,
-} from '@imagery/edit'
+import { type AutoLevels, autoLevels, isNeutral, NO_AUTO, type PhotoEdit, type Picture, readEdit, readKept, rendered, writeKept } from '@imagery/edit'
 import { HttpError } from './auth.ts'
 import type { Db } from './db.ts'
 import { uuidv7 } from './ids.ts'
@@ -40,6 +23,8 @@ interface Opened {
   edit: PhotoEdit | null
   over: boolean
   base: string
+  /** What Auto made of the photo when the edit that is taken up again was drawn. */
+  levels?: AutoLevels
 }
 
 interface Small {
@@ -104,7 +89,7 @@ export class Edits {
     const base = rendition.checksum ?? checksum
     const kept = adjustments ? readKept(await readFile(toAbs(this.#library.root, adjustments.path), 'utf8').catch(() => '')) : null
     // One drawn here from the original is drawn from it again; any other is a picture to start from.
-    if (kept && !kept.over) return { source: original, original, edit: kept.edit, over: false, base }
+    if (kept && !kept.over) return { source: original, original, edit: kept.edit, over: false, base, levels: kept.levels }
     return { source: rendition, original, edit: null, over: true, base }
   }
 
@@ -134,7 +119,7 @@ export class Edits {
     return this.#inTurn(async () => {
       const opened = await this.#opened(assetId)
       const small = await this.#small(assetId, opened.source)
-      return { edit: opened.edit, over: opened.over, base: opened.base, width: small.width, height: small.height, auto: small.auto }
+      return { edit: opened.edit, over: opened.over, base: opened.base, width: small.width, height: small.height, auto: opened.levels ?? small.auto }
     })
   }
 
@@ -154,7 +139,9 @@ export class Edits {
       if (opened.base !== base) throw new HttpError(409, CHANGED)
       const folder = this.#library.folderOf(assetId)
       if (folder === null) throw new HttpError(409, 'the photo is no longer in the library')
-      const drawn = await this.#draw(assetId, opened.source, edit)
+      // The editor showed Auto as the photo's last edit had it, where that had any.
+      const levels = (edit.adjust.auto ?? 0) > 0 ? (opened.levels ?? (await this.#small(assetId, opened.source)).auto) : undefined
+      const drawn = await this.#draw(assetId, opened.source, edit, levels ?? NO_AUTO)
 
       const id = uuidv7()
       // Beside the photo under names the scanner ignores, then renamed into place.
@@ -166,7 +153,7 @@ export class Edits {
         await this.#processing.exiftool
           .write(picture, {}, ['-TagsFromFile', toAbs(this.#library.root, opened.original.path), '-all:all', '-Orientation=', '-overwrite_original'])
           .catch(() => {})
-        await writeFile(recipe, writeKept({ edit, over: opened.over }, new Date()))
+        await writeFile(recipe, writeKept({ edit, over: opened.over, levels }, new Date()))
         const files = [
           { role: 'rendition' as const, from: picture, name: 'edit.jpg', checksum: await sha256File(picture) },
           { role: 'adjustments' as const, from: recipe, name: 'edit.AAE', checksum: await sha256File(recipe) },
@@ -182,43 +169,20 @@ export class Edits {
     })
   }
 
-  /** The photo as the edit leaves it, its colours as sRGB bytes. */
-  async #draw(assetId: string, source: FileRow, edit: PhotoEdit): Promise<{ pixels: Pixels; width: number; height: number }> {
-    const auto = (edit.adjust.auto ?? 0) > 0 ? (await this.#small(assetId, source)).auto : NO_AUTO
+  /** The photo as the edit leaves it, its colours as sRGB bytes: all of it is the package's to draw, from the photo the way up it is seen. */
+  async #draw(assetId: string, source: FileRow, edit: PhotoEdit, auto: AutoLevels): Promise<Picture> {
     const input = await this.#processing.decodable(toAbs(this.#library.root, source.path), assetId)
-    // Flipped, then turned: sharp mirrors before it rotates whichever is asked for first, after the way up the file says it is.
-    const turned = await sharp(input, { failOn: 'none' })
-      .autoOrient()
-      .flop(edit.flip)
-      .rotate(edit.turns * 90)
-      .removeAlpha()
-      .toColourspace('srgb')
-      .raw()
-      .toBuffer({ resolveWithObject: true })
-    if (turned.info.channels !== 3) throw new HttpError(415, "this kind of photo can't be edited here")
-    const bounds = { width: turned.info.width, height: turned.info.height }
-    const angle = radians(edit.straighten)
-    const crop = movedInside(cropOf(edit.crop, bounds), bounds, angle)
-    let pixels: Pixels
-    let width: number
-    let height: number
-    if (angle === 0) {
-      const rect = cropRect(crop, bounds.width, bounds.height)
-      pixels = cutUpright(turned.data, bounds.width, 3, rect)
-      width = rect.width
-      height = rect.height
-    } else {
-      width = Math.max(1, Math.round(crop.width))
-      height = Math.max(1, Math.round(crop.height))
-      pixels = new Uint8Array(width * height * 3)
-      await unhurried(cutTurned(turned.data, bounds.width, bounds.height, 3, crop, angle, pixels, width, height))
-    }
-    await unhurried(draw(pixels, width, height, 3, edit.adjust, auto, 1, Math.max(bounds.width, bounds.height)))
-    return { pixels, width, height }
+    const photo = await sharp(input, { failOn: 'none' }).autoOrient().removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true })
+    if (photo.info.channels !== 3) throw new HttpError(415, "this kind of photo can't be edited here")
+    return unhurried(rendered(photo.data, photo.info.width, photo.info.height, 3, edit, auto))
   }
 }
 
 /** Runs work that gives way between its steps, letting everything else the server does in between them. */
-async function unhurried(steps: Generator<void>): Promise<void> {
-  for (const _ of steps) await new Promise((resolve) => setImmediate(resolve))
+async function unhurried<T>(steps: Generator<void, T>): Promise<T> {
+  for (;;) {
+    const step = steps.next()
+    if (step.done) return step.value
+    await new Promise((resolve) => setImmediate(resolve))
+  }
 }

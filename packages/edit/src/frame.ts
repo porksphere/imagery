@@ -1,5 +1,6 @@
 import type { Pixels } from './color.ts'
 import type { Crop } from './geometry.ts'
+import { cos as cosOf, round, sin as sinOf } from './maths.ts'
 
 const ROWS = 64
 
@@ -12,8 +13,8 @@ const ROWS = 64
  * It gives way after every few rows, so a server can do other things between them.
  */
 export function* cutTurned(photo: Pixels, width: number, height: number, channels: number, crop: Crop, angle: number, out: Pixels, outWidth: number, outHeight: number): Generator<void> {
-  const cos = Math.cos(angle)
-  const sin = Math.sin(angle)
+  const cos = cosOf(angle)
+  const sin = sinOf(angle)
   const wx = new Float64Array(4)
   const wy = new Float64Array(4)
   const cols = new Int32Array(4)
@@ -60,10 +61,10 @@ function weights(t: number, into: Float64Array): void {
 
 /** Where an upright crop's pixels are in the turned photo: whole pixels, inside it. */
 export function cropRect(crop: Crop, width: number, height: number): { left: number; top: number; width: number; height: number } {
-  const w = Math.min(width, Math.max(1, Math.round(crop.width)))
-  const h = Math.min(height, Math.max(1, Math.round(crop.height)))
-  const left = Math.min(width - w, Math.max(0, Math.round(crop.x - w / 2)))
-  const top = Math.min(height - h, Math.max(0, Math.round(crop.y - h / 2)))
+  const w = Math.min(width, Math.max(1, round(crop.width)))
+  const h = Math.min(height, Math.max(1, round(crop.height)))
+  const left = Math.min(width - w, Math.max(0, round(crop.x - w / 2)))
+  const top = Math.min(height - h, Math.max(0, round(crop.y - h / 2)))
   return { left, top, width: w, height: h }
 }
 

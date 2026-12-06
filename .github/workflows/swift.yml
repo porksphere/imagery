@@ -2,11 +2,15 @@ name: swift
 
 # The editor's Swift that needs nothing of Expo, compiled on its own against the iOS SDK. A couple
 # of minutes, where the app's build is a quarter of an hour: nothing else here has a Swift compiler.
+# And the arithmetic an edit is drawn with (EditMath), built for this Mac and run against the
+# pictures packages/edit says every edit makes: a byte apart from them fails.
 
 on:
   push:
     paths:
       - apps/mobile/modules/imagery-media/ios/**
+      - apps/mobile/modules/imagery-media/vectors/**
+      - packages/edit/vectors.json
       - .github/workflows/swift.yml
 
 jobs:
@@ -20,4 +24,15 @@ jobs:
           set -euo pipefail
           SDK="$(xcrun --sdk iphoneos --show-sdk-path)"
           xcrun --sdk iphoneos swiftc -typecheck -swift-version 5 -target arm64-apple-ios26.0 -sdk "$SDK" \
-            PhotoEdit.swift EditRenderer.swift EditSource.swift EditCanvas.swift
+            EditMath.swift PhotoEdit.swift EditRenderer.swift EditSource.swift EditCanvas.swift
+
+  vectors:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Draw every edit packages/edit draws, and compare
+        working-directory: apps/mobile/modules/imagery-media
+        run: |
+          set -euo pipefail
+          xcrun swiftc -O -swift-version 5 ios/EditMath.swift vectors/main.swift -o "$RUNNER_TEMP/edit-vectors"
+          "$RUNNER_TEMP/edit-vectors" ../../../../packages/edit/vectors.json time

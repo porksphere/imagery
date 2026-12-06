@@ -21,9 +21,11 @@ that builds something on it, or takes something off.
 - `packages/takeout`: reads a Google Takeout, its zips or the folder they were extracted to, and
   imports it through the server's public API, which is all it uses (docs/IMPORTING.md). The web's
   Import page runs it in a worker.
-- `packages/edit`: the web's photo editor without its screen: what an edit is set to, the crop's
-  geometry, and every adjustment drawn pixel by pixel. The server saves with it and the browser
-  previews with it, so the two draw alike. The server imports it, so erasable syntax only.
+- `packages/edit`: the photo editor without its screens: what an edit is set to, the crop's
+  geometry, and every adjustment drawn pixel by pixel. The server saves with it, the browser
+  previews with it, and the iPhone draws with the same again in Swift
+  (`apps/mobile/modules/imagery-media/ios/EditMath.swift`). The server imports it, so erasable
+  syntax only.
 - `spec/`: a spec per screen, and the parity list.
 
 # Rules the code depends on
@@ -44,6 +46,12 @@ that builds something on it, or takes something off.
 - **Migrations are only ever added at the end,** the server's and the phone's alike: every database
   out there has run the ones before. A test holds each list by its hashes; a new migration adds
   its own to it.
+- **An edit is drawn by one arithmetic, written twice.** `packages/edit` and `EditMath.swift` make
+  the same bytes of the same pixels and the same edit, and `packages/edit/vectors.json` holds both
+  to it: a change to what is drawn is made in both, in the same order of sums, and the file made
+  again (`bun run --filter @imagery/edit vectors`). Neither calls its language's own `pow`, `exp`,
+  `log`, `sin`, `cos` or `round`, which differ in their last digit from one engine to the next
+  (`maths.ts`). The Swift is only compiled and run in CI (`swift.yml`), on a push that touches it.
 
 # Comments
 

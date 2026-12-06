@@ -396,9 +396,12 @@ is what is shown, and the original stays beside it to go back to. Built on the s
   form under a name of Imagery's own (`com.porksphere.imagery.edit.server`). So the editor opens
   on an edit as it was left and draws from the original again, even after the database is
   rebuilt: the scan files the `.AAE` with its photo as it does an iPhone's. The names in it keep
-  their meaning for good (`packages/edit`).
+  their meaning for good (`packages/edit`). With them is what Auto made of the photo when the
+  edit was drawn (`levels`), for an edit that has any Auto: it is read off the picture, so an
+  edit taken up again is drawn with what it was drawn with, not read afresh.
 - **Only an edit drawn here is taken up again.** The iPhone's editor has the same controls and
-  draws them with Core Image, not alike enough to hand one's settings to the other. An edit from
+  draws them with the same arithmetic (ARCHITECTURE.md → Where the app is now), but keeps its edit
+  in the photo library's adjustment data, which nothing here reads yet. An edit from
   an iPhone, or from any other program, is a picture to start from: the web's editor opens that
   picture, what is changed is drawn over it, and the file says so (`over`), which makes the
   result a picture to start from in its turn. Revert takes everything off, as ever.

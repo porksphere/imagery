@@ -1,3 +1,5 @@
+import { ln, pow, round } from './maths.ts'
+
 /** A picture's pixels, a byte for each of `channels` colours of each pixel, a row after another. */
 export type Pixels = Uint8Array | Uint8ClampedArray
 
@@ -19,8 +21,13 @@ const LIT = 1024
 const TONE = 4096
 const EDGE = 1024
 
-const decode = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
-const encode = (l: number) => (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055)
+const decode = (v: number) => (v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4))
+const encode = (l: number) => (l <= 0.0031308 ? l * 12.92 : 1.055 * pow(l, 1 / 2.4) - 0.055)
+/** Where table `i` of `size` is on the scale of light: its root is what is evenly spaced. */
+const lightAt = (i: number, size: number) => {
+  const root = (i / (size - 1)) * TOP
+  return root * root
+}
 
 /** Everything the adjustments do to a pixel's colour, worked out once for a picture. */
 export interface ColorPlan {
@@ -91,12 +98,12 @@ export function colors(adjust: Record<string, number>): boolean {
  */
 export function colorPlan(adjust: Record<string, number>, auto: AutoLevels = NO_AUTO): ColorPlan {
   const autoAmount = Math.max(0, amount(adjust, 'auto'))
-  const exposure = 2 ** (amount(adjust, 'exposure') * 1.5)
+  const exposure = pow(2, amount(adjust, 'exposure') * 1.5)
   const span = Math.max(0.05, auto.high - auto.low)
   const light = new Float32Array(256)
   for (let i = 0; i < 256; i++) {
     let v = i / 255
-    if (autoAmount > 0) v += autoAmount * (clamp((v - auto.low) / span, 0, 1) ** auto.gamma - v)
+    if (autoAmount > 0) v += autoAmount * (pow(clamp((v - auto.low) / span, 0, 1), auto.gamma) - v)
     light[i] = decode(v) * exposure
   }
 
@@ -110,14 +117,15 @@ export function colorPlan(adjust: Record<string, number>, auto: AutoLevels = NO_
     lit = new Float32Array(LIT)
     const lift = shadows * (shadows > 0 ? 0.7 : 0.6)
     for (let i = 0; i < LIT; i++) {
-      const y = ((i / (LIT - 1)) * TOP) ** 2
+      const y = lightAt(i, LIT)
       if (y <= 0 || y >= 1) {
         lit[i] = 1
         continue
       }
       // Black stays black and white white: the dark tones are lifted in proportion, and the light ones drawn down short of white.
       let p = encode(y)
-      p *= 1 + lift * (1 - p) ** 3
+      const q = 1 - p
+      p *= 1 + lift * (q * q * q)
       p -= held * 1.55 * p * p * p * (1 - p)
       lit[i] = decode(p) / y
     }
@@ -146,7 +154,7 @@ export function colorPlan(adjust: Record<string, number>, auto: AutoLevels = NO_
   const contrast = 1 + 0.35 * amount(adjust, 'contrast') + 0.06 * brilliance
   const tone = new Float32Array(TONE)
   for (let i = 0; i < TONE; i++) {
-    const v = curve(encode(((i / (TONE - 1)) * TOP) ** 2)) * gain + bias
+    const v = curve(encode(lightAt(i, TONE))) * gain + bias
     tone[i] = ((v - 0.5) * contrast + 0.5) * 255
   }
 
@@ -280,7 +288,7 @@ export function autoLevels(pixels: Pixels, width: number, height: number, channe
   const high = Math.max(at(0.995), 0.75)
   const middle = clamp((at(0.5) - low) / (high - low), 0, 1)
   // The middle of the tones is taken half way to where a well lit picture has it.
-  const gamma = middle > 0.02 && middle < 0.98 ? clamp(Math.log((middle + 0.46) / 2) / Math.log(middle), 0.7, 1.4) : 1
-  const round = (n: number) => Math.round(n * 10000) / 10000
-  return { low: round(low), high: round(high), gamma: round(gamma) }
+  const gamma = middle > 0.02 && middle < 0.98 ? clamp(ln((middle + 0.46) / 2) / ln(middle), 0.7, 1.4) : 1
+  const kept = (n: number) => round(n * 10000) / 10000
+  return { low: kept(low), high: kept(high), gamma: kept(gamma) }
 }

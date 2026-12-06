@@ -23,6 +23,10 @@ export function* draw(pixels: Pixels, width: number, height: number, channels: n
   if (detail) yield* refine(pixels, width, height, channels, detail, perPixel, longSide)
 }
 
-export function finish(steps: Generator<void>): void {
-  for (const _ of steps);
+/** Runs work that gives way between its steps straight through, and hands back what it made. */
+export function finish<T>(steps: Generator<void, T>): T {
+  for (;;) {
+    const step = steps.next()
+    if (step.done) return step.value
+  }
 }

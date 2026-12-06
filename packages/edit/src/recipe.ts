@@ -9,8 +9,9 @@ export interface CropFrame {
 /**
  * An edit of a photo: what its editor's controls are set to. It is kept beside the photo, so a
  * name here keeps its meaning for good, and a new adjustment is a new name. The iPhone's editor
- * holds the same names (apps/mobile/src/core/edit.ts, PhotoEdit.swift) and draws them with Core
- * Image; an edit kept here is one this package drew, and only such a one is taken up again.
+ * holds the same names (apps/mobile/src/core/edit.ts, PhotoEdit.swift) and draws them as this
+ * package does (EditMath.swift), but keeps its edit in the photo library: the one taken up again
+ * here is one the server drew.
  */
 export interface PhotoEdit {
   /** Each adjustment by name, -100 to 100 (0 to 100 for one that only goes one way); absent at 0. */

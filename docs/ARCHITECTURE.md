@@ -452,12 +452,13 @@ changed; the list never crosses to JavaScript and back, and the grid keeps the p
 where it was. Only an album, the photo library's own, is still read from PhotoKit and handed over.
 
 The editor (`spec/screens/editor.md`) is split the same way. The photo is the media kit's
-(`EditCanvas` in `modules/imagery-media`): Core Image draws it with the edit as the controls move,
-from a copy sized for the screen and on a queue of its own, only the newest edit drawn when they
-come faster than it draws; in Crop it owns the box and the gestures, since the box has to stay
-inside a photo that is turned and tilted under it, at the finger's own pace. It saves through
-PhotoKit as Photos does, the original kept and the edit written beside it as adjustment data
-(`EditSource.swift`), so backup sees it as it sees an edit made in Photos. Everything around the
+(`EditCanvas` in `modules/imagery-media`): it is drawn with the edit as the controls move, from
+copies sized for the screen (a smaller one while a control moves, the larger once it rests) and on
+a queue of its own, only the newest edit drawn when they come faster than it draws; in Crop it
+owns the box and the gestures, since the box has to stay inside a photo that is turned and tilted
+under it, at the finger's own pace. It saves through PhotoKit as Photos does, the original kept
+and the edit written beside it as adjustment data (`EditSource.swift`), so backup sees it as it
+sees an edit made in Photos. Everything around the
 photo is TypeScript (`src/components/Editor.tsx`): the bar, the modes, the dials, the rulers, and
 the edit itself (`src/core/edit.ts`), which is handed to the canvas as a prop. The strip of dials
 and the ruler go only where a finger takes them: each reads its value when it is made and never
@@ -466,11 +467,30 @@ finger. An edit's names, of its adjustments, are kept with the photo for good, s
 and never changed (`PhotoEdit.swift`). The Swift that knows nothing of Expo is typechecked on its own in CI
 in a couple of minutes (`.github/workflows/swift.yml`), ahead of the app's build.
 
-The web's editor has no native kit to draw with, so its drawing is a package (`packages/edit`):
-plain TypeScript over pixels, which the browser runs on a small copy as the sliders move and the
-server runs on the original when the edit is saved ([LIBRARY.md](LIBRARY.md) → Editing and
-deleting from Imagery). One implementation, so the preview and the saved photo can't drift apart.
-It is not the iPhone's renderer, and neither editor takes up the other's edits with their controls.
+What an edit draws is one arithmetic, on every platform: the same edit of the same pixels is the
+same picture, byte for byte. `packages/edit` is its definition, plain TypeScript over sRGB bytes,
+which the browser runs on a small copy as the sliders move and the server runs on the original
+when the edit is saved ([LIBRARY.md](LIBRARY.md) → Editing and deleting from Imagery). The
+iPhone's is the package again in Swift, line for line (`EditMath.swift`), and nothing of Apple's:
+Core Image drew the first editor, and its filters are nobody else's to reproduce. Three things
+keep them alike:
+
+- **Nothing is left to a library that rounds its own way.** A power, a logarithm, a sine and a
+  rounding differ in their last digit between JavaScript engines, and between those and Swift, so
+  both sides work them from sums and products in a set order (`maths.ts`); everything else is
+  doubles, square roots and whole numbers, which every processor works alike.
+- **A file of pictures holds both to it** (`packages/edit/vectors.json`): small pictures, edits of
+  them through every adjustment, turn, crop and tilt, and the picture each makes. The package's
+  test makes the file again and compares; CI builds `EditMath` on a Mac and draws every one
+  (`modules/imagery-media/vectors`, `.github/workflows/swift.yml`). A byte apart fails either.
+- **What Auto made of the photo is kept with the edit** (`levels`), since it is read off the
+  picture: whoever draws the edit again uses what it was drawn with.
+
+What is not shared is on either side of the arithmetic: reading the photo's file into pixels and
+writing the JPEG are each platform's own (ImageIO on the iPhone, libvips on the server), and two
+decoders can differ by a level in a pixel. And each editor still opens only its own edits with
+their controls: the iPhone's is kept in the photo library's adjustment data, which the server
+doesn't read yet.
 
 A server photo's grid id is `imagery://<asset id>?v=<version>`. Its ThumbHash, about 25 bytes,
 comes with the feed and is painted at once (`ThumbHash.swift`, the reference decoder ported and

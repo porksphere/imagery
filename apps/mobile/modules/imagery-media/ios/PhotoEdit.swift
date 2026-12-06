@@ -4,9 +4,14 @@ import Foundation
 /// An edit of a photo as the editor's screen holds it, and as it is kept with the photo in the
 /// photo library (JSON, in the adjustment data) so the editor can take it up again. The names and
 /// what each means are fixed once a photo has been saved with them: a new adjustment is a new name.
+/// What they mean is what `EditMath` draws, the same as the server and a browser draw.
 struct PhotoEdit: Equatable {
   static let formatIdentifier = "com.porksphere.imagery.edit"
-  static let formatVersion = "1"
+  /// 1 was drawn with Core Image's own filters, which no other renderer has: such an edit is not
+  /// taken up again, and the picture it made is edited over like another app's.
+  static let formatVersion = "2"
+  /// The adjustments that only go one way, from 0.
+  private static let oneWay: Set<String> = ["auto", "sharpness", "definition", "noiseReduction"]
 
   /// Each adjustment by name, -100 to 100 (0 to 100 for those that only go one way); 0 where absent.
   var adjust: [String: Double] = [:]
@@ -20,14 +25,20 @@ struct PhotoEdit: Equatable {
   /// Made over another app's edit, whose picture was all there was to start from: it can't be
   /// taken up again, since Photos would hand back the original it was never made from.
   var over = false
+  /// What Auto made of the photo when a saved edit was drawn: an edit taken up again is drawn with
+  /// the same. Only a saved edit has them; the screen never does.
+  var levels: EditMath.Levels?
 
   init() {}
 
   init(_ dictionary: [String: Any]) {
     if let values = dictionary["adjust"] as? [String: Any] {
       for (name, value) in values {
-        if let number = Self.number(value), number != 0 {
-          adjust[name] = max(-100, min(100, number))
+        if let number = Self.number(value) {
+          let amount = max(Self.oneWay.contains(name) ? 0 : -100, min(100, number))
+          if amount != 0 {
+            adjust[name] = amount
+          }
         }
       }
     }
@@ -42,6 +53,12 @@ struct PhotoEdit: Equatable {
     turns = ((Int(Self.number(dictionary["turns"]) ?? 0) % 4) + 4) % 4
     flip = (dictionary["flip"] as? Bool) ?? false
     over = (dictionary["over"] as? Bool) ?? false
+    if let kept = dictionary["levels"] as? [String: Any],
+      let low = Self.number(kept["low"]), let high = Self.number(kept["high"]), let gamma = Self.number(kept["gamma"]),
+      low >= 0, high <= 1, high > low, gamma > 0, gamma < 10
+    {
+      levels = EditMath.Levels(low: low, high: high, gamma: gamma)
+    }
   }
 
   init?(json: Data) {
@@ -52,8 +69,8 @@ struct PhotoEdit: Equatable {
   }
 
   var dictionary: [String: Any] {
-    [
-      "v": 1,
+    var made: [String: Any] = [
+      "v": 2,
       "adjust": adjust,
       "crop": Self.frame(crop),
       "straighten": straighten,
@@ -61,6 +78,24 @@ struct PhotoEdit: Equatable {
       "flip": flip,
       "over": over,
     ]
+    if let levels {
+      made["levels"] = ["low": levels.low, "high": levels.high, "gamma": levels.gamma]
+    }
+    return made
+  }
+
+  /// The edit as `EditMath` draws it.
+  var math: EditMath.Edit {
+    var made = EditMath.Edit()
+    made.adjust = adjust
+    made.cropX = Double(crop.origin.x)
+    made.cropY = Double(crop.origin.y)
+    made.cropWidth = Double(crop.width)
+    made.cropHeight = Double(crop.height)
+    made.straighten = straighten
+    made.turns = turns
+    made.flip = flip
+    return made
   }
 
   static func frame(_ crop: CGRect) -> [String: Double] {

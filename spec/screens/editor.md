@@ -68,9 +68,29 @@ built in CI and not yet checked on one.
   library hands over: Imagery's edit goes on top of it, and Revert to Original takes both off.
 
 Limits, for now: an edited Live Photo is saved as a still, until it is reverted; an HDR photo's
-extra range is not kept in the edit; the preview is drawn from a copy 2560 pixels long, so a tight
-crop looks softer here than the photo saved from the full original will. Videos, and photos only on
-the server, are not edited here yet: the button is dim for them.
+extra range is not kept in the edit, and colours wider than sRGB (an iPhone's are Display P3) are
+narrowed to it, as on the web; the picture while editing is drawn from a copy 2048 pixels long,
+and one half that while a control moves, so a tight crop looks softer here than the photo saved
+from the full original will. A photo is held several times over while it is saved (some 700 MB
+for one of 48 megapixels that is turned, tilted and sharpened). An edit saved by a build from
+before the editors drew alike opens as another app's does, a picture to edit over. Videos, and
+photos only on the server, are not edited here yet: the button is dim for them.
+
+## Drawn alike
+
+The same edit of the same photo is the same picture on the iPhone and on the web: every
+adjustment, the crop, the tilt, the turns and the flip are one arithmetic, written twice
+(`packages/edit`, and `EditMath.swift` on the iPhone) and held together by a file of pictures both
+must make byte for byte (docs/ARCHITECTURE.md → Where the app is now). So:
+
+- **Auto is Imagery's own** on both: it reads how light the photo's tones are and sets its black,
+  its white and its middle from that. It is not Apple's auto-enhance, which only Apple's code can
+  draw. What it found is kept with the edit and used again when the edit is reopened.
+- **Each platform still reads the photo's file and writes the JPEG itself**, so two saved files
+  of the same edit can differ by a level in a pixel, and by what their JPEG encoders do. Auto,
+  read off those pixels, can come out a hair apart for the same reason.
+- **The picture while editing** is a smaller copy on both, drawn as the photo will look at that
+  size; the saved photo is the one held to the byte.
 
 ## Still rough
 
@@ -93,9 +113,14 @@ Reworked, to check:
 
 Not looked at since that first try, so still suspect:
 
-- How far the photo trails the ruler. Every step draws the 2560 pixel copy again and reads it back
-  as a bitmap. If it lags: a smaller copy while the ruler moves and the full one when it rests, or
-  drawing straight into a Metal layer.
+- How far the photo trails the ruler. Every step is drawn by the processor now, not the graphics
+  chip: a copy 1024 pixels long while the ruler moves and the 2048 one once it has rested for an
+  eighth of a second. Timed only on a Linux machine with four cores (12ms for colour and 33ms with
+  the detail adjustments on the small copy, 47ms and 119ms on the large). If it lags on a phone:
+  a smaller copy still, or the colour tables drawn by Metal with the same numbers.
+- Saving a large photo: how long it takes (half a second for 12 megapixels on that machine), and
+  that a 48 megapixel one fits in memory.
+- The step from the small copy to the large one when a control rests: whether it shows.
 - A fling along the dials makes a new ruler (a hundred marks) for each dial it passes. If the
   strip hitches: one ruler kept and moved, not a new one.
 - The bar swaps all its items the first time anything changes (Done lights up, Reset comes on):
@@ -152,8 +177,9 @@ Not looked at since that first try, so still suspect:
     saved photo will. A moving slider is drawn small at once and in full when it rests.
   - **A photo edited somewhere else** (on an iPhone, in another program) opens as that edit, with
     a line saying so; what is changed is drawn over it, and Revert takes both off. Each editor
-    opens only its own edits with their controls: the iPhone's draws the same names with Core
-    Image, not alike enough to hand one's settings to the other.
+    opens only its own edits with their controls, though the two draw alike (*Drawn alike*,
+    above): the iPhone's edit is kept in the phone's own adjustment data, which the server
+    doesn't read yet.
   - **States:** a spinner on black until the photo is in; couldn't open says why and goes back to
     the viewer; Saving… over the photo with the controls still; couldn't save says why and the
     editor stays as it was (one reason: the photo was changed somewhere else while it was being

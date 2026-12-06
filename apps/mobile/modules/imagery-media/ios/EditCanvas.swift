@@ -1,4 +1,3 @@
-import CoreImage
 import UIKit
 
 /// The photo in the editor: drawn with the edit as its controls move, and in Crop the box over it,
@@ -53,6 +52,9 @@ final class EditCanvas: UIView, UIGestureRecognizerDelegate {
   private var requested: Job?
   private var shown: Job?
   private var rendering = false
+  /// The picture drawn at its full size, once the controls have been still for a moment.
+  private var sharpening: DispatchWorkItem?
+  private static let stillFor = 0.12
 
   private let picture = UIView()
   private let shades = [UIView(), UIView(), UIView(), UIView()]
@@ -185,6 +187,8 @@ final class EditCanvas: UIView, UIGestureRecognizerDelegate {
     base = nil
     requested = nil
     shown = nil
+    sharpening?.cancel()
+    sharpening = nil
     picture.layer.contents = nil
     guard let id = assetID else {
       return
@@ -251,41 +255,52 @@ final class EditCanvas: UIView, UIGestureRecognizerDelegate {
       return
     }
     requested = job
+    sharpening?.cancel()
+    sharpening = nil
     if !rendering {
-      draw(job)
+      draw(job, sharp: false)
     }
   }
 
-  private func draw(_ job: Job) {
+  /// Draws the photo with a job's edit: on the smaller copy first, which keeps up with a control
+  /// as it moves, and on the larger one once nothing has moved for a moment. One at a time.
+  private func draw(_ job: Job, sharp: Bool) {
     guard let base else {
       return
     }
     rendering = true
-    let id = assetID
-    let source = base.preview
-    let auto = base.auto
     EditRenderer.queue.async { [weak self] in
-      let colored = EditRenderer.colored(source, edit: job.edit, auto: auto)
-      let image = job.whole
-        ? EditRenderer.turned(colored, edit: job.edit)
-        : EditRenderer.finished(EditRenderer.cropped(EditRenderer.turned(colored, edit: job.edit), edit: job.edit), edit: job.edit)
-      let drawn = EditRenderer.picture(image)
+      let drawn = EditRenderer.drawn(sharp ? base.preview : base.quick, edit: job.edit, levels: base.levels, longSide: base.longSide)
       DispatchQueue.main.async {
         guard let self else {
           return
         }
         self.rendering = false
-        guard self.assetID == id else {
+        guard self.base === base, let latest = self.requested else {
+          // Another photo was opened while this was drawn.
+          if let latest = self.requested {
+            self.draw(latest, sharp: false)
+          }
           return
         }
-        if let drawn {
+        // A smaller picture is shown even when the controls have moved on, so the photo keeps
+        // moving with them; a larger one of an edit they have left is not.
+        if let drawn, latest == job || !sharp {
           self.picture.layer.contents = drawn
           self.shown = job
           self.place()
         }
-        // The controls moved on while this was drawn: only the latest is drawn next.
-        if let latest = self.requested, latest != job {
-          self.draw(latest)
+        if latest != job {
+          self.draw(latest, sharp: false)
+        } else if !sharp {
+          let work = DispatchWorkItem { [weak self] in
+            guard let self, self.requested == job, !self.rendering else {
+              return
+            }
+            self.draw(job, sharp: true)
+          }
+          self.sharpening = work
+          DispatchQueue.main.asyncAfter(deadline: .now() + Self.stillFor, execute: work)
         }
       }
     }

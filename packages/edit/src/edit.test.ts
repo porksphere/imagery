@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import {
   autoLevels,
@@ -23,11 +24,13 @@ import {
   radians,
   readEdit,
   readKept,
+  rendered,
   resized,
   rotated,
   shrunkToFit,
   writeKept,
 } from './index.ts'
+import { fromBase64, type Vectors, vectors } from './vectors.ts'
 
 const edit = (over: Partial<PhotoEdit>): PhotoEdit => ({ ...NEUTRAL, ...over })
 
@@ -340,5 +343,28 @@ describe('the detail', () => {
     const flat = new Uint8Array(32 * 32 * 3).fill(120)
     finish(draw(flat, 32, 32, 3, { sharpness: 100, definition: 100, noiseReduction: 100 }, NO_AUTO, 1, 6000))
     assert.ok(flat.every((v) => v === 120))
+  })
+})
+
+describe('the vectors', () => {
+  const kept = JSON.parse(readFileSync(new URL('../vectors.json', import.meta.url), 'utf8')) as Vectors
+
+  it('are what this package draws: `bun run --filter @imagery/edit vectors` after a change that is meant', () => {
+    assert.deepEqual(kept, JSON.parse(JSON.stringify(vectors())))
+  })
+
+  it('come out the same with a fourth byte to a pixel, as a screen keeps them', () => {
+    for (const made of kept.cases) {
+      const from = kept.pictures[made.picture]!
+      const rgb = fromBase64(from.pixels)
+      const rgba = new Uint8Array(from.width * from.height * 4).fill(255)
+      for (let i = 0; i < from.width * from.height; i++) rgba.set(rgb.subarray(i * 3, i * 3 + 3), i * 4)
+      const drawn = finish(rendered(rgba, from.width, from.height, 4, made.edit, made.levels, made.perPixel, made.longSide))
+      assert.deepEqual([drawn.width, drawn.height], [made.width, made.height], made.name)
+      const wanted = fromBase64(made.pixels)
+      for (let i = 0; i < made.width * made.height; i++) {
+        assert.deepEqual(Array.from(drawn.pixels.subarray(i * 4, i * 4 + 4)), [...wanted.subarray(i * 3, i * 3 + 3), 255], `${made.name}, pixel ${i}`)
+      }
+    }
   })
 })

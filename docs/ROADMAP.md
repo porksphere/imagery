@@ -28,7 +28,11 @@ In no fixed order: these are what is left of the phases below.
 - **The editor's rest** ([spec/screens/editor.md](../spec/screens/editor.md)): getting it right
   on a phone, where its first build was rough (the list is that page's *Still rough*); then
   perspective, videos, and from the iPhone a photo only on the server, which the web's editor
-  already takes. Filters are left out until there are ones worth having.
+  already takes. Filters are left out until there are ones worth having. The two editors draw an
+  edit alike, byte for byte; what that leaves: an iPhone's edit opened on the web with its
+  controls, and the other way (the server reading the phone's adjustment data, the phone writing
+  the server's edit into its photo library), and colours wider than sRGB kept through an edit,
+  which both narrow for now.
 - **The web and the iPhone doing the same things:** nearly so. Neither sets a wrong date right,
   though the server can. The rows are at the end of [`spec/parity.yaml`](../spec/parity.yaml).
 - **Stacks:** shots that belong together shown as one tile with a count, the best on top and the
@@ -86,7 +90,8 @@ both apps build in CI, even while one leads.
    its original and one edit, on the server, the web and the iPhone
    ([LIBRARY.md](LIBRARY.md) → A photo and its edit); and the editors, Adjust and Crop: the
    iPhone's for a photo on the phone, the web's for one in the library, which the server draws
-   ([spec/screens/editor.md](../spec/screens/editor.md)).
+   ([spec/screens/editor.md](../spec/screens/editor.md)), both with one arithmetic, so the same
+   edit is the same picture on either.
 
 Beside the phases: versions, and what an app and a server of different ages owe each other
 ([RELEASES.md](RELEASES.md)); and the server measured and tuned at 100,000 photos.

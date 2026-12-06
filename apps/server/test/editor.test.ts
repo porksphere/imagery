@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import sharp from 'sharp'
 import { api, type ApplyOpsResponse, type EditOpened, type PhotoEdit, type Session } from '@imagery/contracts'
-import { cropOf, frameOf, NEUTRAL, radians, readKept, shrunkToFit } from '@imagery/edit'
+import { cropOf, frameOf, NEUTRAL, radians, readKept, shrunkToFit, writeKept } from '@imagery/edit'
 import { sha256File } from '../src/library/hash.ts'
 import { EDITS_TRASH } from '../src/library/library.ts'
 import { type Harness, harness, makePhoto, makeVideo, outside } from './helpers.ts'
@@ -220,6 +220,25 @@ describe('the editor', () => {
     assert.equal((await save(id, wanted, base)).status, 409)
     await h.json('POST', api.ops, { ops: [{ type: 'SetTrashed', opId: crypto.randomUUID(), assetId: id, value: false }] })
     assert.equal((await h.request('GET', api.edit('no-such-photo'))).status, 404)
+  })
+
+  it('keeps what Auto made of the photo with its edit, and draws it with the same again', async () => {
+    const found = (await open(id)).auto
+    const auto = edit({ adjust: { auto: 100 } })
+    await saved(id, auto)
+    assert.deepEqual(readKept(readFileSync(at('IMG_0100.AAE'), 'utf8')), { edit: auto, over: false, levels: found })
+    assert.deepEqual((await open(id)).auto, found)
+
+    // Whatever Auto would make of the photo now, the edit is taken up with what it was drawn with.
+    const levels = { low: 0.1, high: 0.8, gamma: 1.2 }
+    writeFileSync(at('IMG_0100.AAE'), writeKept({ edit: auto, over: false, levels }, new Date()))
+    await h.settle()
+    assert.deepEqual((await open(id)).auto, levels)
+    const less = edit({ adjust: { auto: 40 } })
+    await saved(id, less)
+    assert.deepEqual(readKept(readFileSync(at('IMG_0100.AAE'), 'utf8')), { edit: less, over: false, levels })
+    assert.equal((await revert(id)).results[0]!.status, 'applied')
+    await h.server.jobs.drain()
   })
 
   it('finds what a photo was set to in the folder alone', async () => {
