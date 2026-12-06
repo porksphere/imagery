@@ -1,6 +1,7 @@
 import type { User } from '@imagery/contracts'
 import { type FormEvent, useState } from 'react'
 import { login, setup } from './api.ts'
+import { Mark } from './Wordmark.tsx'
 
 export function SignIn({ setupNeeded, onSignedIn }: { setupNeeded: boolean; onSignedIn: (user: User) => void }) {
   const [name, setName] = useState('')
@@ -25,6 +26,7 @@ export function SignIn({ setupNeeded, onSignedIn }: { setupNeeded: boolean; onSi
   return (
     <main className="signin">
       <form onSubmit={submit}>
+        <Mark size={56} />
         <h1>{setupNeeded ? 'Set up Imagery' : 'Sign in to Imagery'}</h1>
         {setupNeeded && <p className="hint">This first account is the server's admin. Its photos live in a folder named after it.</p>}
         <label>
