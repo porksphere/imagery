@@ -1,4 +1,4 @@
-import type { AssetKind, AssetV1, DatePrecision, FeedEvent, MapPoints, TimelineBucket, TimelineBuckets } from '@imagery/contracts'
+import type { AssetKind, AssetV1, DatePrecision, FeedEvent, MapPoints, TimelineBucket, TimelineBuckets, TimelinePart } from '@imagery/contracts'
 import { extname, isEditedCopy } from '@imagery/contracts/files'
 import { cached, type Db, getState, onChange, setState } from './db.ts'
 import { baseOf } from './library/paths.ts'
@@ -344,6 +344,18 @@ function withRemote<T extends { id: string; taken_local: string }>(rows: T[], re
 /** A favorite is the account's own mark: a partner's hearts are theirs, so the viewer sees them as plain photos. */
 const favoriteIn = (scope: PhotoScope, row: { library_id: string; favorite: number }) => row.favorite === 1 && scope.own.has(row.library_id)
 
+/**
+ * A part of the timeline: as SQL over an asset under `a` with what it binds, and whether a photo
+ * from another server is in it. Favorites are the viewer's own, so none of those is one.
+ */
+function partOf(scope: PhotoScope, part: TimelinePart | undefined): { sql: string; params: unknown[]; remote: (row: { kind: AssetKind }) => boolean } {
+  if (part === 'favorites') {
+    return { sql: 'AND a.favorite = 1 AND a.library_id IN (SELECT value FROM json_each(?))', params: [JSON.stringify([...scope.own])], remote: () => false }
+  }
+  if (part === 'videos') return { sql: "AND a.kind = 'video'", params: [], remote: (row) => row.kind === 'video' }
+  return { sql: '', params: [], remote: () => true }
+}
+
 export function mapPoints(db: Db, scope: PhotoScope): MapPoints {
   const points: MapPoints = {
     ids: [],
@@ -421,10 +433,22 @@ export function listAssets(db: Db, libraries: string[], which: 'archive' | 'tras
  * The months the timeline holds photos in, from the counts the database keeps as photos come and go;
  * a partner's library shown from a day on has its first month counted from that day.
  */
-export function timelineBuckets(db: Db, scope: PhotoScope): TimelineBuckets {
+export function timelineBuckets(db: Db, scope: PhotoScope, part?: TimelinePart): TimelineBuckets {
   const counts = new Map<string, number>()
   const add = (rows: unknown[]) => {
     for (const r of rows as { month: string; count: number }[]) counts.set(r.month, (counts.get(r.month) ?? 0) + r.count)
+  }
+  const sorted = () => {
+    const buckets = [...counts].filter(([, count]) => count > 0).map(([month, count]) => ({ month, count }))
+    return { buckets: buckets.sort((a, b) => b.month.localeCompare(a.month)) }
+  }
+  // A part has no counts kept for it: it is counted, which the whole timeline is too large for.
+  if (part) {
+    const only = partOf(scope, part)
+    const sql = `SELECT substr(a.taken_local, 1, 7) AS month, count(*) AS count FROM asset a WHERE ${scope.where} AND ${LISTED} ${only.sql} GROUP BY month`
+    add(db.prepare(sql).all(...scope.params, ...only.params))
+    add(remoteRows(db, scope.remote).map(remoteListed).filter(only.remote).map((r) => ({ month: r.taken_local.slice(0, 7), count: 1 })))
+    return sorted()
   }
   const whole = [...scope.libraries.filter((l) => l.since === null).map((l) => l.id), ...scope.remote]
   add(cached(db, 'SELECT month, count FROM month_count WHERE library_id IN (SELECT value FROM json_each(?))').all(JSON.stringify(whole)))
@@ -435,11 +459,11 @@ export function timelineBuckets(db: Db, scope: PhotoScope): TimelineBuckets {
     const from = cached(db, `SELECT count(*) AS count FROM asset a WHERE a.library_id = ? AND a.taken_local >= ? AND a.taken_local < ? AND ${LISTED}`)
     add([{ month: first, ...(from.get(id, since, `${first}-99`) as { count: number }) }])
   }
-  const buckets = [...counts].filter(([, count]) => count > 0).map(([month, count]) => ({ month, count }))
-  return { buckets: buckets.sort((a, b) => b.month.localeCompare(a.month)) }
+  return sorted()
 }
 
-export function timelineBucket(db: Db, scope: PhotoScope, month: string): TimelineBucket {
+export function timelineBucket(db: Db, scope: PhotoScope, month: string, part?: TimelinePart): TimelineBucket {
+  const only = partOf(scope, part)
   const bucket: TimelineBucket = {
     month,
     ids: [],
@@ -454,10 +478,10 @@ export function timelineBucket(db: Db, scope: PhotoScope, month: string): Timeli
   const rows = db
     .prepare(
       `SELECT a.id, a.library_id, a.kind, a.width, a.height, a.thumbhash, a.duration_ms, a.taken_local, a.checksum, a.drawn, a.favorite FROM asset a
-       WHERE ${scope.where} AND ${LISTED} AND a.taken_local >= ? AND a.taken_local < ?
+       WHERE ${scope.where} AND ${LISTED} AND a.taken_local >= ? AND a.taken_local < ? ${only.sql}
        ORDER BY a.taken_local DESC, a.id DESC`,
     )
-    .all(...scope.params, `${month}-00`, `${month}-99`) as {
+    .all(...scope.params, `${month}-00`, `${month}-99`, ...only.params) as {
     id: string
     library_id: string
     kind: AssetKind
@@ -470,7 +494,7 @@ export function timelineBucket(db: Db, scope: PhotoScope, month: string): Timeli
     drawn: string | null
     favorite: number
   }[]
-  const remote = remoteRows(db, scope.remote, `${month}-00`, `${month}-99`).map(remoteListed)
+  const remote = remoteRows(db, scope.remote, `${month}-00`, `${month}-99`).map(remoteListed).filter(only.remote)
   const listed = withRemote(rows, remote)
   for (const r of listed) {
     bucket.ids.push(r.id)

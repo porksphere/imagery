@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-export type Route = { kind: 'photos' } | { kind: 'albums' } | { kind: 'album'; id: string } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'map' } | { kind: 'search'; q: string } | { kind: 'settings' } | { kind: 'import' } | { kind: 'sharing' } | { kind: 'share'; token: string } | { kind: 'partner'; userId: string } | { kind: 'join'; link: string }
+export type Route = { kind: 'photos' } | { kind: 'favorites' } | { kind: 'videos' } | { kind: 'albums' } | { kind: 'album'; id: string } | { kind: 'archive' } | { kind: 'trash' } | { kind: 'map' } | { kind: 'search'; q: string } | { kind: 'settings' } | { kind: 'import' } | { kind: 'sharing' } | { kind: 'share'; token: string } | { kind: 'partner'; userId: string } | { kind: 'join'; link: string }
 
 const listeners = new Set<() => void>()
 const notify = () => listeners.forEach((listener) => listener())
@@ -32,6 +32,8 @@ function routeOf(where: string): Route {
   const album = /^\/albums\/([^/]+)\/?$/.exec(path)
   if (album) return { kind: 'album', id: decodeURIComponent(album[1]!) }
   if (/^\/albums\/?$/.test(path)) return { kind: 'albums' }
+  if (/^\/favorites\/?$/.test(path)) return { kind: 'favorites' }
+  if (/^\/videos\/?$/.test(path)) return { kind: 'videos' }
   if (/^\/archive\/?$/.test(path)) return { kind: 'archive' }
   if (/^\/trash\/?$/.test(path)) return { kind: 'trash' }
   if (/^\/map\/?$/.test(path)) return { kind: 'map' }

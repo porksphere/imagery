@@ -122,7 +122,8 @@ server by their address.
 ### Web
 
 - **Settings → Partner Sharing:** each person you share with, their address under someone
-  elsewhere, Invited until they accept, "All photos" or "Photos from 3 May 2026", with Stop
+  elsewhere, Invited until they accept, which photos they see as a menu to change it by (All
+  photos, or Photos from a day on with its date, set as the date is left), with Stop
   sharing; then one field for a name or an address (people here suggested as you type), All Photos
   or Photos From a Day On (a date), and Share. A name nobody here has asks for an address; an error
   from the other server shows under the field. The footer gives your own address. **Libraries

@@ -315,6 +315,13 @@ const routes: Route[] = [
   { method: 'post', path: '/api/s/{token}/uploads/{id}/complete', summary: "Finish a guest's upload: it joins the album", response: c.GuestCompleteResponse, public: true },
   { method: 'get', path: c.api.buckets, summary: "The timeline's months and how many photos each holds", response: c.TimelineBuckets },
   { method: 'get', path: '/api/timeline/buckets/{month}', summary: 'One month of the timeline', response: c.TimelineBucket },
+  {
+    method: 'get',
+    path: '/api/timeline/{part}/buckets',
+    summary: "A part of the timeline by months, as the timeline is listed: `favorites`, your own, or `videos`",
+    response: c.TimelineBuckets,
+  },
+  { method: 'get', path: '/api/timeline/{part}/buckets/{month}', summary: 'One month of a part of the timeline', response: c.TimelineBucket },
   { method: 'get', path: '/api/assets/{id}', summary: 'One photo, yours or shared with you, as you are shown it', response: c.AssetV1 },
   { method: 'get', path: '/api/assets/{id}/thumbnail', summary: 'A small WebP, for grids', produces: 'image/webp' },
   { method: 'get', path: '/api/assets/{id}/preview', summary: 'A large WebP, for viewing', produces: 'image/webp' },

@@ -1,13 +1,13 @@
-import type { PartnerLibrary, TimelineBucket } from '@imagery/contracts'
-import { Archive, ImageDown, LogOut, Share2, Trash2, X } from 'lucide-react'
+import type { PartnerLibrary, TimelineBucket, TimelinePart } from '@imagery/contracts'
+import { Archive, Heart, HeartOff, ImageDown, LogOut, Share2, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AddToAlbum } from './AlbumPicker.tsx'
-import { applyOps, bucket, buckets, newId, partnerBucket, partnerBuckets } from './api.ts'
+import { applyOps, bucket, buckets, newId, partBucket, partBuckets, partnerBucket, partnerBuckets } from './api.ts'
 import { ConfirmDialog } from './Dialog.tsx'
 import { dayTitle, monthTitle } from './format.ts'
 import { GAP, type GridItem, rowHeightFor, TileGrid, useSelection, useWidth } from './Grid.tsx'
 import { estimateHeight, justify } from './justify.ts'
-import { saveToLibrary, setArchived, setTrashed, useLibraryVersion } from './library.ts'
+import { saveToLibrary, setArchived, setFavorites, setTrashed, useLibraryVersion } from './library.ts'
 import { showInPhotos, stopSeeing } from './partners.ts'
 import { navigate } from './router.ts'
 import { ShareDialog } from './ShareDialog.tsx'
@@ -27,14 +27,23 @@ function gridItems(b: TimelineBucket): GridItem[] {
   }))
 }
 
+const PARTS: Record<TimelinePart, { title: string; none: string; hint: string }> = {
+  favorites: { title: 'Favorites', none: 'No favorites yet', hint: 'Photos you give a heart are kept together here.' },
+  videos: { title: 'Videos', none: 'No videos yet', hint: 'The videos in your Photos are kept together here.' },
+}
+
 /**
- * Photos, newest first by month; or, given a partner's library shared with the account, that
- * library the same way. A partner's photo, in either, can be saved but not changed.
+ * Photos, newest first by month; or a part of them, the favorites or the videos; or, given a
+ * partner's library shared with the account, that library the same way. A partner's photo, in
+ * any of them, can be saved but not changed.
  */
-export function Timeline({ partner }: { partner?: PartnerLibrary }) {
+export function Timeline({ partner, part }: { partner?: PartnerLibrary; part?: TimelinePart }) {
   const partnerId = partner?.person.id
-  const fetchBuckets = useCallback(() => (partnerId ? partnerBuckets(partnerId) : buckets()), [partnerId])
-  const fetchBucket = useCallback((month: string) => (partnerId ? partnerBucket(partnerId, month) : bucket(month)), [partnerId])
+  const fetchBuckets = useCallback(() => (partnerId ? partnerBuckets(partnerId) : part ? partBuckets(part) : buckets()), [partnerId, part])
+  const fetchBucket = useCallback(
+    (month: string) => (partnerId ? partnerBucket(partnerId, month) : part ? partBucket(part, month) : bucket(month)),
+    [partnerId, part],
+  )
   const ref = useRef<HTMLDivElement>(null)
   const width = useWidth(ref)
   const rowHeight = rowHeightFor(width)
@@ -47,27 +56,40 @@ export function Timeline({ partner }: { partner?: PartnerLibrary }) {
   const [leaving, setLeaving] = useState(false)
   const version = useLibraryVersion()
 
+  const onHand = useRef(loaded)
+  useEffect(() => {
+    onHand.current = loaded
+  }, [loaded])
+  // While a photo is open the months keep what they had: the heart taken off a favorite would
+  // otherwise take the photo out from under the viewer a few seconds later.
+  const viewing = useRef(false)
+
   const refresh = useCallback(async () => {
     const { buckets } = await fetchBuckets()
     setMonths(buckets)
-    // A month whose count moved is fetched again the next time it is on screen.
-    setLoaded((current) => {
-      const next = { ...current }
-      for (const b of buckets) {
-        if (next[b.month] && next[b.month]!.ids.length !== b.count) {
-          delete next[b.month]
-          requested.current.delete(b.month)
-        }
-      }
-      return next
-    })
-  }, [fetchBuckets])
+    if (viewing.current) return
+    // A month on hand whose count moved is read again, and shows what it had until then: dropped
+    // to wait for its next coming on screen, a month already there stayed empty.
+    for (const b of buckets) {
+      const have = onHand.current[b.month]
+      if (!have || have.ids.length === b.count) continue
+      fetchBucket(b.month)
+        .then((fresh) => setLoaded((now) => ({ ...now, [b.month]: fresh })))
+        .catch(() => {})
+    }
+  }, [fetchBuckets, fetchBucket])
 
   useEffect(() => {
     void refresh()
     const timer = setInterval(refresh, 10_000)
     return () => clearInterval(timer)
   }, [refresh])
+
+  const viewed = open !== null
+  useEffect(() => {
+    viewing.current = viewed
+    if (!viewed) void refresh()
+  }, [viewed, refresh])
 
   // Archived or deleted here: the months on hand are read again at once, not at the next look.
   useEffect(() => {
@@ -131,6 +153,9 @@ export function Timeline({ partner }: { partner?: PartnerLibrary }) {
 
   const picked = useMemo(() => [...selection.selected], [selection.selected])
   const pickedMine = picked.filter((id) => !sharedBy.has(id))
+  const hearted = useMemo(() => new Set(items.filter((i) => i.favorite).map((i) => i.id)), [items])
+  // Off only where every one picked has it, as one button for a mixed pick has to choose.
+  const unfavorite = pickedMine.length > 0 && pickedMine.every((id) => hearted.has(id))
   const pickedTheirs = picked.filter((id) => sharedBy.has(id))
   const theirs = open ? sharedBy.get(open) : undefined
 
@@ -168,6 +193,14 @@ export function Timeline({ partner }: { partner?: PartnerLibrary }) {
                 <button className="quiet icon labelled" disabled={pickedMine.length === 0} onClick={() => setSharing(pickedMine)}>
                   <Share2 size={20} />
                   <span>Share</span>
+                </button>
+                <button
+                  className="quiet icon labelled"
+                  disabled={pickedMine.length === 0}
+                  onClick={async () => (await setFavorites(pickedMine, !unfavorite)) && selection.end()}
+                >
+                  {unfavorite ? <HeartOff size={20} /> : <Heart size={20} />}
+                  <span>{unfavorite ? 'Unfavorite' : 'Favorite'}</span>
                 </button>
                 <AddToAlbum assetIds={pickedMine} onDone={selection.end} />
                 <button
@@ -227,7 +260,7 @@ export function Timeline({ partner }: { partner?: PartnerLibrary }) {
           </>
         ) : (
           <>
-            <h1>Photos</h1>
+            <h1>{part ? PARTS[part].title : 'Photos'}</h1>
             <span className="spacer" />
             {months && months.length > 0 && (
               <button className="quiet" onClick={selection.start}>
@@ -239,8 +272,10 @@ export function Timeline({ partner }: { partner?: PartnerLibrary }) {
       </div>
       {months?.length === 0 && (
         <div className="empty">
-          <h2>No photos yet</h2>
-          {partner ? (
+          <h2>{part ? PARTS[part].none : 'No photos yet'}</h2>
+          {part ? (
+            <p>{PARTS[part].hint}</p>
+          ) : partner ? (
             <p>
               {partner.person.name} has no photos{partner.since ? ` from ${dayTitle(partner.since)} on` : ''} yet. They appear here as {partner.person.name} adds them.
             </p>

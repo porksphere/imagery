@@ -300,6 +300,10 @@ export const TimelineBuckets = z.object({
 })
 export type TimelineBuckets = z.infer<typeof TimelineBuckets>
 
+/** A part of the timeline listed on its own, by months as the timeline is: the account's favorites, or the videos. */
+export const TimelinePart = z.enum(['favorites', 'videos'])
+export type TimelinePart = z.infer<typeof TimelinePart>
+
 /** One month of the timeline, as parallel arrays to keep a large month small on the wire. */
 export const TimelineBucket = z.object({
   month: z.string(),
@@ -996,6 +1000,9 @@ export const api = {
   ops: '/api/sync/ops',
   buckets: '/api/timeline/buckets',
   bucket: (month: string) => `/api/timeline/buckets/${month}`,
+  /** A part of the timeline, as the timeline's own two routes answer for the whole of it. */
+  partBuckets: (part: TimelinePart) => `/api/timeline/${part}/buckets`,
+  partBucket: (part: TimelinePart, month: string) => `/api/timeline/${part}/buckets/${month}`,
   asset: (id: string) => `/api/assets/${id}`,
   thumbnail: (id: string) => `/api/assets/${id}/thumbnail`,
   preview: (id: string) => `/api/assets/${id}/preview`,

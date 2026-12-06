@@ -40,6 +40,7 @@ import {
   type Session,
   type TimelineBucket,
   type TimelineBuckets,
+  type TimelinePart,
   type User,
 } from '@imagery/contracts'
 
@@ -76,6 +77,8 @@ export const login = (name: string, password: string) => call<Session>('POST', a
 export const logout = () => call<void>('POST', api.logout)
 export const buckets = () => call<TimelineBuckets>('GET', api.buckets)
 export const bucket = (month: string) => call<TimelineBucket>('GET', api.bucket(month))
+export const partBuckets = (part: TimelinePart) => call<TimelineBuckets>('GET', api.partBuckets(part))
+export const partBucket = (part: TimelinePart, month: string) => call<TimelineBucket>('GET', api.partBucket(part, month))
 export const libraryStatus = () => call<LibraryStatus>('GET', api.libraryStatus)
 export const confirmMissing = () => call<void>('POST', api.confirmMissing)
 export const scanNow = () => call<void>('POST', api.scan)

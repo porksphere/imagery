@@ -611,7 +611,9 @@ resource. The server pairs and extracts them. Previews are SDR at first; HDR pre
   comical needs.
 - **The timeline is a justified layout over month buckets.** `GET /timeline/buckets` returns each
   month's count, from counts the database keeps as photos come and go, so it costs as little at
-  100,000 photos as at 100. The scroll height is exact before any photo loads, and the
+  100,000 photos as at 100. A part of it, the favorites or the videos
+  (`GET /timeline/{part}/buckets`), answers in the same shape and is counted as it is asked for,
+  since it is small. The scroll height is exact before any photo loads, and the
   scrubber can jump to any year at once. Each bucket loads as compact columnar JSON (ids, ratios,
   thumbhashes, flags). This is the approach the Google Photos team described in "Building the Google
   Photos Web UI", and Immich's web app works the same way.

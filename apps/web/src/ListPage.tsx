@@ -121,9 +121,14 @@ export function ListPage({ which }: { which: 'archive' | 'trash' }) {
               </button>
             )}
             {trash && count > 0 && (
-              <button className="quiet" onClick={() => setEmptying(true)}>
-                Empty trash
-              </button>
+              <>
+                <button className="quiet" onClick={() => void restore((assets ?? []).map((a) => a.id))}>
+                  Restore all
+                </button>
+                <button className="quiet" onClick={() => setEmptying(true)}>
+                  Empty trash
+                </button>
+              </>
             )}
           </>
         )}

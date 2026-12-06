@@ -109,4 +109,6 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
 - **Android:** Material's top app bar and bottom navigation; the same grid.
 - **Web:** justified rows by month (Google Photos' web layout), since a desktop window is wide,
   under a header with Select; selecting, a click picks a photo (a check at its corner, the photo
-  inset) and the header offers Add to album.
+  inset) and the header offers Share, Favorite (Unfavorite when every photo picked has a heart),
+  Add to album, Archive and Delete. A month on screen takes in a photo that arrives from
+  elsewhere, a phone backing up, within ten seconds, keeping what it showed until then.

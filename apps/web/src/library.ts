@@ -1,6 +1,6 @@
 import type { Op } from '@imagery/contracts'
 import { useSyncExternalStore } from 'react'
-import { change, newId, saveAsset } from './api.ts'
+import { applyOps, newId, saveAsset } from './api.ts'
 import { toast } from './toast.tsx'
 
 let version = 0
@@ -25,16 +25,28 @@ export function libraryChanged(): void {
 
 const photos = (n: number) => (n === 1 ? '1 photo' : `${n.toLocaleString()} photos`)
 
-async function apply(what: string, ops: Op[], done: string): Promise<boolean> {
+/**
+ * Sends the ops and says how it went. Some can be refused while the rest are taken (a photo in the
+ * trash whose file was deleted outside Imagery has nothing to put back), so it counts.
+ */
+async function apply(what: string, ops: Op[], done: (n: number) => string): Promise<boolean> {
+  let applied = 0
+  let refused: string | undefined
   try {
-    for (let i = 0; i < ops.length; i += 500) await change(ops.slice(i, i + 500))
-    libraryChanged()
-    toast(done)
-    return true
+    for (let i = 0; i < ops.length; i += 500) {
+      const { results } = await applyOps(ops.slice(i, i + 500))
+      applied += results.filter((r) => r.status !== 'rejected').length
+      refused ??= results.find((r) => r.status === 'rejected')?.error
+    }
   } catch (err) {
-    toast(`Couldn't ${what}: ${err instanceof Error ? err.message : String(err)}`)
-    return false
+    refused = err instanceof Error ? err.message : String(err)
   }
+  if (applied > 0) libraryChanged()
+  const left = ops.length - applied
+  if (left === 0) toast(done(applied))
+  else if (applied === 0) toast(`Couldn't ${what}: ${refused ?? 'the server refused the change'}`)
+  else toast(`${done(applied)}. ${photos(left)} left as ${left === 1 ? 'it was' : 'they were'}: ${refused ?? 'the server refused the change'}`)
+  return applied > 0
 }
 
 /** Out of Photos and into the Archive, still in its albums, as Google Photos archives; or back. */
@@ -42,7 +54,15 @@ export const setArchived = (ids: string[], value: boolean) =>
   apply(
     value ? 'archive' : 'unarchive',
     ids.map((assetId) => ({ type: 'SetArchived', opId: newId(), assetId, value })),
-    value ? `Archived ${photos(ids.length)}` : `Unarchived ${photos(ids.length)}`,
+    (n) => (value ? `Archived ${photos(n)}` : `Unarchived ${photos(n)}`),
+  )
+
+/** The heart on each, or off each. */
+export const setFavorites = (ids: string[], value: boolean) =>
+  apply(
+    value ? 'favorite' : 'unfavorite',
+    ids.map((assetId) => ({ type: 'SetFavorite', opId: newId(), assetId, value })),
+    (n) => (value ? `Added ${photos(n)} to your favorites` : `Took ${photos(n)} out of your favorites`),
   )
 
 /** Into the trash for 30 days, or back out of it. */
@@ -50,7 +70,7 @@ export const setTrashed = (ids: string[], value: boolean) =>
   apply(
     value ? 'delete' : 'restore',
     ids.map((assetId) => ({ type: 'SetTrashed', opId: newId(), assetId, value })),
-    value ? `Moved ${photos(ids.length)} to the trash` : `Restored ${photos(ids.length)}`,
+    (n) => (value ? `Moved ${photos(n)} to the trash` : `Restored ${photos(n)}`),
   )
 
 /** Copies someone else's photos, from an album or a partner's library, into the account's own. */
@@ -70,5 +90,5 @@ export const deleteForever = (ids: string[]) =>
   apply(
     'delete for good',
     ids.map((assetId) => ({ type: 'DeleteForever', opId: newId(), assetId })),
-    `Deleted ${photos(ids.length)} for good`,
+    (n) => `Deleted ${photos(n)} for good`,
   )

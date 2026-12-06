@@ -115,6 +115,7 @@ export function App() {
         <Sidebar route={route} open={drawer} onClose={() => setDrawer(false)} />
         <div className="content">
           {route.kind === 'photos' && <Timeline />}
+          {(route.kind === 'favorites' || route.kind === 'videos') && <Timeline key={route.kind} part={route.kind} />}
           {route.kind === 'albums' && <AlbumsPage isAdmin={gate.user.isAdmin} />}
           {route.kind === 'album' && <AlbumPage id={route.id} userId={gate.user.id} />}
           {(route.kind === 'archive' || route.kind === 'trash') && <ListPage which={route.kind} />}

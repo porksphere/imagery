@@ -1,4 +1,4 @@
-import { Archive, Images, Library, Map as MapIcon, Plus, Settings, Share2, Trash2, UsersRound } from 'lucide-react'
+import { Archive, Heart, Images, Library, Map as MapIcon, Plus, Settings, Share2, Trash2, UsersRound, Video } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { createAlbum, refreshAlbums, useAlbums, useInvites, useSharedAlbums } from './albums.ts'
 import { PromptDialog } from './Dialog.tsx'
@@ -49,6 +49,14 @@ export function Sidebar({ route, open, onClose }: { route: Route; open: boolean;
               {invites}
             </span>
           )}
+        </a>
+        <a {...item('/favorites', route.kind === 'favorites')}>
+          <Heart size={20} />
+          Favorites
+        </a>
+        <a {...item('/videos', route.kind === 'videos')}>
+          <Video size={20} />
+          Videos
         </a>
         <a {...item('/sharing', route.kind === 'sharing')}>
           <Share2 size={20} />

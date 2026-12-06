@@ -2026,3 +2026,20 @@ a.quiet {
 .partner-add input[type='date'] {
   flex: 0 1 auto;
 }
+
+.partner-since {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.partner-since select,
+.partner-since input {
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 4px 8px;
+}

@@ -44,6 +44,7 @@ import {
   SharePartnerRequest,
   SharePersonRequest,
   type Session,
+  TimelinePart,
   UnlockShareRequest,
   UpdateLinkRequest,
   UploadCheckRequest,
@@ -574,6 +575,12 @@ export function createApp(server: Server): Hono<Env> {
 
   app.get(`${api.buckets}/:month{[0-9]{4}-[0-9]{2}}`, authed, (c) =>
     c.json(timelineBucket(db, photos(c), c.req.param('month'))),
+  )
+
+  const part = (c: Context<Env>) => TimelinePart.parse(c.req.param('part'))
+  app.get('/api/timeline/:part{favorites|videos}/buckets', authed, (c) => c.json(timelineBuckets(db, photos(c), part(c))))
+  app.get('/api/timeline/:part{favorites|videos}/buckets/:month{[0-9]{4}-[0-9]{2}}', authed, (c) =>
+    c.json(timelineBucket(db, photos(c), c.req.param('month'), part(c))),
   )
 
   /** A photo the account sees: its own, from a partner's library, or through an album shared between them. */

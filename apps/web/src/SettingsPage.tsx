@@ -1,4 +1,4 @@
-import type { About, Account, Device, FederatedServer, FederationSettings, LibraryStatus, Person, ServerInfo, User } from '@imagery/contracts'
+import type { About, Account, Device, FederatedServer, FederationSettings, LibraryStatus, PartnerV1, Person, ServerInfo, User } from '@imagery/contracts'
 import { KeyRound, RefreshCw, UserPlus } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import {
@@ -382,6 +382,45 @@ const failed = (what: string) => (err: unknown) => toast(`Couldn't ${what}: ${er
  * it, and the libraries others share with it, each in Photos or only on its own page as the account
  * chooses.
  */
+/** Which of your photos a partner sees, changed where it is said: all of them, or those from a day on. */
+function PartnerSince({ partner }: { partner: PartnerV1 }) {
+  // A day being chosen: nothing is changed until it is one.
+  const [day, setDay] = useState<string | null>(null)
+  const name = partner.person.name
+  const set = (since: string | null) => {
+    if (since === partner.since) return setDay(null)
+    shareLibrary(partner.person.id, since)
+      .then(() => {
+        setDay(null)
+        toast(since ? `${name} sees your photos from ${dayTitle(since)}` : `${name} sees all your photos`)
+      })
+      .catch(failed('change it'))
+  }
+  const dated = day !== null || partner.since !== null
+  return (
+    <span className="partner-since">
+      <select
+        value={dated ? 'day' : 'all'}
+        onChange={(e) => (e.target.value === 'all' ? set(null) : setDay(partner.since ?? ''))}
+        aria-label={`Which of your photos ${name} sees`}
+      >
+        <option value="all">All photos</option>
+        <option value="day">Photos from a day on</option>
+      </select>
+      {dated && (
+        <input
+          type="date"
+          value={day ?? partner.since ?? ''}
+          onChange={(e) => setDay(e.target.value)}
+          onBlur={() => (day ? set(day) : setDay(null))}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          aria-label="The first day"
+        />
+      )}
+    </span>
+  )
+}
+
 function PartnerSharing() {
   const partners = usePartners()
   const [everyone, setEveryone] = useState<Person[] | null>(null)
@@ -428,7 +467,7 @@ function PartnerSharing() {
           <Row key={p.id} label={p.person.name}>
             {p.person.address && <small>{p.person.address}</small>}
             {p.pending && <span className="person-tag">Invited</span>}
-            {p.since ? `Photos from ${dayTitle(p.since)}` : 'All photos'}
+            <PartnerSince partner={p} />
             <span className="spacer" />
             <button
               className="quiet small"

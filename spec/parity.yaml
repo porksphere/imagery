@@ -45,11 +45,11 @@ captions:          { ios: planned, android: planned, web: done }      # a photo'
 taken-date:        { ios: planned, android: planned, web: planned }   # a wrong date put right: the server takes SetTakenDate and no app sends it
 ratings:           { ios: planned, android: planned, web: planned }   # the server keeps one to five stars (SetRating); no app shows them, and Photos has none: undecided whether any should
 album-cover:       { ios: planned, android: planned, web: done }      # web: Use as album cover in the viewer; iOS shows the cover chosen and can't choose
-media-lists:       { ios: done, android: planned, web: planned }      # Favorites and Videos as lists of their own, and a grid's filter; web: only by searching "favorites" or "videos", the newest thousand
-bulk-favorite:     { ios: building, android: planned, web: planned }  # iOS: the picked photos that are on the iPhone, and only on, never off; web: one photo at a time
+media-lists:       { ios: done, android: planned, web: done }         # Favorites and Videos as lists of their own; iOS also Screenshots and a grid's filter, web the two pages
+bulk-favorite:     { ios: building, android: planned, web: done }     # iOS: the picked photos that are on the iPhone, and only on, never off; web: Favorite, or Unfavorite when all picked have it
 share-server-photo: { ios: planned, android: planned, web: done }     # a photo only on the server handed to another app or saved as a file: web Download; iOS only after Download to iPhone
 search-suggestions: { ios: building, android: planned, web: planned } # places, dates, cameras and albums offered before and while typing; web: a box and its results
 trash-days-left:   { ios: planned, android: planned, web: done }      # each tile's days before it is deleted for good
-recover-all:       { ios: building, android: planned, web: planned }  # the whole trash put back at once; web: Empty trash only
-partner-since:     { ios: building, android: planned, web: planned }  # changing which photos a partner sees after sharing began; web: stop and share again
+recover-all:       { ios: building, android: planned, web: done }     # the whole trash put back at once
+partner-since:     { ios: building, android: planned, web: done }     # changing which photos a partner sees after sharing began
 

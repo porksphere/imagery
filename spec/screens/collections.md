@@ -52,14 +52,21 @@ Everything grouped: Apple Photos' Collections tab (iOS 26/27) is the reference.
 
 - **Android:** Material cards, the same sections.
 - **Web:** a sidebar beside the grid, as Google Photos' web has it (a drawer on a narrow window):
-  Photos, Albums, Map, Archive, Trash, and the account's albums by name with their counts and a button for a new one.
+  Photos, Albums, Favorites, Videos, Sharing, Map, Archive, Trash, and the account's albums by name
+  with their counts and a button for a new one. Favorites and Videos are Photos' own page holding
+  only those, by month, with everything Photos does: the hearts are the account's own, and the
+  videos include a partner's whose photos are in Photos. A heart taken off in the viewer leaves
+  the photo there until the viewer closes.
   Albums is a page of cards, a new album's first. An album's page shows its photos in the
   timeline's justified rows, newest first, with Select, rename and delete in its header; selecting,
   Add to album and Remove from album; in its viewer, Add to album, Use as album cover and Remove
   from album. In Photos, Select picks photos and Add to album puts them in an album or a new one,
   as the viewer does for one photo. Each says what it did in a note at the bottom of the window.
   Archive and Trash are pages of their own in the same rows: Select unarchives or restores, and in
-  the Trash deletes for good; each photo there shows its days left, and Empty trash asks first.
+  the Trash deletes for good; each photo there shows its days left, Restore all puts the whole
+  trash back, and Empty trash asks first. A change to many photos says how many it changed, and
+  how many were left as they were and why (a photo whose file was deleted outside Imagery has
+  nothing to restore).
   The Map is OpenStreetMap's, with each photo a thumbnail pin, gathered into the newest of each
   cluster with a count; a cluster zooms in. Beside it (under it on a narrow window), the photos in
   the part of the world on screen, newest first, each opening in the viewer among them.
