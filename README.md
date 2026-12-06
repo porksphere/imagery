@@ -4,6 +4,8 @@ A self-hosted photo library: native iOS and Android apps that work on the device
 your own server, a web app, and the server that runs it all. Your library is a folder of ordinary
 files you can browse, edit and add to with anything.
 
+What is built and what comes next is in [docs/ROADMAP.md](docs/ROADMAP.md).
+
 The design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md),
 [docs/LIBRARY.md](docs/LIBRARY.md), [docs/SHARING.md](docs/SHARING.md),
 [docs/IMPORTING.md](docs/IMPORTING.md) and [docs/RELEASES.md](docs/RELEASES.md) (versions, and how

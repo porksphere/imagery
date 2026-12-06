@@ -1,6 +1,7 @@
 import { requireNativeView, requireOptionalNativeModule } from 'expo'
 import type { ComponentType, Ref } from 'react'
 import type { NativeSyntheticEvent, ViewProps } from 'react-native'
+import type { CropFrame, PhotoEdit } from '../../src/core/edit'
 
 /** The background runner's state: what it is doing, and how much of its queue is where. */
 export interface BackupRunnerStatus {
@@ -251,12 +252,12 @@ export const LivePhotoView: ComponentType<LivePhotoProps> | null = requireOption
   : null
 
 export interface ScrollTickerProps extends ViewProps {
-  /** How far apart the ticks are along the scroll view's width, in points. */
+  /** How far apart the ticks are along the way the scroll view scrolls, in points. */
   step: number
 }
 
-/** A zero-size view in a horizontal scroll view that ticks, from the UI thread, for every step the
- *  reader scrolls it past. Null where it isn't in the build. */
+/** A zero-size view in a scroll view that ticks, from the UI thread, for every step the reader
+ *  scrolls it past. Null where it isn't in the build. */
 export const ScrollTicker: ComponentType<ScrollTickerProps> | null = requireOptionalNativeModule('ImageryScrollTicker')
   ? requireNativeView<ScrollTickerProps>('ImageryScrollTicker')
   : null
@@ -280,3 +281,52 @@ export interface PhotoMapProps extends ViewProps {
 export const PhotoMapView: ComponentType<PhotoMapProps> | null = requireOptionalNativeModule('ImageryPhotoMap')
   ? requireNativeView<PhotoMapProps>('ImageryPhotoMap')
   : null
+
+interface ImageryEditorModule {
+  /** Saves the edit as the photo's picture, the original kept under it, as Photos keeps its own.
+   *  iOS asks the person first, each time: false when they said no. */
+  saveEdit(localId: string, edit: PhotoEdit): Promise<boolean>
+  /** Takes every edit off the photo, whoever made it. iOS asks first: false when the answer was no. */
+  revertEdit(localId: string): Promise<boolean>
+}
+
+/** The editor's saving. Null where it isn't in the build. */
+export const ImageryEditor = requireOptionalNativeModule<ImageryEditorModule>('ImageryEditor')
+
+/** What the canvas says of a photo once it is open. */
+export interface EditCanvasReady {
+  /** The size of the copy it draws from, upright. */
+  width: number
+  height: number
+  /** Already edited, by Imagery or not: there is an original to go back to. */
+  edited: boolean
+  /** The edit is another app's, and what is edited here is that edit as a picture. */
+  over: boolean
+  /** The edit it was saved with, where that was Imagery's: `readEdit` reads it. */
+  edit?: unknown
+}
+
+export interface EditCanvasProps extends ViewProps {
+  /** The photo's local identifier (no `ph://`). */
+  assetId: string
+  /** The edit to draw. Left out until `onReady`, so the photo opens with the edit it was saved with. */
+  edit?: PhotoEdit
+  /** The crop is the canvas's own once the photo is open, and `edit.crop` only what it last said;
+   *  raised when the screen sets the crop itself. */
+  cropToken: number
+  /** Crop draws the whole photo under the crop's box, which is dragged there; `thumbnail` fills the
+   *  view with a small copy, for a filter's tile. */
+  mode: 'adjust' | 'filters' | 'crop' | 'thumbnail'
+  /** Width over height the crop is held to; 0 for any. */
+  aspect: number
+  /** The room the screen's controls take, as top, left, bottom, right: the photo is fitted inside. */
+  insets: number[]
+  onReady?: (event: NativeSyntheticEvent<EditCanvasReady>) => void
+  /** The crop, as the person moves it or as a turn, a tilt or a shape changes it. */
+  onCrop?: (event: NativeSyntheticEvent<CropFrame>) => void
+  onFail?: (event: NativeSyntheticEvent<{ message: string }>) => void
+}
+
+/** The photo in the editor, drawn with its edit by Core Image, and the crop's box over it. Null
+ *  where it isn't in the build. */
+export const EditCanvasView: ComponentType<EditCanvasProps> | null = ImageryEditor ? requireNativeView<EditCanvasProps>('ImageryEditor') : null

@@ -1,7 +1,8 @@
 # Imagery architecture (proposal)
 
-Status: proposal, 2026-11-30. Nothing here is built yet. What is decided and what is still
-open is collected in [Open decisions](#open-decisions).
+Status: written as a proposal, 2026-11-30, and built from since. How far along it is, phase by
+phase, is in [ROADMAP.md](ROADMAP.md). What is decided and what is still open is collected in
+[Open decisions](#open-decisions).
 
 Imagery is a self-hosted photo library: what Google Photos and Apple Photos do, run on a server you
 own, with the clutter left out. It has three parts:
@@ -449,6 +450,19 @@ grid reads it itself, read-only beside the app's connection (`TimelineReader.swi
 TypeScript writes per scope and filter (`timelineQuery`), whenever a generation number says a table
 changed; the list never crosses to JavaScript and back, and the grid keeps the photo at the top
 where it was. Only an album, the photo library's own, is still read from PhotoKit and handed over.
+
+The editor (`spec/screens/editor.md`) is split the same way. The photo is the media kit's
+(`EditCanvas` in `modules/imagery-media`): Core Image draws it with the edit as the controls move,
+from a copy sized for the screen and on a queue of its own, only the newest edit drawn when they
+come faster than it draws; in Crop it owns the box and the gestures, since the box has to stay
+inside a photo that is turned and tilted under it, at the finger's own pace. It saves through
+PhotoKit as Photos does, the original kept and the edit written beside it as adjustment data
+(`EditSource.swift`), so backup sees it as it sees an edit made in Photos. Everything around the
+photo is TypeScript (`src/components/Editor.tsx`): the bar, the modes, the dials, the rulers, and
+the edit itself (`src/core/edit.ts`), which is handed to the canvas as a prop. An edit's names, of
+its adjustments and filters, are kept with the photo for good, so they are added to and never
+changed (`PhotoEdit.swift`). The Swift that knows nothing of Expo is typechecked on its own in CI
+in a couple of minutes (`.github/workflows/swift.yml`), ahead of the app's build.
 
 A server photo's grid id is `imagery://<asset id>?v=<version>`. Its ThumbHash, about 25 bytes,
 comes with the feed and is painted at once (`ThumbHash.swift`, the reference decoder ported and
@@ -1008,39 +1022,7 @@ are most at home there.
 
 ## Roadmap
 
-Each phase ends with something usable. The core targets both platforms from the first commit, and
-both apps build in CI, even while one leads.
-
-1. **Foundations.** Contracts, the data model, the folder library (layout, sidecars, the scanner and
-   watcher), the server's upload, processing, buckets and feed, a read-only web timeline, and the
-   conformance suite skeleton.
-
-   Built, with scenario tests on real folders: all of that, plus favorites, archiving, ratings,
-   descriptions and corrected dates written to sidecars (and a test that rebuilds the database
-   from the folder alone), `Shared/`, `.imageryignore`, feed compaction, OpenAPI generated from the
-   contracts, HEIC through libheif, and a Docker image. Moved to the desktop host (phase 3):
-   recognising cloud placeholder files, which needs Windows file attributes Node can't read
-   without a native helper.
-2. **Backup, iOS first.** The media kit, the device timeline, the viewer, background backup, the
-   merged remote timeline, and free up space. Then Android.
-3. **Library.** Albums, favorites, archive, trash, the map, metadata search, web upload and
-   management. Sharing on grants: same-server albums and partner sharing, view links, collect links,
-   and the app joining by link. Notifications from background refresh while iOS is sideloaded. The
-   desktop host, Windows first.
-4. **Sharing between servers** ([SHARING.md](SHARING.md) → Phasing, step 5).
-5. **Breadth.** Editing, the Google Takeout importer, folder backup from computers that aren't the
-   server, Locked Folder.
-
-   Built: the Google Takeout importer, on the web ([IMPORTING.md](IMPORTING.md)).
-
-Later, and not planned yet:
-
-- **Intelligence:** the ML service, CLIP search, people, OCR, memories, on-device indexing.
-- **Hosted:** the control plane, cells, billing, Connect, offsite backup, and the push gateway once
-  the iOS app is in the App Store.
-
-The first goal is to prove the app and the local server. Nothing in phases 1 to 5 depends on either
-of these.
+The phases, what is built of each and what comes next are in [ROADMAP.md](ROADMAP.md).
 
 ---
 

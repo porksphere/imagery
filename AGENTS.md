@@ -4,7 +4,8 @@ A self-hosted photo library. The design lives in `docs/`: `ARCHITECTURE.md` (the
 `LIBRARY.md` (the folder is the library), `SHARING.md` (grants, links, federation), `RELEASES.md`
 (versions, and what an app and a server of different ages owe each other). Read the relevant one
 before changing what it describes, and change it in the same commit when the code moves away from
-it.
+it. `docs/ROADMAP.md` says what is built and what comes next: bring it up to date in the commit
+that builds something on it, or takes something off.
 
 # Layout
 

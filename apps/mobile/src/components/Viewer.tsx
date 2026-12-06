@@ -49,6 +49,7 @@ import { withFling } from '@/lib/fling'
 import { hideTile, measureTile, type Rect, takeOrigin } from '@/lib/viewer-transition'
 import { LivePhotoView } from '../../modules/imagery-media'
 import { StatusBarCapture } from '../../modules/nav-bar-title'
+import { canEdit } from './Editor'
 import { Filmstrip } from './Filmstrip'
 import { InfoPanel } from './InfoPanel'
 import { Backdrop, drag, fitted, flyBack, flyHome, flyIn, Flyer, lift, settle, useFlight } from './PhotoFlight'
@@ -995,7 +996,13 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
             accessibilityLabel="Info"
             onPress={infoOpen ? hideInfo : showInfo}
           />
-          <Stack.Toolbar.Button icon="slider.horizontal.3" accessibilityLabel="Edit" disabled />
+          {/* A photo on this iPhone is edited here; one only on the server, or a video, not yet. */}
+          <Stack.Toolbar.Button
+            icon="slider.horizontal.3"
+            accessibilityLabel="Edit"
+            disabled={!canEdit || !onPhone || current.video}
+            onPress={() => router.push({ pathname: '/photo/edit', params: { id: current.id } })}
+          />
           <Stack.Toolbar.Spacer />
           {theirs ? (
             inAlbum && removable ? (

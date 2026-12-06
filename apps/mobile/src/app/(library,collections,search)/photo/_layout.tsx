@@ -13,6 +13,13 @@ export default function ViewerStack() {
         headerShadowVisible: false,
         contentStyle: { backgroundColor: 'transparent' },
       }}
-    />
+    >
+      {/* The editor comes up over the photo it was opened from and goes the same way, as Photos'
+          does. No swipe back: a drag across the photo is the crop's, and a ruler's. */}
+      <Stack.Screen
+        name="edit"
+        options={{ title: '', headerBackVisible: false, animation: 'fade', gestureEnabled: false, contentStyle: { backgroundColor: 'black' } }}
+      />
+    </Stack>
   )
 }

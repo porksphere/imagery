@@ -22,7 +22,9 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   that is shown as an edit has Download Original and Revert to Original there too: Download brings
   the photo as it is shown, Download Original as it was taken, and Revert asks first, since the
   edit then waits in the server's trash with no screen to bring it back from. A photo on this
-  iPhone is edited and reverted in Photos, and the server follows. Opened from Recently Deleted, the bottom bar is Delete,
+  iPhone is edited with the adjust button, which opens the editor (spec/screens/editor.md), or in
+  Photos, and the server follows either; the button is dim for a video and for a photo only on
+  the server, which the editor doesn't take yet. Opened from Recently Deleted, the bottom bar is Delete,
   for good after asking, and Recover. Someone else's photo in a shared album has Save to Library in
   place of the favorite and in More, and Remove from Album in place of delete where the account may
   take it out (spec/screens/sharing.md).
