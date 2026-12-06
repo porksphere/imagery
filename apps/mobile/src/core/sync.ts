@@ -1,7 +1,7 @@
 import type { AlbumV1, AssetV1, FeedEvent, InviteV1, PartnerV1 } from '@imagery/contracts'
 import { AppState } from 'react-native'
 import { refreshAbout, serverAbout } from './about'
-import { loadAccount, onAccountChange, serverClient } from './account'
+import { currentAccount, loadAccount, onAccountChange, serverClient } from './account'
 import { APP_NAME } from './app-version'
 import { database, dims, getValue, setValue } from './db'
 import { apart, type ServerClient, ServerError } from './server'
@@ -18,8 +18,23 @@ const RETRY_MAX_MS = 60_000
 
 let polling = false
 
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+/**
+ * Ends what the loop is waiting on, a read the server is holding or the pause before the next, so
+ * that it comes round at once. Signed out, or in as someone else, the wait was for another
+ * account's news, and up to a minute of it stood between a sign-in and its library.
+ */
+let wake: (() => void) | null = null
+
+function pause(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const over = () => {
+      clearTimeout(timer)
+      wake = null
+      resolve()
+    }
+    const timer = setTimeout(over, ms)
+    wake = over
+  })
 }
 
 /**
@@ -39,23 +54,33 @@ async function poll() {
       const server = serverClient()
       if (!server) break
       const started = Date.now()
+      const read = new AbortController()
+      wake = () => read.abort()
       try {
-        if (!asked) await refreshAbout(server)
+        if (!asked) await refreshAbout(server, read.signal)
         asked = true
-        const changed = await syncFeed(server, FEED_WAIT_S)
+        const changed = await syncFeed(server, FEED_WAIT_S, read.signal)
+        wake = null
+        if (read.signal.aborted) continue
         retry = 0
         const quick = Date.now() - started < 1000
         if (changed || quick) trace(`feed ${changed ? 'changed' : 'empty'} after ${Date.now() - started}ms`)
-        if (!changed && quick) await sleep(IMPATIENT_PAUSE_MS)
+        if (!changed && quick) await pause(IMPATIENT_PAUSE_MS)
       } catch (error) {
+        wake = null
         asked = false
+        if (read.signal.aborted) {
+          retry = 0
+          continue
+        }
         retry = Math.min(RETRY_MAX_MS, retry ? retry * 2 : RETRY_MIN_MS)
         trace(`feed failed after ${Date.now() - started}ms, again in ${retry}ms: ${error instanceof Error ? error.message : String(error)}`)
-        await sleep(retry)
+        await pause(retry)
       }
     }
   } finally {
     polling = false
+    wake = null
   }
 }
 
@@ -67,7 +92,10 @@ export function installServerSync(): void {
   if (installed) return
   installed = true
   void loadAccount().then(() => poll())
-  onAccountChange(() => void poll())
+  onAccountChange(() => {
+    wake?.()
+    void poll()
+  })
   AppState.addEventListener('change', (state) => {
     if (state === 'active') void poll()
   })
@@ -77,11 +105,14 @@ export function installServerSync(): void {
  * Brings the phone's copy of the server's library up to date from the change feed. Each page is
  * saved with the cursor after it in one transaction, so an interrupted sync resumes where it was.
  */
-export async function syncFeed(server: ServerClient, wait = 0): Promise<boolean> {
+export async function syncFeed(server: ServerClient, wait = 0, signal?: AbortSignal): Promise<boolean> {
   const why = apart(serverAbout())
   if (why) throw new ServerError(why, 426)
   readAgainAfterUpdate()
-  const { events, unread } = await server.feed(getValue('feed.cursor') ?? '0', wait)
+  const { events, unread } = await server.feed(getValue('feed.cursor') ?? '0', wait, signal)
+  // An answer that set out for an account since signed out of is another library's, with another
+  // library's cursor: saved, it showed that one's photos here and read this one's from the wrong place.
+  if (currentAccount()?.token !== server.token) return false
   if (unread) setValue(UNREAD, APP_NAME)
   let batch: FeedEvent[] = []
   let changed = false

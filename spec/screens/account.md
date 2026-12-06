@@ -16,7 +16,8 @@ profile picture.
 - **Signed in:** Server (Address, the server's Version as it last said, Signed in as), then Backup:
   a "Back Up This iPhone" switch and a status line, then Free Up Space where anything can be freed,
   then Partner Sharing and the libraries shared with you (spec/screens/sharing.md → Partners), then
-  Sign Out in red on its own.
+  Sign Out in red on its own. It signs this iPhone out at once and tells the server after, so a
+  server that has gone is left as quickly as one that answers. A button darkens under the finger.
 - **Place Names:** in its own group, signed in or not: "GeoNames" with the date of the list this
   iPhone names places by ("Downloading…" or "Not downloaded yet" before it has one), "Last
   checked", and "Check for Update", which looks for a newer list now (the phone also looks once a
@@ -60,6 +61,8 @@ profile picture.
 |---|---|
 | Server unreachable | "Waiting for the server", and backup carries on when the app comes back |
 | Signed out by the server | "The server signed this iPhone out. Sign in again to carry on." |
+| Signed in to another server, or as someone else on the same one | The library from the last one goes at once and this one's comes in. With the switch on, this iPhone backs up to it from the start. With it off nothing goes up: a photo chosen by hand was chosen for the last one, and is chosen again to send it here |
+| Signed in again as the same account | What the phone knew of it is still there, and what was backed up still counts |
 | An item refused | Retried three times, then counted as couldn't be backed up |
 | The server and the app too far apart to talk (docs/RELEASES.md → The protocol number) | Signing in fails with which of the two to update; signed in, the status line says it and backup waits |
 | An older server, or an older app | Nothing. Each goes without what the other doesn't have yet |

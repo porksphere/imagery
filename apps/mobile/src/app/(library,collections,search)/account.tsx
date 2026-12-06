@@ -37,6 +37,9 @@ function Row({ label, value, last, children }: { label: string; value?: string; 
   )
 }
 
+/** A group's own button darkens under the finger, as a row of Settings does. */
+const action = ({ pressed }: { pressed: boolean }) => [styles.action, pressed && styles.pressed]
+
 function backupLine(backup: BackupStatus): string {
   const of = `${backup.backedUp.toLocaleString()} of ${backup.total.toLocaleString()}`
   switch (backup.phase) {
@@ -155,7 +158,7 @@ export default function AccountScreen() {
                 <Text style={styles.statusText}>{backupLine(backup)}</Text>
               </View>
               {backup.failed > 0 && (
-                <Pressable style={styles.action} onPress={retryFailedBackups} accessibilityRole="button">
+                <Pressable style={action} onPress={retryFailedBackups} accessibilityRole="button">
                   <Text style={styles.tint}>Try Again</Text>
                 </Pressable>
               )}
@@ -165,7 +168,7 @@ export default function AccountScreen() {
                 title="Free Up Space"
                 footer="Removes photos and videos from this iPhone that are safely on your server. iOS asks first, and keeps them in Recently Deleted for 30 days."
               >
-                <Pressable style={styles.action} onPress={() => void freeUpSpace()} accessibilityRole="button">
+                <Pressable style={action} onPress={() => void freeUpSpace()} accessibilityRole="button">
                   <Text style={styles.tint}>
                     Remove {backup.freeable.toLocaleString()} {backup.freeable === 1 ? 'Item' : 'Items'} From This iPhone
                   </Text>
@@ -174,7 +177,7 @@ export default function AccountScreen() {
             )}
             <PartnerSharing />
             <Section>
-              <Pressable style={styles.action} onPress={() => void signOut()} accessibilityRole="button">
+              <Pressable style={action} onPress={() => void signOut()} accessibilityRole="button">
                 <Text style={styles.destructive}>Sign Out</Text>
               </Pressable>
             </Section>
@@ -222,7 +225,7 @@ export default function AccountScreen() {
             {error && <Text style={styles.error}>{error}</Text>}
             <Section>
               <Pressable
-                style={styles.action}
+                style={action}
                 disabled={!ready || busy}
                 onPress={() => void submit()}
                 accessibilityRole="button"
@@ -241,7 +244,7 @@ export default function AccountScreen() {
         <PlaceNames />
         <Section footer="Copies the grid's geometry and where backup stands, to paste into a bug report. It holds no photos, names or addresses.">
           <Row label="Imagery" value={APP_BUILD ? `${APP_VERSION} (${APP_BUILD})` : APP_VERSION} />
-          <Pressable style={styles.action} onPress={() => void copyDiagnostics()} accessibilityRole="button">
+          <Pressable style={action} onPress={() => void copyDiagnostics()} accessibilityRole="button">
             <Text style={styles.tint}>Copy Diagnostics</Text>
           </Pressable>
         </Section>
@@ -390,7 +393,7 @@ function PlaceNames() {
       <Row label="GeoNames" value={listed ?? (places.checking ? 'Downloading…' : 'Not downloaded yet')} />
       <Row label="Last checked" value={places.checkedAt ? when(places.checkedAt) : 'Never'} />
       <Pressable
-        style={styles.action}
+        style={action}
         disabled={places.checking}
         onPress={async () => {
           setResult(null)

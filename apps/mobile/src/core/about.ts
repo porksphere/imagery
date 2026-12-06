@@ -15,8 +15,8 @@ export function saveAbout(about: About | null): void {
 }
 
 /** Asks again: the server may have been updated since. */
-export async function refreshAbout(server: ServerClient): Promise<About | null> {
-  const about = await server.about()
+export async function refreshAbout(server: ServerClient, signal?: AbortSignal): Promise<About | null> {
+  const about = await server.about(signal)
   saveAbout(about)
   return about
 }

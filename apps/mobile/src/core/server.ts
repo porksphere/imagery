@@ -64,7 +64,7 @@ export class ServerClient {
     this.token = token
   }
 
-  async #request(path: string, init: { method?: string; json?: unknown } = {}): Promise<Response> {
+  async #request(path: string, init: { method?: string; json?: unknown; signal?: AbortSignal } = {}): Promise<Response> {
     const headers: Record<string, string> = { 'imagery-app': APP_NAME }
     if (this.token) headers.authorization = `Bearer ${this.token}`
     if (init.json !== undefined) headers['content-type'] = 'application/json'
@@ -74,6 +74,7 @@ export class ServerClient {
         method: init.method ?? (init.json === undefined ? 'GET' : 'POST'),
         headers,
         body: init.json === undefined ? undefined : JSON.stringify(init.json),
+        signal: init.signal,
       })
     } catch (error) {
       throw new ServerError(`Couldn't reach the server. ${error instanceof Error ? error.message : ''}`.trim(), 0)
@@ -89,9 +90,9 @@ export class ServerClient {
   }
 
   /** What the server says of itself; null from one built before servers said (docs/RELEASES.md). */
-  async about(): Promise<About | null> {
+  async about(signal?: AbortSignal): Promise<About | null> {
     try {
-      const said = About.safeParse(await (await this.#request(api.about)).json().catch(() => null))
+      const said = About.safeParse(await (await this.#request(api.about, { signal })).json().catch(() => null))
       return said.success ? said.data : null
     } catch (error) {
       if (error instanceof ServerError && error.status === 404) return null
@@ -240,9 +241,9 @@ export class ServerClient {
   /** The changes since `cursor`; with `wait`, the server holds the read up to that many seconds
    *  while nothing has changed, and answers at the first change. `unread` says the server sent
    *  something this build can't read: a newer server's, skipped as the feed's versioning promises. */
-  async feed(cursor: string, wait = 0): Promise<{ events: FeedEvent[]; unread: boolean }> {
+  async feed(cursor: string, wait = 0, signal?: AbortSignal): Promise<{ events: FeedEvent[]; unread: boolean }> {
     const query = `cursor=${encodeURIComponent(cursor)}${wait > 0 ? `&wait=${wait}` : ''}`
-    const text = await (await this.#request(`${api.feed}?${query}`)).text()
+    const text = await (await this.#request(`${api.feed}?${query}`, { signal })).text()
     const events: FeedEvent[] = []
     let unread = false
     for (const line of text.split('\n')) {

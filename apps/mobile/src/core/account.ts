@@ -18,7 +18,7 @@ export interface Account {
 const TOKEN = 'imagery.session'
 
 let account: Account | null = null
-let loaded: Promise<Account | null> | null = null
+let loaded: Promise<void> | null = null
 const listeners = new Set<() => void>()
 
 function notify() {
@@ -31,16 +31,18 @@ export function onAccountChange(listener: () => void): () => void {
   return () => listeners.delete(listener)
 }
 
-export function loadAccount(): Promise<Account | null> {
-  loaded ??= (async () => {
+/** The account, once it has been read at launch. As it is now: signing in or out since changes it. */
+export async function loadAccount(): Promise<Account | null> {
+  await (loaded ??= (async () => {
     const url = getValue('server.url')
     const user = getValue('server.user')
     const token = await SecureStore.getItemAsync(TOKEN)
     account = url && user && token ? { url, user: JSON.parse(user) as User, token } : null
+    // A sign-in from before the copy kept here was tied to its account: the copy is that account's.
+    if (account && getValue('server.owner') === null) setValue('server.owner', account.user.id)
     notify()
-    return account
-  })()
-  return loaded
+  })())
+  return account
 }
 
 /** The signed-in account as last loaded, for code outside React. */
@@ -65,10 +67,12 @@ export async function signIn(address: string, name: string, password: string): P
   if (why) throw new ServerError(why, 426)
   const { setupNeeded } = await anonymous.authStatus()
   const session = await anonymous.signIn({ name, password, deviceName: Constants.deviceName ?? undefined }, setupNeeded)
-  if (getValue('server.url') !== url) forgetServer()
+  // What is kept here of a server is one account's library on it.
+  if (getValue('server.url') !== url || getValue('server.owner') !== session.user.id) forgetServer()
   saveAbout(about)
   await SecureStore.setItemAsync(TOKEN, session.token)
   setValue('server.url', url)
+  setValue('server.owner', session.user.id)
   setValue('server.user', JSON.stringify(session.user))
   account = { url, user: session.user, token: session.token }
   notify()
@@ -77,10 +81,7 @@ export async function signIn(address: string, name: string, password: string): P
 }
 
 export async function signOut(): Promise<void> {
-  try {
-    await serverClient()?.signOut()
-  } catch {}
-  await SecureStore.deleteItemAsync(TOKEN)
+  const server = serverClient()
   setValue('server.user', null)
   // The background runner keeps its own copy of the token; it goes too, with its queue.
   ImageryMedia?.forgetBackup?.()
@@ -88,6 +89,10 @@ export async function signOut(): Promise<void> {
   account = null
   notify()
   remoteChanged()
+  await SecureStore.deleteItemAsync(TOKEN)
+  // The server is told last, with nothing on screen waiting for it: a server that has gone, which
+  // is when one is signed out of, takes a minute to give no answer.
+  await server?.signOut().catch(() => {})
 }
 
 /**
@@ -104,14 +109,19 @@ export async function startOver(): Promise<void> {
   notify()
 }
 
-/** Another server's copy and progress mean nothing to this one; the phone's own hashes still do. */
+/**
+ * Another server's copy and progress, or another account's, mean nothing to this one; the phone's
+ * own hashes still do. A photo chosen for backup by hand was chosen for that library: kept, every
+ * such photo went up again to the next server signed in to, with backup off.
+ */
 function forgetServer() {
   ImageryMedia?.forgetBackup?.()
   const db = database()
   db.withTransactionSync(() => {
     db.execSync(`DELETE FROM remote_asset; DELETE FROM remote_checksum;
       DELETE FROM album; DELETE FROM album_asset; DELETE FROM album_pending; DELETE FROM archive_pending;
-      UPDATE local_asset SET state = 'pending', error = NULL, attempts = 0;
+      DELETE FROM partner; DELETE FROM invite;
+      UPDATE local_asset SET state = 'pending', error = NULL, attempts = 0, requested = 0, edit_mark = NULL, edit_checked = NULL;
       DELETE FROM kv WHERE key IN ('feed.cursor', 'feed.unread', 'server.about');`)
   })
 }
