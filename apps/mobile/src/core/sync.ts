@@ -1,8 +1,10 @@
 import type { AlbumV1, AssetV1, FeedEvent, InviteV1, PartnerV1 } from '@imagery/contracts'
 import { AppState } from 'react-native'
+import { refreshAbout, serverAbout } from './about'
 import { loadAccount, onAccountChange, serverClient } from './account'
+import { APP_NAME } from './app-version'
 import { database, dims, getValue, setValue } from './db'
-import type { ServerClient } from './server'
+import { apart, type ServerClient, ServerError } from './server'
 import { remoteChanged } from '@/lib/library'
 import { fold } from '@/lib/fold'
 import { trace } from '@/lib/trace'
@@ -30,18 +32,23 @@ async function poll() {
   if (polling) return
   polling = true
   let retry = 0
+  // Asked as the app comes to the front, and again after anything went wrong: it may have been updated.
+  let asked = false
   try {
     while (AppState.currentState === 'active') {
       const server = serverClient()
       if (!server) break
       const started = Date.now()
       try {
+        if (!asked) await refreshAbout(server)
+        asked = true
         const changed = await syncFeed(server, FEED_WAIT_S)
         retry = 0
         const quick = Date.now() - started < 1000
         if (changed || quick) trace(`feed ${changed ? 'changed' : 'empty'} after ${Date.now() - started}ms`)
         if (!changed && quick) await sleep(IMPATIENT_PAUSE_MS)
       } catch (error) {
+        asked = false
         retry = Math.min(RETRY_MAX_MS, retry ? retry * 2 : RETRY_MIN_MS)
         trace(`feed failed after ${Date.now() - started}ms, again in ${retry}ms: ${error instanceof Error ? error.message : String(error)}`)
         await sleep(retry)
@@ -71,7 +78,11 @@ export function installServerSync(): void {
  * saved with the cursor after it in one transaction, so an interrupted sync resumes where it was.
  */
 export async function syncFeed(server: ServerClient, wait = 0): Promise<boolean> {
-  const events = await server.feed(getValue('feed.cursor') ?? '0', wait)
+  const why = apart(serverAbout())
+  if (why) throw new ServerError(why, 426)
+  readAgainAfterUpdate()
+  const { events, unread } = await server.feed(getValue('feed.cursor') ?? '0', wait)
+  if (unread) setValue(UNREAD, APP_NAME)
   let batch: FeedEvent[] = []
   let changed = false
   for (const event of events) {
@@ -93,6 +104,23 @@ export async function syncFeed(server: ServerClient, wait = 0): Promise<boolean>
     }
   }
   return changed
+}
+
+/** The build that read past something a newer server sent, while the server's copy here lacks it. */
+const UNREAD = 'feed.unread'
+
+/**
+ * What one build couldn't read, the next one may: the first read by another build starts from the
+ * beginning. Nothing is cleared first, since every event it reads again replaces what is here, and
+ * emptied the photos on this iPhone would read as not backed up until it had all come back.
+ */
+function readAgainAfterUpdate() {
+  const by = getValue(UNREAD)
+  if (by === null || by === APP_NAME) return
+  database().withTransactionSync(() => {
+    setValue('feed.cursor', '0')
+    setValue(UNREAD, null)
+  })
 }
 
 function apply(events: FeedEvent[], cursor: string) {

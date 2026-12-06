@@ -3,7 +3,9 @@ import { router, Stack } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import { type ReactNode, useEffect, useState } from 'react'
 import { ActionSheetIOS, ActivityIndicator, Alert, PlatformColor, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
+import { serverAbout } from '@/core/about'
 import { serverClient, setupNeeded, signIn, signOut, useAccount } from '@/core/account'
+import { APP_BUILD, APP_VERSION } from '@/core/app-version'
 import { askSince, confirmStopSharing, type Partner, setShowInLibrary, shareLibrary, shareLibraryWith, sinceTitle, usePartners } from '@/lib/partners'
 import { diagnosticsReport } from '@/lib/diagnostics'
 import { checkPlacesNow, usePlacesStatus } from '@/lib/places'
@@ -113,6 +115,8 @@ export default function AccountScreen() {
   }
 
   const ready = address.trim() !== '' && name.trim() !== '' && password.length >= 8
+  // As last asked, which is each time the app comes to the front.
+  const serverVersion = account ? serverAbout()?.version : undefined
   return (
     <>
       <Stack.Toolbar placement="right">
@@ -123,6 +127,7 @@ export default function AccountScreen() {
           <>
             <Section title="Server">
               <Row label="Address" value={account.url.replace(/^https?:\/\//, '')} />
+              {serverVersion && <Row label="Version" value={serverVersion} />}
               <Row label="Signed in as" value={account.user.name} last={!ownAddress} />
               {ownAddress && (
                 <Pressable
@@ -235,6 +240,7 @@ export default function AccountScreen() {
         )}
         <PlaceNames />
         <Section footer="Copies the grid's geometry and where backup stands, to paste into a bug report. It holds no photos, names or addresses.">
+          <Row label="Imagery" value={APP_BUILD ? `${APP_VERSION} (${APP_BUILD})` : APP_VERSION} />
           <Pressable style={styles.action} onPress={() => void copyDiagnostics()} accessibilityRole="button">
             <Text style={styles.tint}>Copy Diagnostics</Text>
           </Pressable>

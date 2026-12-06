@@ -4,8 +4,9 @@ import * as SecureStore from 'expo-secure-store'
 import { useSyncExternalStore } from 'react'
 import { remoteChanged } from '@/lib/library'
 import { ImageryMedia } from '../../modules/imagery-media'
-import { database, getValue, setValue } from './db'
-import { normalizeUrl, ServerClient } from './server'
+import { saveAbout } from './about'
+import { database, eraseDatabase, getValue, setValue } from './db'
+import { apart, normalizeUrl, ServerClient, ServerError } from './server'
 
 export interface Account {
   url: string
@@ -59,9 +60,13 @@ export async function setupNeeded(address: string): Promise<boolean> {
 export async function signIn(address: string, name: string, password: string): Promise<Account> {
   const url = normalizeUrl(address)
   const anonymous = new ServerClient(url)
+  const about = await anonymous.about()
+  const why = apart(about)
+  if (why) throw new ServerError(why, 426)
   const { setupNeeded } = await anonymous.authStatus()
   const session = await anonymous.signIn({ name, password, deviceName: Constants.deviceName ?? undefined }, setupNeeded)
   if (getValue('server.url') !== url) forgetServer()
+  saveAbout(about)
   await SecureStore.setItemAsync(TOKEN, session.token)
   setValue('server.url', url)
   setValue('server.user', JSON.stringify(session.user))
@@ -85,6 +90,20 @@ export async function signOut(): Promise<void> {
   remoteChanged()
 }
 
+/**
+ * Starts over on this iPhone: its sign-in goes, and with the database everything it knew of its own
+ * library and of the server's. No photo is touched, here or there.
+ */
+export async function startOver(): Promise<void> {
+  ImageryMedia?.forgetBackup?.()
+  ImageryMedia?.configureBackup?.(null, null, false, null, false)
+  await SecureStore.deleteItemAsync(TOKEN)
+  eraseDatabase()
+  account = null
+  loaded = null
+  notify()
+}
+
 /** Another server's copy and progress mean nothing to this one; the phone's own hashes still do. */
 function forgetServer() {
   ImageryMedia?.forgetBackup?.()
@@ -93,7 +112,7 @@ function forgetServer() {
     db.execSync(`DELETE FROM remote_asset; DELETE FROM remote_checksum;
       DELETE FROM album; DELETE FROM album_asset; DELETE FROM album_pending; DELETE FROM archive_pending;
       UPDATE local_asset SET state = 'pending', error = NULL, attempts = 0;
-      DELETE FROM kv WHERE key = 'feed.cursor';`)
+      DELETE FROM kv WHERE key IN ('feed.cursor', 'feed.unread', 'server.about');`)
   })
 }
 

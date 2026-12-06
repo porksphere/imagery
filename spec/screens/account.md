@@ -13,18 +13,21 @@ profile picture.
   admin). An address without a scheme is http when it is a server at home (an IP address, a bare
   host name, `.local` or `localhost`) and https otherwise. Errors show in red under the fields, in
   the server's words.
-- **Signed in:** Server (Address, Signed in as), then Backup: a "Back Up This iPhone" switch and a
-  status line, then Free Up Space where anything can be freed, then Partner Sharing and the
-  libraries shared with you (spec/screens/sharing.md → Partners), then Sign Out in red on its own.
+- **Signed in:** Server (Address, the server's Version as it last said, Signed in as), then Backup:
+  a "Back Up This iPhone" switch and a status line, then Free Up Space where anything can be freed,
+  then Partner Sharing and the libraries shared with you (spec/screens/sharing.md → Partners), then
+  Sign Out in red on its own.
 - **Place Names:** in its own group, signed in or not: "GeoNames" with the date of the list this
   iPhone names places by ("Downloading…" or "Not downloaded yet" before it has one), "Last
   checked", and "Check for Update", which looks for a newer list now (the phone also looks once a
   week by itself). The footer says why the last look failed, or what the look found, or that a
   photo's location is never sent anywhere to be named.
-- **Copy Diagnostics:** in its own group at the bottom, signed in or not: copies a report of what a
-  recording can't show (each grid's bounds, insets, content size and offset as UIKit has them, the
-  last pinch's plan and a trace of its frames, each layer's scale, offset and opacity and the
-  fingers', where backup stands), with no photos, names or addresses in it.
+- **Copy Diagnostics:** in its own group at the bottom, signed in or not, under a row with the
+  app's own version and build ("Imagery · 0.2.0.14 (812)"): copies a report of what a recording
+  can't show (each grid's bounds, insets, content size and offset as UIKit has them, the last
+  pinch's plan and a trace of its frames, each layer's scale, offset and opacity and the fingers',
+  the app's version and the server's with what it can do, where backup stands), with no photos,
+  names or addresses in it.
 - **Free Up Space:** "Remove 120 Items From This iPhone", offered only for items whose originals
   the server has verified, that have come back through the feed and aren't in the server's trash.
   iOS's own prompt asks first, and the items go to Recently Deleted for 30 days.
@@ -58,6 +61,9 @@ profile picture.
 | Server unreachable | "Waiting for the server", and backup carries on when the app comes back |
 | Signed out by the server | "The server signed this iPhone out. Sign in again to carry on." |
 | An item refused | Retried three times, then counted as couldn't be backed up |
+| The server and the app too far apart to talk (docs/RELEASES.md → The protocol number) | Signing in fails with which of the two to update; signed in, the status line says it and backup waits |
+| An older server, or an older app | Nothing. Each goes without what the other doesn't have yet |
+| This iPhone's data is from a newer Imagery than the one installed | One screen in place of the app, "Update Imagery", with "Start Over on This iPhone…" (confirmed: the sign-in, what was backed up and anything waiting to be sent are forgotten; no photo is deleted) |
 
 ## Differs by platform
 
@@ -65,7 +71,8 @@ profile picture.
 - **Web:** the web app is the server's own; it signs in there and uploads instead (the bar's
   Upload, or a drop anywhere on the page). Its Settings page has the account and its password,
   the server's list of places with Check for Update, and for an admin the library's health, the
-  disk, the accounts, the public address, and once there is one, Other servers: Share with Other
+  disk, the accounts, Server (its version and commit, and each phone and browser signed in with
+  the app it last asked with and when), the public address, and once there is one, Other servers: Share with Other
   Servers, a switch (off, nothing goes to other servers or is taken from them, and nothing is lost);
   the server's key, when it was made, and Replace… (confirmed) for a key that may have been copied;
   each server it shares with, with how many albums go each way and Block… (confirmed, saying what

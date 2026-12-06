@@ -25,7 +25,7 @@ archive:           { ios: building, android: planned, web: done }     # out of t
 edits:             { ios: building, android: planned, web: done }  # a photo is its original and one edit (docs/LIBRARY.md → A photo and its edit): Edited in the viewer, Revert to Original, the original as a download; iOS sends an edit made after backup and follows a revert in Photos
 web-upload:        { ios: never, android: never, web: done }     # the phones back up instead; files and whole folders, picked or dropped, grouped as the scanner groups a folder, into the album open
 takeout-import:    { ios: never, android: never, web: done }     # a Google Takeout's zips or extracted folder, read in a worker and sent through the upload API, with dates, descriptions, favorites, the archive, albums and edited copies (docs/IMPORTING.md); a desktop task
-server-admin:      { ios: never, android: never, web: done }     # Settings: accounts and their passwords, library health, the disk, other servers (the switch, the key, blocks); a desktop task
+server-admin:      { ios: never, android: never, web: done }     # Settings: accounts and their passwords, library health, the disk, the server's version and each device's, other servers (the switch, the key, blocks); a desktop task
 account-password:  { ios: planned, android: planned, web: done } # your own password; the other devices are signed out
 place-names:       { ios: building, android: planned, web: done }  # the GeoNames list's version and Check for Update: the phone's own copy, the server's on the web
 share-links:       { ios: building, android: planned, web: done }  # view or add-photos links to an album or a few photos; password, end, downloads, places; the Sharing list

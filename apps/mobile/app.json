@@ -2,7 +2,6 @@
   "expo": {
     "name": "Imagery",
     "slug": "imagery",
-    "version": "0.1.0",
     "scheme": "imagery",
     "orientation": "default",
     "userInterfaceStyle": "automatic",

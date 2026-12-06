@@ -1,6 +1,7 @@
-import Constants from 'expo-constants'
 import { Dimensions, Platform } from 'react-native'
 import { initialWindowMetrics } from 'react-native-safe-area-context'
+import { serverAbout } from '@/core/about'
+import { APP_BUILD, APP_VERSION } from '@/core/app-version'
 import { database } from '@/core/db'
 import { placesVersion } from '@/lib/places'
 import { type PhotoGridHandle, ImageryMedia } from '../../modules/imagery-media'
@@ -26,14 +27,15 @@ export function registerGrid(name: string, grid: PhotoGridHandle): () => void {
 /**
  * A report of what a screen recording can't show, to paste into a bug report: the grids' insets,
  * bounds and offsets as UIKit has them, the last pinch's plan and every frame of it (each layer's
- * scale, offset and opacity, and the fingers), where backup stands, and any time the app stopped
- * answering, with what it was doing then. It holds no photos, names or addresses.
+ * scale, offset and opacity, and the fingers), the app's version and its server's, where backup
+ * stands, and any time the app stopped answering, with what it was doing then. It holds no photos,
+ * names or addresses.
  */
 export async function diagnosticsReport(): Promise<string> {
   const window = Dimensions.get('window')
   const report: Record<string, unknown> = {
-    app: ImageryMedia?.bundleVersion?.().version || Constants.expoConfig?.version || null,
-    build: ImageryMedia?.bundleVersion?.().build || null,
+    app: APP_VERSION,
+    build: APP_BUILD,
     os: `${Platform.OS} ${String(Platform.Version)}`,
     window: [window.width, window.height, window.scale],
     safeArea: initialWindowMetrics?.insets ?? null,
@@ -54,6 +56,8 @@ export async function diagnosticsReport(): Promise<string> {
     report.hangs = { error: error instanceof Error ? error.message : String(error) }
   }
   try {
+    // Its version and what it can do, never its address.
+    report.server = serverAbout()
     report.backupRunner = ImageryMedia?.backupStatus?.() ?? null
     report.localAssets = database().getAllSync('SELECT state, count(*) AS n FROM local_asset GROUP BY state')
     report.remoteAssets = database().getFirstSync('SELECT count(*) AS n FROM remote_asset')

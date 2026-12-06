@@ -5,8 +5,8 @@
   "private": true,
   "scripts": {
     "start": "expo start --dev-client --lan",
-    "typecheck": "tsc --noEmit",
-    "test": "true"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
+    "test": "node --disable-warning=ExperimentalWarning --test src/core/*.test.ts"
   },
   "dependencies": {
     "@imagery/contracts": "workspace:*",
@@ -39,6 +39,7 @@
     "react-native-worklets": "0.13.0"
   },
   "devDependencies": {
+    "@types/node": "^22.20.7",
     "@types/react": "~19.3.0",
     "typescript": "~6.0.3"
   }

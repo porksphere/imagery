@@ -1,4 +1,5 @@
 import {
+  About,
   AlbumList,
   AcceptedInvite,
   AlbumV1,
@@ -11,7 +12,7 @@ import {
   type CreateUploadRequest,
   CreateUploadResponse,
   type Credentials,
-  FeedEvent,
+  type FeedEvent,
   type InviteV1,
   JoinPreview,
   type Op,
@@ -19,13 +20,17 @@ import {
   PartnerV1,
   type PersonAccess,
   PersonList,
+  PROTOCOL,
+  readFeedLine,
   SavedAsset,
   Session,
+  sharedProtocol,
   ShareLink,
   ShareLinkList,
   type UpdateLinkRequest,
   UploadCheckResponse,
 } from '@imagery/contracts'
+import { APP_NAME } from './app-version'
 
 export class ServerError extends Error {
   /** 0 when the server couldn't be reached at all. */
@@ -60,7 +65,7 @@ export class ServerClient {
   }
 
   async #request(path: string, init: { method?: string; json?: unknown } = {}): Promise<Response> {
-    const headers: Record<string, string> = {}
+    const headers: Record<string, string> = { 'imagery-app': APP_NAME }
     if (this.token) headers.authorization = `Bearer ${this.token}`
     if (init.json !== undefined) headers['content-type'] = 'application/json'
     let response: Response
@@ -81,6 +86,17 @@ export class ServerClient {
       throw new ServerError(message ? sentence(message) : `The server answered ${response.status}.`, response.status)
     }
     return response
+  }
+
+  /** What the server says of itself; null from one built before servers said (docs/RELEASES.md). */
+  async about(): Promise<About | null> {
+    try {
+      const said = About.safeParse(await (await this.#request(api.about)).json().catch(() => null))
+      return said.success ? said.data : null
+    } catch (error) {
+      if (error instanceof ServerError && error.status === 404) return null
+      throw error
+    }
   }
 
   async authStatus(): Promise<AuthStatus> {
@@ -222,23 +238,33 @@ export class ServerClient {
   }
 
   /** The changes since `cursor`; with `wait`, the server holds the read up to that many seconds
-   *  while nothing has changed, and answers at the first change. An event of a type this build
-   *  doesn't know is a newer server's, and is skipped, as the feed's versioning promises. */
-  async feed(cursor: string, wait = 0): Promise<FeedEvent[]> {
+   *  while nothing has changed, and answers at the first change. `unread` says the server sent
+   *  something this build can't read: a newer server's, skipped as the feed's versioning promises. */
+  async feed(cursor: string, wait = 0): Promise<{ events: FeedEvent[]; unread: boolean }> {
     const query = `cursor=${encodeURIComponent(cursor)}${wait > 0 ? `&wait=${wait}` : ''}`
     const text = await (await this.#request(`${api.feed}?${query}`)).text()
     const events: FeedEvent[] = []
+    let unread = false
     for (const line of text.split('\n')) {
       if (line.trim() === '') continue
-      const raw = JSON.parse(line) as { type?: unknown }
-      if (typeof raw.type === 'string' && !KNOWN_EVENTS.has(raw.type)) continue
-      events.push(FeedEvent.parse(raw))
+      const event = readFeedLine(line)
+      if (event) events.push(event)
+      else unread = true
     }
-    return events
+    return { events, unread }
   }
 }
 
-const KNOWN_EVENTS = new Set<string>(FeedEvent.options.map((option) => option.shape.type.value))
+/**
+ * Why this app and a server can't talk at all, in words for whoever is holding the phone; null
+ * when they can, which is every server so far (docs/RELEASES.md → The protocol number).
+ */
+export function apart(about: About | null): string | null {
+  if (!about || sharedProtocol({ min: PROTOCOL, max: PROTOCOL }, about.protocol) !== null) return null
+  return about.protocol.min > PROTOCOL
+    ? `This server runs a newer Imagery (${about.version}) than this app can talk to. Update the app.`
+    : `This server runs an older Imagery (${about.version}) than this app can talk to. Update the server.`
+}
 
 function sentence(message: string): string {
   const capital = message.charAt(0).toUpperCase() + message.slice(1)

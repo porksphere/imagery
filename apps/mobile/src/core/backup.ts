@@ -5,6 +5,7 @@ import { AppState } from 'react-native'
 import { deleteFromDevice } from '@/lib/actions'
 import { isRemote, remoteChanged, timelineChanged } from '@/lib/library'
 import { type BackupRunnerStatus, ImageryMedia } from '../../modules/imagery-media'
+import { can, refreshAbout, serverAbout } from './about'
 import { type Account, loadAccount, serverClient } from './account'
 import { database, getValue, setValue } from './db'
 import { syncDevice } from './device'
@@ -158,18 +159,15 @@ async function sendReverts(server: ServerClient): Promise<void> {
 
 /**
  * The photos whose edits the runner is to look at again, once the edits taken off on this iPhone
- * are off the server too. None for a server that says nothing of edits when asked about a photo:
- * one from before photos kept their edits would take nothing, and the look would be for nothing
- * on every pass.
+ * are off the server too. None for a server that doesn't keep edits: it would take nothing, and
+ * the look would be for nothing on every pass.
  */
 async function editsToFollow(server: ServerClient): Promise<{ id: string; created: number }[]> {
+  // Not asked yet on the first pass after the app is updated.
+  if (!serverAbout()) await refreshAbout(server)
+  if (!can('edits')) return []
   await sendReverts(server)
-  const changed = database().getAllSync<{ id: string; created: number; checksum: string }>(
-    `SELECT id, created, checksum FROM local_asset l WHERE ${EDIT_CHANGED}`,
-  )
-  if (changed.length === 0) return []
-  const [asked] = (await server.check([changed[0]!.checksum])).results
-  return asked?.edited === undefined ? [] : changed
+  return database().getAllSync<{ id: string; created: number }>(`SELECT id, created FROM local_asset l WHERE ${EDIT_CHANGED}`)
 }
 
 /** Whether a photo on this iPhone is safely on the server already. */
