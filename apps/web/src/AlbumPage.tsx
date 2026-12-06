@@ -1,13 +1,15 @@
 import type { AlbumDetail } from '@imagery/contracts'
-import { ChevronLeft, CircleAlert, ImageDown, ImageUp, ListMinus, LogOut, Pencil, Share2, Trash2, X } from 'lucide-react'
+import { ChevronLeft, CircleAlert, Download, Heart, HeartOff, ImageDown, ImageUp, ListMinus, LogOut, Pencil, Share2, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AddToAlbum } from './AlbumPicker.tsx'
+import { AddToAlbum, useAddToAlbumEntry } from './AlbumPicker.tsx'
 import { deleteAlbum, removeFromAlbum, removePerson, renameAlbum, setAlbumCover, useAlbumsVersion } from './albums.ts'
 import { album as fetchAlbum, ApiError, change, dismissRefused, newId } from './api.ts'
+import { grouped, type MenuEntry } from './ContextMenu.tsx'
 import { ConfirmDialog, PromptDialog } from './Dialog.tsx'
 import { GAP, type GridItem, rowHeightFor, TileGrid, useSelection, useWidth } from './Grid.tsx'
 import { justify } from './justify.ts'
 import { saveToLibrary as save } from './library.ts'
+import { accountMedia } from './media.ts'
 import { linkTo, navigate } from './router.ts'
 import { ShareDialog } from './ShareDialog.tsx'
 import { toast } from './toast.tsx'
@@ -121,6 +123,24 @@ export function AlbumPage({ id, userId }: { id: string; userId: string }) {
     } catch (err) {
       toast(`Couldn't change the cover: ${err instanceof Error ? err.message : String(err)}`)
     }
+  }
+
+  const adding = useAddToAlbumEntry(id)
+  const menu = (item: GridItem): MenuEntry[] => {
+    const own = mine(item.id)
+    return grouped(
+      [
+        own
+          ? { label: item.favorite ? 'Unfavorite' : 'Favorite', icon: item.favorite ? HeartOff : Heart, run: () => setFavorite(item.id, !item.favorite) }
+          : { label: 'Save to library', icon: ImageDown, run: () => void save([item.id]) },
+        { label: 'Download', icon: Download, href: accountMedia.original(item.id) },
+      ],
+      [
+        own && adding.entry([item.id]),
+        owner && { label: 'Use as album cover', icon: ImageUp, run: () => void makeCover(item.id) },
+        (owner || (access === 'add' && own)) && { label: 'Remove from album', icon: ListMinus, run: () => void remove([item.id]) },
+      ],
+    )
   }
 
   if (missing) {
@@ -250,6 +270,7 @@ export function AlbumPage({ id, userId }: { id: string; userId: string }) {
           selected={selection.selected}
           onOpen={setOpen}
           onToggle={selection.toggle}
+          menu={menu}
         />
       )}
       {open && (
@@ -294,6 +315,7 @@ export function AlbumPage({ id, userId }: { id: string; userId: string }) {
           }
         />
       )}
+      {adding.dialog}
       {dialog === 'share' && (
         <ShareDialog title={`“${name}”`} albumId={id} sharedWith={detail?.album.sharedWith ?? []} onPeopleChanged={load} onClose={() => setDialog(null)} />
       )}

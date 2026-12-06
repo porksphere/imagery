@@ -10,6 +10,7 @@ import { accountMedia, type Media } from './media.ts'
 import { toast } from './toast.tsx'
 import { ViewerInfo } from './ViewerInfo.tsx'
 import { elsewhere, ViewerPhoto } from './ViewerPhoto.tsx'
+import { ViewerStrip } from './ViewerStrip.tsx'
 
 export interface ViewerItem {
   id: string
@@ -113,7 +114,7 @@ export function Viewer({ items, current, onNavigate, onClose, onFavorite, action
   const larger = shown !== null && DRAWN.has(shown.mime) && Math.max(shown.width ?? 0, shown.height ?? 0) > PREVIEW_LONG_SIDE
   return (
     <div className="viewer" role="dialog" aria-modal="true">
-      <div className="viewer-stage">
+      <div className={`viewer-stage${items.length > 1 ? ' stripped' : ''}`}>
         <div className="viewer-bar">
           <button className="quiet icon" onClick={onClose} aria-label="Close">
             <X size={22} />
@@ -188,6 +189,7 @@ export function Viewer({ items, current, onNavigate, onClose, onFavorite, action
             <ChevronRight size={32} />
           </button>
         )}
+        {items.length > 1 && <ViewerStrip items={items} index={index} media={media} onNavigate={onNavigate} />}
       </div>
       {info && shown && <ViewerInfo asset={shown} onChanged={setFetched} onClose={() => showInfo(false)} />}
       {reverting && shown && (

@@ -1,13 +1,15 @@
 import type { PartnerLibrary, TimelineBucket, TimelinePart } from '@imagery/contracts'
-import { Archive, Heart, HeartOff, ImageDown, LogOut, Share2, Trash2, X } from 'lucide-react'
+import { Archive, Download, Heart, HeartOff, ImageDown, LogOut, Share2, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AddToAlbum } from './AlbumPicker.tsx'
+import { AddToAlbum, useAddToAlbumEntry } from './AlbumPicker.tsx'
 import { applyOps, bucket, buckets, newId, partBucket, partBuckets, partnerBucket, partnerBuckets } from './api.ts'
+import { grouped, type MenuEntry } from './ContextMenu.tsx'
 import { ConfirmDialog } from './Dialog.tsx'
 import { dayTitle, monthTitle } from './format.ts'
 import { GAP, type GridItem, rowHeightFor, TileGrid, useSelection, useWidth } from './Grid.tsx'
 import { estimateHeight, justify } from './justify.ts'
 import { saveToLibrary, setArchived, setFavorites, setTrashed, useLibraryVersion } from './library.ts'
+import { accountMedia } from './media.ts'
 import { showInPhotos, stopSeeing } from './partners.ts'
 import { navigate } from './router.ts'
 import { ShareDialog } from './ShareDialog.tsx'
@@ -159,6 +161,22 @@ export function Timeline({ partner, part }: { partner?: PartnerLibrary; part?: T
   const pickedTheirs = picked.filter((id) => sharedBy.has(id))
   const theirs = open ? sharedBy.get(open) : undefined
 
+  const adding = useAddToAlbumEntry()
+  const menu = (item: GridItem): MenuEntry[] => {
+    const mine = !sharedBy.has(item.id)
+    return grouped(
+      [
+        mine
+          ? { label: item.favorite ? 'Unfavorite' : 'Favorite', icon: item.favorite ? HeartOff : Heart, run: () => setFavorite(item.id, !item.favorite) }
+          : { label: 'Save to library', icon: ImageDown, run: () => void saveToLibrary([item.id]) },
+        { label: 'Download', icon: Download, href: accountMedia.original(item.id) },
+        mine && { label: 'Share', icon: Share2, run: () => setSharing([item.id]) },
+      ],
+      [mine && adding.entry([item.id]), mine && { label: 'Archive', icon: Archive, run: () => void setArchived([item.id], true) }],
+      [mine && { label: 'Delete', icon: Trash2, run: () => void setTrashed([item.id], true) }],
+    )
+  }
+
   // A photo archived or deleted from the viewer leaves Photos: the viewer goes on to the next.
   const leaveWith = async (id: string, act: () => Promise<boolean>) => {
     const index = items.findIndex((i) => i.id === id)
@@ -298,6 +316,7 @@ export function Timeline({ partner, part }: { partner?: PartnerLibrary; part?: T
             selecting={selection.selecting}
             selected={selection.selected}
             onToggle={selection.toggle}
+            menu={menu}
           />
         ))}
       {open && (
@@ -328,6 +347,7 @@ export function Timeline({ partner, part }: { partner?: PartnerLibrary; part?: T
           }
         />
       )}
+      {adding.dialog}
       {leaving && partner && (
         <ConfirmDialog
           title={`Stop seeing ${partner.person.name}'s library?`}
@@ -365,9 +385,10 @@ interface MonthProps {
   selecting: boolean
   selected: ReadonlySet<string>
   onToggle: (id: string) => void
+  menu: (item: GridItem) => MenuEntry[]
 }
 
-function Month({ month, count, bucket, width, rowHeight, onVisible, onOpen, selecting, selected, onToggle }: MonthProps) {
+function Month({ month, count, bucket, width, rowHeight, onVisible, onOpen, selecting, selected, onToggle, menu }: MonthProps) {
   const ref = useRef<HTMLElement>(null)
 
   useEffect(() => {
@@ -393,6 +414,7 @@ function Month({ month, count, bucket, width, rowHeight, onVisible, onOpen, sele
         selected={selected}
         onOpen={onOpen}
         onToggle={onToggle}
+        menu={menu}
       />
     </section>
   )

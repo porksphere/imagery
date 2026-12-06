@@ -342,6 +342,73 @@ button {
   background: rgb(255 255 255 / 22%);
 }
 
+/* The photos either side, along the bottom. The photo stops above them, where the window is tall
+   enough to spare the room. */
+
+.viewer-strip {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 64px;
+  overflow: hidden;
+}
+
+.viewer-strip button {
+  position: absolute;
+  left: 50%;
+  top: 8px;
+  width: 40px;
+  height: 48px;
+  margin-left: -20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: #1c1c1e;
+  opacity: 0.5;
+  transition:
+    transform 0.2s ease,
+    opacity 0.2s ease;
+}
+
+.viewer-strip button:hover {
+  opacity: 0.85;
+}
+
+.viewer-strip button.current {
+  opacity: 1;
+  outline: 2px solid #fff;
+  outline-offset: 1px;
+}
+
+.viewer-strip img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+@media (min-height: 520px) {
+  .viewer-strip {
+    display: block;
+  }
+
+  .viewer-stage.stripped .viewer-photo,
+  .viewer-stage.stripped > video {
+    bottom: 64px;
+  }
+
+  .viewer-stage.stripped > video {
+    max-height: calc(100% - 64px);
+  }
+
+  .viewer-stage.stripped .nav {
+    top: calc(50% - 32px);
+  }
+}
+
 /* The photo's info, beside it; over it where the window has no room for both. */
 
 .viewer-info {
@@ -799,6 +866,45 @@ a.quiet {
 .menu-filter:focus {
   outline: none;
   border-color: var(--accent);
+}
+
+/* A photo's right-click menu. */
+
+.menu.context {
+  position: fixed;
+  right: auto;
+  width: 240px;
+  outline: none;
+}
+
+a.menu-item {
+  color: inherit;
+  text-decoration: none;
+}
+
+.menu-more {
+  color: var(--muted);
+}
+
+.menu-apart {
+  margin-top: 4px;
+}
+
+.menu-apart::before {
+  content: '';
+  display: block;
+  margin: 0 4px 4px;
+  border-top: 1px solid var(--line);
+}
+
+.menu-back {
+  margin-bottom: 4px;
+  color: var(--muted);
+}
+
+.tile.held {
+  outline: 3px solid var(--accent);
+  outline-offset: -3px;
 }
 
 /* Albums. */

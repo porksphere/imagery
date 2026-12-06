@@ -115,3 +115,13 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   inset) and the header offers Share, Favorite (Unfavorite when every photo picked has a heart),
   Add to album, Archive and Delete. A month on screen takes in a photo that arrives from
   elsewhere, a phone backing up, within ten seconds, keeping what it showed until then.
+  - **Right-click:** a photo's menu where the pointer is, in place of the browser's, as a long
+    press opens one on a phone, without the preview: Favorite or Unfavorite, Download and Share;
+    Add to album, which lists a new album and then the albums in the menu's place, and Archive;
+    and Delete. Someone else's photo has Save to library and Download. An album's page has the
+    same (Favorite, Download; Add to album, Use as album cover, Remove from album, each for those
+    who may), the Archive (Favorite, Download; Unarchive; Delete), the Trash (Restore; Delete for
+    good, which asks first) and a search's results. The photo is outlined while its menu is open.
+    The menu goes on a choice, a click anywhere else, Escape or a scroll, opens from the keyboard's
+    menu key too, and takes the arrow keys. While selecting, on the map and on a link's page a
+    right-click is the browser's own.

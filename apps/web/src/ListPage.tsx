@@ -1,11 +1,13 @@
 import type { AssetV1 } from '@imagery/contracts'
-import { ArchiveRestore, RotateCcw, Trash2, X } from 'lucide-react'
+import { ArchiveRestore, Download, Heart, HeartOff, RotateCcw, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { archived as fetchArchived, change, newId, trashed as fetchTrashed } from './api.ts'
+import { grouped, type MenuEntry } from './ContextMenu.tsx'
 import { ConfirmDialog } from './Dialog.tsx'
 import { GAP, type GridItem, rowHeightFor, TileGrid, useSelection, useWidth } from './Grid.tsx'
 import { justify } from './justify.ts'
 import { deleteForever, setArchived, setTrashed, useLibraryVersion } from './library.ts'
+import { accountMedia } from './media.ts'
 import { Viewer, type ViewerItem } from './Viewer.tsx'
 
 const DAY = 24 * 60 * 60_000
@@ -89,6 +91,21 @@ export function ListPage({ which }: { which: 'archive' | 'trash' }) {
     [load],
   )
 
+  const menu = (item: GridItem): MenuEntry[] =>
+    trash
+      ? grouped(
+          [{ label: 'Restore', icon: RotateCcw, run: () => void setTrashed([item.id], false) }],
+          [{ label: 'Delete for good', icon: Trash2, run: () => setForever([item.id]) }],
+        )
+      : grouped(
+          [
+            { label: item.favorite ? 'Unfavorite' : 'Favorite', icon: item.favorite ? HeartOff : Heart, run: () => setFavorite(item.id, !item.favorite) },
+            { label: 'Download', icon: Download, href: accountMedia.original(item.id) },
+          ],
+          [{ label: 'Unarchive', icon: ArchiveRestore, run: () => void setArchived([item.id], false) }],
+          [{ label: 'Delete', icon: Trash2, run: () => void setTrashed([item.id], true) }],
+        )
+
   const count = assets?.length ?? 0
   return (
     <main className="album-page" ref={ref}>
@@ -153,6 +170,7 @@ export function ListPage({ which }: { which: 'archive' | 'trash' }) {
           selected={selection.selected}
           onOpen={setOpen}
           onToggle={selection.toggle}
+          menu={menu}
         />
       )}
       {open && (

@@ -1,12 +1,14 @@
 import type { AssetV1, SearchResults } from '@imagery/contracts'
 import { placeLine } from '@imagery/places'
-import { Archive, ImageDown, Images, Trash2 } from 'lucide-react'
+import { Archive, Download, Heart, HeartOff, ImageDown, Images, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { AddToAlbum } from './AlbumPicker.tsx'
+import { AddToAlbum, useAddToAlbumEntry } from './AlbumPicker.tsx'
 import { change, newId, search, thumbnailUrl } from './api.ts'
+import { grouped, type MenuEntry } from './ContextMenu.tsx'
 import { GAP, type GridItem, rowHeightFor, TileGrid, useWidth } from './Grid.tsx'
 import { justify } from './justify.ts'
 import { saveToLibrary, setArchived, setTrashed, useLibraryVersion } from './library.ts'
+import { accountMedia } from './media.ts'
 import { linkTo } from './router.ts'
 import { Viewer, type ViewerItem } from './Viewer.tsx'
 
@@ -81,8 +83,24 @@ export function SearchPage({ q }: { q: string }) {
     if (await act()) setOpen(next?.id ?? null)
   }
 
+  const shared = useMemo(() => new Set((found?.assets ?? []).filter((a) => a.shared === true).map((a) => a.id)), [found])
+  const adding = useAddToAlbumEntry()
+  const menu = (item: GridItem): MenuEntry[] => {
+    const mine = !shared.has(item.id)
+    return grouped(
+      [
+        mine
+          ? { label: item.favorite ? 'Unfavorite' : 'Favorite', icon: item.favorite ? HeartOff : Heart, run: () => setFavorite(item.id, !item.favorite) }
+          : { label: 'Save to library', icon: ImageDown, run: () => void saveToLibrary([item.id]) },
+        { label: 'Download', icon: Download, href: accountMedia.original(item.id) },
+      ],
+      [mine && adding.entry([item.id]), mine && { label: 'Archive', icon: Archive, run: () => void setArchived([item.id], true) }],
+      [mine && { label: 'Delete', icon: Trash2, run: () => void setTrashed([item.id], true) }],
+    )
+  }
+
   const total = found?.total ?? 0
-  const theirs = open ? found?.assets.find((a) => a.id === open)?.shared === true : false
+  const theirs = open ? shared.has(open) : false
   return (
     <main className="album-page" ref={ref}>
       <div className="page-head">
@@ -120,11 +138,13 @@ export function SearchPage({ q }: { q: string }) {
           selected={NO_SELECTION}
           onOpen={setOpen}
           onToggle={() => {}}
+          menu={menu}
         />
       )}
       {found && total > found.assets.length && (
         <p className="hint centered">The newest {found.assets.length.toLocaleString()} are shown. Add a word to narrow it down.</p>
       )}
+      {adding.dialog}
       {open && (
         <Viewer
           items={viewerItems}

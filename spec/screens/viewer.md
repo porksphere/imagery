@@ -108,6 +108,10 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
     and at its size, zoomed as the photo is, and puts the still back at its end or on a second
     click; going to another photo stops it. On a link's page too. A browser that can't play the
     video (HEVC, on some) says so.
+  - **Filmstrip:** the photos either side of the one shown, as small tiles along the bottom, the
+    one shown in the middle, outlined and set a little apart. A click on one goes to it, and the
+    wheel over the strip steps through them. Not in a window too short for it (520pt), nor where
+    there is only one photo. On a link's page too.
   - **Zoom:** the wheel, or a pinch on a trackpad or a touch screen, about the pointer; a double
     click in to 2.5x and back; a drag moves a photo larger than its space, and stops at its edges;
     `+`, `-` and `0` from the keyboard. At rest a photo is its preview, never enlarged; past it the

@@ -5,9 +5,9 @@
 library-grid:      { ios: done, android: planned, web: done }
 merged-timeline:   { ios: done, android: planned, web: never }    # web: the server's library is the timeline
 library-pinch-zoom: { ios: building, android: planned, web: never }   # web: a window is resized instead
-long-press-menu:   { ios: building, android: planned, web: planned }
+long-press-menu:   { ios: building, android: planned, web: done }  # web: a right-click on a photo in Photos, an album, the Archive, the Trash and a search's results; no preview over it
 viewer:            { ios: done, android: planned, web: done }
-viewer-filmstrip:  { ios: done, android: planned, web: planned }
+viewer-filmstrip:  { ios: done, android: planned, web: done }  # web: tiles along the bottom, a click or the wheel; it isn't dragged
 viewer-info:       { ios: done, android: planned, web: done }  # iOS: EXIF and place read from PhotoKit; server photos carry only their date, size, camera and place, which is all the web shows
 live-photos:       { ios: done, android: planned, web: done }  # iOS: server photos play only on the phone that took them, for now; web: the LIVE pill plays the server's video, where the browser can
 stacks:            { ios: planned, android: planned, web: planned }  # a burst, and look-alike shots taken seconds apart, as one tile with a count and a top pick (docs/ROADMAP.md → Next); a Live Photo and a RAW with its JPEG are one photo already
