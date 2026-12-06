@@ -105,6 +105,7 @@ function Wheel({
   onSelect,
   onPressSelected,
   slot,
+  length,
   vertical,
   render,
 }: {
@@ -113,11 +114,12 @@ function Wheel({
   onSelect: (index: number) => void
   onPressSelected?: (index: number) => void
   slot: number
+  /** How long the strip is along the way it scrolls: its middle is where the chosen one stands. */
+  length: number
   vertical: boolean
   render: (index: number, selected: boolean) => ReactNode
 }) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
-  const [length, setLength] = useState(0)
   /** Where the wheel stands, and where it is on its way to when it wasn't a finger that moved it:
    *  what it passes on the way there is not chosen. */
   const at = useRef(selected)
@@ -175,28 +177,25 @@ function Wheel({
   }
 
   return (
-    <View style={styles.fill} onLayout={(e) => setLength(vertical ? e.nativeEvent.layout.height : e.nativeEvent.layout.width)}>
-      {length > 0 && (
-        <ScrollView
-          ref={scroll}
-          horizontal={!vertical}
-          scrollEnabled={count > 1}
-          showsHorizontalScrollIndicator={false}
-          showsVerticalScrollIndicator={false}
-          contentOffset={start}
-          contentContainerStyle={vertical ? { paddingVertical: pad } : { paddingHorizontal: pad }}
-          snapToInterval={slot}
-          decelerationRate="fast"
-          scrollEventThrottle={16}
-          onScroll={onScroll}
-          onScrollBeginDrag={() => (target.current = null)}
-          onMomentumScrollEnd={() => (target.current = null)}
-        >
-          {ScrollTicker && <ScrollTicker step={slot} style={styles.ticker} />}
-          {items}
-        </ScrollView>
-      )}
-    </View>
+    <ScrollView
+      ref={scroll}
+      style={styles.fill}
+      horizontal={!vertical}
+      scrollEnabled={count > 1}
+      showsHorizontalScrollIndicator={false}
+      showsVerticalScrollIndicator={false}
+      contentOffset={start}
+      contentContainerStyle={vertical ? { paddingVertical: pad } : { paddingHorizontal: pad }}
+      snapToInterval={slot}
+      decelerationRate="fast"
+      scrollEventThrottle={16}
+      onScroll={onScroll}
+      onScrollBeginDrag={() => (target.current = null)}
+      onMomentumScrollEnd={() => (target.current = null)}
+    >
+      {ScrollTicker && <ScrollTicker step={slot} style={styles.ticker} />}
+      {items}
+    </ScrollView>
   )
 }
 
@@ -212,6 +211,7 @@ function Ruler({
   tick,
   major,
   onChange,
+  length,
   vertical,
 }: {
   value: number
@@ -221,10 +221,10 @@ function Ruler({
   tick: number
   major: number
   onChange: (value: number) => void
+  length: number
   vertical: boolean
 }) {
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
-  const [length, setLength] = useState(0)
   const at = useRef(value)
   const perUnit = TICK / tick
   const span = (max - min) * perUnit
@@ -277,22 +277,20 @@ function Ruler({
   }, [min, max, tick, major, perUnit, vertical])
 
   return (
-    <View style={styles.fill} onLayout={(e) => setLength(vertical ? e.nativeEvent.layout.height : e.nativeEvent.layout.width)}>
-      {length > 0 && (
-        <ScrollView
-          ref={scroll}
-          horizontal={!vertical}
-          showsHorizontalScrollIndicator={false}
-          showsVerticalScrollIndicator={false}
-          contentOffset={start}
-          contentContainerStyle={vertical ? { paddingVertical: pad } : { paddingHorizontal: pad }}
-          scrollEventThrottle={16}
-          onScroll={onScroll}
-        >
-          {ScrollTicker && <ScrollTicker step={TICK} style={styles.ticker} />}
-          <View style={vertical ? { height: span, width: RULER } : { width: span, height: RULER }}>{marks}</View>
-        </ScrollView>
-      )}
+    <View style={styles.fill}>
+      <ScrollView
+        ref={scroll}
+        horizontal={!vertical}
+        showsHorizontalScrollIndicator={false}
+        showsVerticalScrollIndicator={false}
+        contentOffset={start}
+        contentContainerStyle={vertical ? { paddingVertical: pad } : { paddingHorizontal: pad }}
+        scrollEventThrottle={16}
+        onScroll={onScroll}
+      >
+        {ScrollTicker && <ScrollTicker step={TICK} style={styles.ticker} />}
+        <View style={vertical ? { height: span, width: RULER } : { width: span, height: RULER }}>{marks}</View>
+      </ScrollView>
       <View
         pointerEvents="none"
         style={[
@@ -729,6 +727,9 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
 
   // Remounted with the phone's turn: each opens where it stands, along the way it now scrolls.
   const way = landscape ? 'down' : 'across'
+  // Worked out, not measured: a ruler measured after its first render came in a frame late with
+  // each dial chosen.
+  const length = landscape ? height - safe.top - BAR - safe.bottom - EDGE : width
   const strip =
     mode === 'adjust' ? (
       <Wheel
@@ -738,6 +739,7 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
         onSelect={setDial}
         onPressSelected={toggle}
         slot={DIAL_SLOT}
+        length={length}
         vertical={landscape}
         render={renderDial}
       />
@@ -748,11 +750,21 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
         selected={filterIndex}
         onSelect={pickFilter}
         slot={TILE_SLOT}
+        length={length}
         vertical={landscape}
         render={renderFilter}
       />
     ) : (
-      <Wheel key={`crop:${way}`} count={1} selected={0} onSelect={none} slot={DIAL_SLOT} vertical={landscape} render={renderStraighten} />
+      <Wheel
+        key={`crop:${way}`}
+        count={1}
+        selected={0}
+        onSelect={none}
+        slot={DIAL_SLOT}
+        length={length}
+        vertical={landscape}
+        render={renderStraighten}
+      />
     )
   const ruler =
     mode === 'adjust' ? (
@@ -765,11 +777,23 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
         tick={2}
         major={5}
         onChange={setAdjustment}
+        length={length}
         vertical={landscape}
       />
     ) : mode === 'filters' ? (
       edit.filter ? (
-        <Ruler key={`filter:${way}`} value={edit.filterAmount} min={0} max={100} step={1} tick={2} major={5} onChange={setFilterAmount} vertical={landscape} />
+        <Ruler
+          key={`filter:${way}`}
+          value={edit.filterAmount}
+          min={0}
+          max={100}
+          step={1}
+          tick={2}
+          major={5}
+          onChange={setFilterAmount}
+          length={length}
+          vertical={landscape}
+        />
       ) : null
     ) : (
       <Ruler
@@ -781,6 +805,7 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
         tick={1}
         major={5}
         onChange={setStraighten}
+        length={length}
         vertical={landscape}
       />
     )
