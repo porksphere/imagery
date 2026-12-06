@@ -15,7 +15,7 @@ and feature is there as done, building (written, not yet checked on a device), p
 | 2 | Backup, iOS first | Built on iOS; background backup with the app closed is not yet checked on a device. Android not started |
 | 3 | Library, and sharing on one server | Built, but for notifications and the desktop host |
 | 4 | Sharing between servers | Built |
-| 5 | Breadth | The Takeout importer, edits and the iPhone's editor are built; Locked Folder and backup from other computers are not |
+| 5 | Breadth | The Takeout importer, edits and the editors, the iPhone's and the web's, are built; Locked Folder and backup from other computers are not |
 
 The server and the web app are run and tested here. The iPhone app is built in CI and much of it
 has been used on a phone, but a good part is written and not yet checked on one: `building` in the
@@ -27,11 +27,10 @@ In no fixed order: these are what is left of the phases below.
 
 - **The editor's rest** ([spec/screens/editor.md](../spec/screens/editor.md)): getting it right
   on a phone, where its first build was rough (the list is that page's *Still rough*); then
-  perspective, videos, photos only on the server, and an editor on the web. Filters are left out
-  until there are ones worth having.
-- **The web and the iPhone doing the same things:** nearly so. The web has no editor yet, and
-  neither sets a wrong date right, though the server can. The rows are at the end of
-  [`spec/parity.yaml`](../spec/parity.yaml).
+  perspective, videos, and from the iPhone a photo only on the server, which the web's editor
+  already takes. Filters are left out until there are ones worth having.
+- **The web and the iPhone doing the same things:** nearly so. Neither sets a wrong date right,
+  though the server can. The rows are at the end of [`spec/parity.yaml`](../spec/parity.yaml).
 - **Stacks:** shots that belong together shown as one tile with a count, the best on top and the
   rest a swipe away inside it, as Google Photos stacks look-alike photos and Apple Photos keeps a
   burst. A Live Photo and a RAW with its JPEG are one photo already; not yet a burst (PhotoKit
@@ -85,7 +84,8 @@ both apps build in CI, even while one leads.
 
    Built: the Google Takeout importer, on the web ([IMPORTING.md](IMPORTING.md)); a photo kept as
    its original and one edit, on the server, the web and the iPhone
-   ([LIBRARY.md](LIBRARY.md) → A photo and its edit); and the iPhone's editor, Adjust and Crop
+   ([LIBRARY.md](LIBRARY.md) → A photo and its edit); and the editors, Adjust and Crop: the
+   iPhone's for a photo on the phone, the web's for one in the library, which the server draws
    ([spec/screens/editor.md](../spec/screens/editor.md)).
 
 Beside the phases: versions, and what an app and a server of different ages owe each other

@@ -11,6 +11,7 @@ import { Places, renamePlaces } from './places.ts'
 import { Library } from './library/library.ts'
 import { Processing } from './media/processing.ts'
 import { Uploads } from './uploads.ts'
+import { Edits } from './edits.ts'
 import { Federation } from './federation/federation.ts'
 import { ping } from './federation/home.ts'
 import { acceptedShares, contribute, pull, unsentContributions, writeRemoteFile } from './federation/member.ts'
@@ -27,6 +28,7 @@ export interface Server {
   processing: Processing
   places: Places
   uploads: Uploads
+  edits: Edits
   federation: Federation
   app: ReturnType<typeof createApp>
   /** Opens the library, then scans, watches and processes in the background. */
@@ -60,6 +62,7 @@ export function createServer(config: Config): Server {
     config.workers,
   )
   const uploads = new Uploads(db, config, library, processing.exiftool, enqueue)
+  const edits = new Edits(db, library, processing)
   let compaction: NodeJS.Timeout | null = null
   let remote: NodeJS.Timeout | null = null
 
@@ -71,6 +74,7 @@ export function createServer(config: Config): Server {
     processing,
     places,
     uploads,
+    edits,
     federation,
     app: undefined as never,
     async start(options = {}) {

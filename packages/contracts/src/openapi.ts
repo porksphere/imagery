@@ -340,6 +340,15 @@ const routes: Route[] = [
     query: { unedited: "Present, for the photo's owner alone: the original it was edited from" },
   },
   { method: 'get', path: '/api/assets/{id}/paired-video', summary: "A Live Photo's video, for saving it back to a device as a Live Photo", produces: 'video/quicktime' },
+  { method: 'get', path: '/api/assets/{id}/edit', summary: 'What the editor opens one of your photos with: the edit it has, where the server drew it', response: c.EditOpened },
+  { method: 'get', path: '/api/assets/{id}/edit/source', summary: 'The picture an edit is made from, at a size to work on in a browser', produces: 'image/jpeg' },
+  {
+    method: 'put',
+    path: '/api/assets/{id}/edit',
+    summary: "Save what the editor is set to: the server draws it from the photo and files it as the photo's edit",
+    request: c.SaveEditRequest,
+    status: 204,
+  },
   { method: 'get', path: c.api.libraryStatus, summary: 'Whether the library folder is there, and how processing is going', response: c.LibraryStatus },
   { method: 'post', path: c.api.scan, summary: 'Rescan the library folder (admins only)', status: 202 },
   {

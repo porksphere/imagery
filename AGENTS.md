@@ -21,6 +21,9 @@ that builds something on it, or takes something off.
 - `packages/takeout`: reads a Google Takeout, its zips or the folder they were extracted to, and
   imports it through the server's public API, which is all it uses (docs/IMPORTING.md). The web's
   Import page runs it in a worker.
+- `packages/edit`: the web's photo editor without its screen: what an edit is set to, the crop's
+  geometry, and every adjustment drawn pixel by pixel. The server saves with it and the browser
+  previews with it, so the two draw alike. The server imports it, so erasable syntax only.
 - `spec/`: a spec per screen, and the parity list.
 
 # Rules the code depends on

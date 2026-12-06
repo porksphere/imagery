@@ -220,7 +220,7 @@ export class Processing {
       return
     }
 
-    const input = await this.#decodable(toAbs(this.#config.libraryRoot, source.path), assetId)
+    const input = await this.decodable(toAbs(this.#config.libraryRoot, source.path), assetId)
     const preview = await sharp(input, { failOn: 'none' })
       .rotate()
       .resize({ width: PREVIEW_LONG_SIDE, height: PREVIEW_LONG_SIDE, fit: 'inside', withoutEnlargement: true })
@@ -272,7 +272,7 @@ export class Processing {
   }
 
   /** Something sharp can read: the file itself, a RAW's embedded JPEG, or a frame decoded by ffmpeg. */
-  async #decodable(abs: string, assetId: string): Promise<string | Buffer> {
+  async decodable(abs: string, assetId: string): Promise<string | Buffer> {
     const kind = classify(abs)
     if (kind === 'video') return this.#frame(abs, true)
     if (kind === 'raw') {

@@ -543,6 +543,43 @@ export type AcceptedInvite = z.infer<typeof AcceptedInvite>
 export const SavedAsset = z.object({ assetId: z.string(), already: z.boolean() })
 export type SavedAsset = z.infer<typeof SavedAsset>
 
+/**
+ * What an editor's controls are set to (packages/edit, which draws it). A name in `adjust` keeps
+ * its meaning for good, and a new adjustment is a new name; the server brings what it is sent
+ * into its ranges, and leaves out a name it doesn't know.
+ */
+export const PhotoEdit = z.object({
+  /** Each adjustment by name, -100 to 100; absent at 0. */
+  adjust: z.record(z.string(), z.number()),
+  /** The crop's centre and size, as fractions of the photo once it is flipped and turned. */
+  crop: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }),
+  /** Degrees the crop is turned against the photo, clockwise as seen, -45 to 45. */
+  straighten: z.number(),
+  /** Quarter turns clockwise, after the flip. */
+  turns: z.number().int(),
+  flip: z.boolean(),
+})
+export type PhotoEdit = z.infer<typeof PhotoEdit>
+
+/** A photo as its editor opens it. */
+export const EditOpened = z.object({
+  /** The edit the photo has, where the server drew it and can draw it again from the original; null for a photo to start on. */
+  edit: PhotoEdit.nullable(),
+  /** The photo has an edit made somewhere else: the editor starts from that picture, and what it saves goes over it. */
+  over: z.boolean(),
+  /** What the photo is now. Sent back with the edit, which is refused where the photo has changed since. */
+  base: z.string(),
+  /** The size of the picture the edit is made from, the way up it is seen. */
+  width: z.number().int(),
+  height: z.number().int(),
+  /** What Auto does to this picture, which the server works out from it. */
+  auto: z.object({ low: z.number(), high: z.number(), gamma: z.number() }),
+})
+export type EditOpened = z.infer<typeof EditOpened>
+
+export const SaveEditRequest = z.object({ edit: PhotoEdit, base: z.string() })
+export type SaveEditRequest = z.infer<typeof SaveEditRequest>
+
 /** An account as an admin sees it on the Settings page. */
 export const Account = User.extend({
   createdAt: z.number().int(),
@@ -587,8 +624,11 @@ export function sharedProtocol(a: Speaks, b: Speaks): number | null {
  * - `edits`: a photo's edit is kept with it (docs/LIBRARY.md → A photo and its edit). The upload
  *   check says `edited` of every checksum, an upload of a photo the server has brings its edit,
  *   `RevertToOriginal` takes one off, and `GET /api/assets/:id` and `?unedited` answer.
+ * - `editor`: the server draws an edit of a photo from what an editor is set to (docs/LIBRARY.md →
+ *   Editing and deleting from Imagery): `GET /api/assets/:id/edit` opens one, `…/edit/source` is
+ *   the picture to edit, and `PUT …/edit` saves it.
  */
-export const ABILITIES = ['edits'] as const
+export const ABILITIES = ['edits', 'editor'] as const
 export type Ability = (typeof ABILITIES)[number]
 
 /** What a server says of itself to anyone who asks, signed in or not. */
@@ -1033,6 +1073,10 @@ export const api = {
   thumbnail: (id: string) => `/api/assets/${id}/thumbnail`,
   preview: (id: string) => `/api/assets/${id}/preview`,
   original: (id: string) => `/api/assets/${id}/original`,
+  /** GET what a photo's editor opens with; PUT what it is set to, which the server draws and files as the photo's edit. */
+  edit: (id: string) => `/api/assets/${id}/edit`,
+  /** The picture an edit is made from, small enough to work on in a browser. */
+  editSource: (id: string) => `/api/assets/${id}/edit/source`,
   libraryStatus: '/api/library/status',
   confirmMissing: '/api/library/confirm-missing',
   scan: '/api/library/scan',

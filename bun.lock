@@ -49,6 +49,7 @@
       "dependencies": {
         "@hono/node-server": "^2.1.11",
         "@imagery/contracts": "workspace:*",
+        "@imagery/edit": "workspace:*",
         "@imagery/places": "workspace:*",
         "@parcel/watcher": "^2.6.0",
         "better-sqlite3": "^13.2.0",
@@ -69,6 +70,7 @@
       "name": "@imagery/web",
       "dependencies": {
         "@imagery/contracts": "workspace:*",
+        "@imagery/edit": "workspace:*",
         "@imagery/places": "workspace:*",
         "@imagery/takeout": "workspace:*",
         "hash-wasm": "^4.13.0",
@@ -94,6 +96,13 @@
       "dependencies": {
         "zod": "^4.6.7",
       },
+      "devDependencies": {
+        "@types/node": "^22.20.7",
+        "typescript": "^7.0.2",
+      },
+    },
+    "packages/edit": {
+      "name": "@imagery/edit",
       "devDependencies": {
         "@types/node": "^22.20.7",
         "typescript": "^7.0.2",
@@ -347,6 +356,8 @@
     "@hono/node-server": ["@hono/node-server@2.1.11", "", { "peerDependencies": { "hono": "^4 || ^5.0.0-0" } }, "sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog=="],
 
     "@imagery/contracts": ["@imagery/contracts@workspace:packages/contracts"],
+
+    "@imagery/edit": ["@imagery/edit@workspace:packages/edit"],
 
     "@imagery/mobile": ["@imagery/mobile@workspace:apps/mobile"],
 

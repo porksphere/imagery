@@ -38,6 +38,7 @@ import {
   Op,
   PartnerViewRequest,
   type ServerInfo,
+  SaveEditRequest,
   ServerSettings,
   ShareAddressRequest,
   SharePartnerAddressRequest,
@@ -160,7 +161,7 @@ type Env = { Variables: { user: User; token: string } }
 const KNOWN_OPS = new Set<string>(Op.options.map((option) => option.shape.type.value))
 
 export function createApp(server: Server): Hono<Env> {
-  const { db, config, library, uploads, jobs, places, federation: fed } = server
+  const { db, config, library, uploads, edits, jobs, places, federation: fed } = server
   const enqueue = (kind: Parameters<typeof jobs.enqueue>[0], id: string) => jobs.enqueue(kind, id)
   const app = new Hono<Env>()
 
@@ -679,6 +680,27 @@ export function createApp(server: Server): Hono<Env> {
     if (c.req.query('unedited') === undefined) return sendShown(c, asset)
     if (seesAsset(db, viewerOf(db, user), asset) !== 'own') throw new HttpError(403, "only a photo's owner can get it as it was before an edit")
     return sendFile(c, asset.path, asset.mime, 'inline')
+  })
+
+  /** One of the account's own photos: only its owner edits it, whoever else is shown it. */
+  const ownAsset = (c: Context<Env>) => {
+    const user = c.get('user')
+    const asset = visibleAsset(user, c.req.param('id')!)
+    if (seesAsset(db, viewerOf(db, user), asset) !== 'own') throw new HttpError(403, "only a photo's owner can edit it")
+    return asset
+  }
+
+  app.get('/api/assets/:id/edit', authed, async (c) => c.json(await edits.open(ownAsset(c).id)))
+
+  app.get('/api/assets/:id/edit/source', authed, async (c) => {
+    const picture = await edits.source(ownAsset(c).id)
+    return c.body(new Uint8Array(picture), 200, { 'content-type': 'image/jpeg', 'cache-control': 'private, no-store' })
+  })
+
+  app.put('/api/assets/:id/edit', authed, async (c) => {
+    const body = SaveEditRequest.parse(await c.req.json())
+    await edits.save(ownAsset(c).id, body.edit, body.base)
+    return c.body(null, 204)
   })
 
   // Between servers (docs/SHARING.md → Between servers): what a domain answers for itself and its

@@ -466,6 +466,12 @@ finger. An edit's names, of its adjustments, are kept with the photo for good, s
 and never changed (`PhotoEdit.swift`). The Swift that knows nothing of Expo is typechecked on its own in CI
 in a couple of minutes (`.github/workflows/swift.yml`), ahead of the app's build.
 
+The web's editor has no native kit to draw with, so its drawing is a package (`packages/edit`):
+plain TypeScript over pixels, which the browser runs on a small copy as the sliders move and the
+server runs on the original when the edit is saved ([LIBRARY.md](LIBRARY.md) → Editing and
+deleting from Imagery). One implementation, so the preview and the saved photo can't drift apart.
+It is not the iPhone's renderer, and neither editor takes up the other's edits with their controls.
+
 A server photo's grid id is `imagery://<asset id>?v=<version>`. Its ThumbHash, about 25 bytes,
 comes with the feed and is painted at once (`ThumbHash.swift`, the reference decoder ported and
 checked byte for byte against it); the grid fetches the ~400px thumbnail with the session's token

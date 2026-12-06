@@ -104,6 +104,9 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   name is being typed or a dialog is open). Add to album, Archive and Delete in the bar; in an
   album, Use as album cover and Remove from album; in the Archive, Unarchive and Delete; in the
   Trash, Restore and Delete for good. The town the photo was taken in is under the date in the bar.
+  Edit, for one of your own photos (not a video or a RAW), opens the editor
+  (spec/screens/editor.md); an edited photo says Edited under the date, with Revert and Original,
+  a download of it as it was taken, beside Edit.
   - **Live Photos:** a LIVE pill beside the date plays the photo's video over it, in its place
     and at its size, zoomed as the photo is, and puts the still back at its end or on a second
     click; going to another photo stops it. On a link's page too. A browser that can't play the

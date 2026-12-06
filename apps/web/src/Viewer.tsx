@@ -1,9 +1,11 @@
 import { api, type AssetKind, type AssetV1 } from '@imagery/contracts'
+import { classify } from '@imagery/contracts/files'
 import { placeTitle } from '@imagery/places'
-import { ChevronLeft, ChevronRight, Download, FileDown, Heart, Info, Play, Square, Undo2, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, FileDown, Heart, Info, Play, SlidersHorizontal, Square, Undo2, X } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { asset as fetchAsset, change, newId } from './api.ts'
 import { ConfirmDialog } from './Dialog.tsx'
+import { Editor } from './Editor.tsx'
 import { takenTitle } from './format.ts'
 import { libraryChanged } from './library.ts'
 import { accountMedia, type Media } from './media.ts'
@@ -54,6 +56,7 @@ export function Viewer({ items, current, onNavigate, onClose, onFavorite, action
   const account = media === accountMedia
   const [fetched, setFetched] = useState<AssetV1 | null>(null)
   const [reverting, setReverting] = useState(false)
+  const [editing, setEditing] = useState(false)
   const [info, setInfo] = useState(infoWanted)
   // The Live Photo that is playing, by its id: going to another photo stops it.
   const [moving, setMoving] = useState<string | null>(null)
@@ -75,10 +78,12 @@ export function Viewer({ items, current, onNavigate, onClose, onFavorite, action
   }, [account, id])
   const shown = fetched?.id === id ? fetched : null
   const edited = shown?.edited === true && shown.deletedAt === null
+  // The editor draws from a picture's own data: not a video's, nor a RAW's, which is not what is seen of it.
+  const editable = account && shown !== null && shown.deletedAt === null && !shown.shared && !shown.partner && shown.kind !== 'video' && classify(shown.path) === 'image'
 
-  // The server draws a reverted photo again from its original a moment later, and only then do its
-  // pictures have a new address: told sooner, every list would be handed the edit's again.
-  const reverted = async (assetId: string, from: string) => {
+  // The server draws an edited or reverted photo again a moment later, and only then do its
+  // pictures have a new address: told sooner, every list would be handed the old ones again.
+  const redrawn = async (assetId: string, from: string, said: string) => {
     try {
       let now = await fetchAsset(assetId)
       for (let tries = 0; now.version === from && tries < 20; tries++) {
@@ -88,14 +93,14 @@ export function Viewer({ items, current, onNavigate, onClose, onFavorite, action
       setFetched((current) => (current?.id === assetId ? now : current))
     } finally {
       libraryChanged()
-      toast('Reverted to the original')
+      toast(said)
     }
   }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      // Typing a name, or answering a dialog, isn't steering the viewer.
-      if (elsewhere(e) || e.metaKey || e.ctrlKey || e.altKey) return
+      // Typing a name, answering a dialog or editing the photo isn't steering the viewer.
+      if (editing || elsewhere(e) || e.metaKey || e.ctrlKey || e.altKey) return
       if (e.key === 'Escape') onClose()
       else if (e.key === 'ArrowLeft' && prev) onNavigate(prev.id)
       else if (e.key === 'ArrowRight' && next) onNavigate(next.id)
@@ -104,7 +109,7 @@ export function Viewer({ items, current, onNavigate, onClose, onFavorite, action
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [item, prev, next, onNavigate, onClose, onFavorite, account, info])
+  }, [item, prev, next, onNavigate, onClose, onFavorite, account, info, editing])
 
   if (!item) return null
   // Newer than the list's where the photo was just reverted.
@@ -130,6 +135,12 @@ export function Viewer({ items, current, onNavigate, onClose, onFavorite, action
             </button>
           )}
           <span className="spacer" />
+          {editable && (
+            <button className="quiet icon labelled on-dark" onClick={() => setEditing(true)} title="Edit">
+              <SlidersHorizontal size={20} />
+              <span>Edit</span>
+            </button>
+          )}
           {edited && (
             <>
               <button className="quiet icon labelled on-dark" onClick={() => setReverting(true)} title="Revert to the original">
@@ -200,7 +211,17 @@ export function Viewer({ items, current, onNavigate, onClose, onFavorite, action
           onClose={() => setReverting(false)}
           onConfirm={async () => {
             await change([{ type: 'RevertToOriginal', opId: newId(), assetId: shown.id }])
-            void reverted(shown.id, version)
+            void redrawn(shown.id, version, 'Reverted to the original')
+          }}
+        />
+      )}
+      {editing && shown && (
+        <Editor
+          assetId={shown.id}
+          onClose={() => setEditing(false)}
+          onSaved={(said) => {
+            setEditing(false)
+            void redrawn(shown.id, version, said)
           }}
         />
       )}

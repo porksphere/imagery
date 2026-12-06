@@ -5,7 +5,8 @@
     "version": "1",
     "description": "The self-hosted photo library server. See docs/ARCHITECTURE.md.",
     "x-abilities": [
-      "edits"
+      "edits",
+      "editor"
     ]
   },
   "components": {
@@ -10772,6 +10773,273 @@
             "description": "OK",
             "content": {
               "video/quicktime": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error, as { \"error\": string }"
+          }
+        }
+      }
+    },
+    "/api/assets/{id}/edit": {
+      "get": {
+        "summary": "What the editor opens one of your photos with: the edit it has, where the server drew it",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "edit": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "adjust": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "number"
+                              }
+                            },
+                            "crop": {
+                              "type": "object",
+                              "properties": {
+                                "x": {
+                                  "type": "number"
+                                },
+                                "y": {
+                                  "type": "number"
+                                },
+                                "width": {
+                                  "type": "number"
+                                },
+                                "height": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "x",
+                                "y",
+                                "width",
+                                "height"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "straighten": {
+                              "type": "number"
+                            },
+                            "turns": {
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "flip": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "adjust",
+                            "crop",
+                            "straighten",
+                            "turns",
+                            "flip"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "over": {
+                      "type": "boolean"
+                    },
+                    "base": {
+                      "type": "string"
+                    },
+                    "width": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "height": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "auto": {
+                      "type": "object",
+                      "properties": {
+                        "low": {
+                          "type": "number"
+                        },
+                        "high": {
+                          "type": "number"
+                        },
+                        "gamma": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "low",
+                        "high",
+                        "gamma"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "edit",
+                    "over",
+                    "base",
+                    "width",
+                    "height",
+                    "auto"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "An error, as { \"error\": string }"
+          }
+        }
+      },
+      "put": {
+        "summary": "Save what the editor is set to: the server draws it from the photo and files it as the photo's edit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "edit": {
+                    "type": "object",
+                    "properties": {
+                      "adjust": {
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {
+                          "type": "number"
+                        }
+                      },
+                      "crop": {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "width": {
+                            "type": "number"
+                          },
+                          "height": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y",
+                          "width",
+                          "height"
+                        ]
+                      },
+                      "straighten": {
+                        "type": "number"
+                      },
+                      "turns": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "flip": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "adjust",
+                      "crop",
+                      "straighten",
+                      "turns",
+                      "flip"
+                    ]
+                  },
+                  "base": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "edit",
+                  "base"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "An error, as { \"error\": string }"
+          }
+        }
+      }
+    },
+    "/api/assets/{id}/edit/source": {
+      "get": {
+        "summary": "The picture an edit is made from, at a size to work on in a browser",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "image/jpeg": {
                 "schema": {
                   "type": "string",
                   "format": "binary"

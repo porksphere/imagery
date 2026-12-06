@@ -1,8 +1,10 @@
 # Editor
 
-A photo on the device, changed and saved back to the photo library with its original kept under it.
-Apple Photos' editor (iOS 26/27) is the reference: always dark, the photo in the middle, and round
-dials with a ruler under them.
+A photo changed and saved with its original kept under it. On the iPhone it is a photo on the
+device, saved back to the photo library; on the web, a photo in the library, drawn by the server
+and filed beside its original (Web, under *Differs by platform*). Apple Photos' editor (iOS 26/27)
+is the iPhone's reference: always dark, the photo in the middle, and round dials with a ruler under
+them.
 
 ## iOS
 
@@ -116,6 +118,47 @@ Not looked at since that first try, so still suspect:
 
 ## Differs by platform
 
-- **Web:** no editor yet. A photo edited elsewhere shows as its edit, with Revert to Original and
-  the original as a download (spec/screens/viewer.md).
+- **Web:** an editor of its own, for a photo in the library, where the iPhone's is for one on the
+  phone. Edit in the viewer's bar opens it, for your own photos: not someone else's, one in the
+  trash, a video, or a RAW. It is dark over the viewer, the photo on the left and the controls in
+  a panel on the right, 320pt wide, as Google Photos lays its editor out on the web; in a window
+  narrower than 760pt the panel is under the photo. Run in Chromium on a sample library.
+  - **Bar:** Cancel; Adjust and Crop; Reset, for the mode in use, which leaves the other as it is;
+    Done, dim until something has changed. Cancel with changes, or Escape, asks before it
+    discards them.
+  - **Adjust:** the same sixteen, in the same order and over the same ranges, each a slider under
+    its name and number, lit from nothing to where it is set. A double-click puts one back to
+    nothing, and the arrow keys step it. Holding the photo shows it without its adjustments,
+    marked Before.
+  - **Crop:** the whole photo, dimmed outside a box that stays upright, with a mark at each corner
+    and the middle of each edge, and thirds while it is being moved. A drag inside the box moves
+    it and a corner or an edge sizes it, the opposite one holding still; it stops at the photo's
+    edge, and at 44pt a side. The photo is not zoomed or moved: the box is.
+    - Straighten is a slider, 45° either way in half degrees. The photo turns under the box, which
+      shrinks about its middle to stay inside and takes its size back as the tilt is taken off.
+    - Rotate turns the photo a quarter anticlockwise, Flip mirrors it, and the box keeps the part
+      of the photo it held.
+    - Shape holds the box to Original, Freeform, Square, 16:9, 5:4, 7:5, 4:3, 5:3 or 3:2, the
+      largest of that shape inside the box as it was; two buttons over the list stand a shape up
+      or lay it down.
+  - **Done:** the server draws the edit from the original at its full size and files it beside
+    the original as the photo's edit, with what every control was set to (docs/LIBRARY.md →
+    Editing and deleting from Imagery), so the editor opens on it again as it was left, the whole
+    photo there to crop again. Done with everything taken back off reverts. The viewer shows the
+    new picture once the server has drawn its previews (a few seconds for a large photo) and says
+    Edit saved.
+  - **The picture while editing** is drawn in the browser by the code the server saves with
+    (`packages/edit`), on a copy 2048 pixels long, so a tight crop looks softer here than the
+    saved photo will. A moving slider is drawn small at once and in full when it rests.
+  - **A photo edited somewhere else** (on an iPhone, in another program) opens as that edit, with
+    a line saying so; what is changed is drawn over it, and Revert takes both off. Each editor
+    opens only its own edits with their controls: the iPhone's draws the same names with Core
+    Image, not alike enough to hand one's settings to the other.
+  - **States:** a spinner on black until the photo is in; couldn't open says why and goes back to
+    the viewer; Saving… over the photo with the controls still; couldn't save says why and the
+    editor stays as it was (one reason: the photo was changed somewhere else while it was being
+    edited).
+  - **Limits, for now:** colours wider than sRGB are narrowed to it; an edited Live Photo's video
+    is left as it was taken; a phone that holds the photo keeps showing its own copy, unedited.
+    No perspective, and no filters, as on the iPhone.
 - **Android:** planned with the app.

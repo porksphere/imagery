@@ -8,6 +8,7 @@ COPY package.json bun.lock ./
 COPY apps/server/package.json apps/server/
 COPY apps/web/package.json apps/web/
 COPY packages/contracts/package.json packages/contracts/
+COPY packages/edit/package.json packages/edit/
 COPY packages/places/package.json packages/places/
 COPY packages/takeout/package.json packages/takeout/
 # Run under Node, not Bun, so better-sqlite3 fetches the binary built for this Node.
@@ -27,6 +28,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=production-deps /app ./
 COPY packages/contracts packages/contracts
+COPY packages/edit packages/edit
 COPY packages/places packages/places
 COPY apps/server apps/server
 COPY --from=build /app/apps/web/dist apps/web/dist

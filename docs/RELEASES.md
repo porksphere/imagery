@@ -84,6 +84,11 @@ iPhone's background uploader, which runs with no JavaScript, tells it from the u
 says `edited` of each photo only on a server with the ability; that is part of what the name
 promises.
 
+`editor` is the second: the server draws an edit itself, from what an editor's controls are set to
+(`GET` and `PUT /api/assets/:id/edit`; [LIBRARY.md](LIBRARY.md) → Editing and deleting from
+Imagery). The web comes with its server and needn't ask; an app that comes to edit photos it holds
+no copy of will.
+
 Most changes need none. What needs what:
 
 | Change | What it needs |

@@ -355,7 +355,7 @@ is what is shown, and the original stays beside it to go back to. Built on the s
 - **The viewer says a photo is edited, and only its owner is told.** A list carries no word of an
   edit, so the viewer asks about the photo it is on (`GET /api/assets/:id`). On the web it writes
   Edited under the date and offers Revert, a download of the original, and a download of the
-  photo as it is shown, which every photo has. On the iPhone a photo only on the server says
+  photo as it is shown, which every photo has, beside Edit, which opens the editor (below). On the iPhone a photo only on the server says
   Edited in its info, and More holds Revert to Original and Download Original beside Download to
   iPhone, which brings the photo as it is shown (an edited Live Photo as a still).
 - **The iPhone's edits follow by themselves, with backup on** (written, not yet run on a device).
@@ -375,15 +375,46 @@ is what is shown, and the original stays beside it to go back to. Built on the s
   it the photo's edit, with `Adjustments.plist` if it is the one sent. Only a stray nobody has
   done anything with: one that is a favorite, archived, rated, described or in an album stays a
   photo, and the edit is sent as any other.
-- **The recipe isn't kept yet.** An iPhone's adjustments are stored as it sent them and read by
-  nothing; Imagery's own editor will write its recipe to the sidecar.
+- **The adjustments file says what made the edit, to the editor that made it.** It is the `.AAE`
+  beside the photo (`IMG_1234.AAE`), in Apple's form: a property list that names an editor and
+  holds that editor's own data. An iPhone's is stored as it was sent and read by nothing here.
+  The web's editor writes its own, under its own name, and reads only that (below).
 
 ## Editing and deleting from Imagery
 
 - **Imagery's editor never overwrites the photo.** Saving writes a new file beside it
   (`IMG_1234 (edited).jpg`), which the app shows in the original's place, the original kept with
-  it, as it shows an iPhone edit. The recipe goes in the sidecar so the edit can be reopened, even
-  after the database is rebuilt. What Explorer shows is what Imagery shows.
+  it, as it shows an iPhone edit. What Explorer shows is what Imagery shows.
+- **The server draws what the web's editor saves** (built 2026-12-06; `Edits` in
+  `apps/server/src/edits.ts`). The editor sends what its controls are set to
+  (`PUT /api/assets/:id/edit`), and the server draws that from the original at its full size, the
+  way up it is seen, and files the JPEG as the photo's edit just as an uploaded edit is filed: a
+  later one replaces the one before, which waits in the trash. The original's date, camera and
+  place are copied onto it; its colours are sRGB. One photo is drawn at a time, since a photo is
+  held whole in memory while it is.
+- **What the controls were set to is kept in the adjustments file** (`IMG_1234.AAE`), in Apple's
+  form under a name of Imagery's own (`com.porksphere.imagery.edit.server`). So the editor opens
+  on an edit as it was left and draws from the original again, even after the database is
+  rebuilt: the scan files the `.AAE` with its photo as it does an iPhone's. The names in it keep
+  their meaning for good (`packages/edit`).
+- **Only an edit drawn here is taken up again.** The iPhone's editor has the same controls and
+  draws them with Core Image, not alike enough to hand one's settings to the other. An edit from
+  an iPhone, or from any other program, is a picture to start from: the web's editor opens that
+  picture, what is changed is drawn over it, and the file says so (`over`), which makes the
+  result a picture to start from in its turn. Revert takes everything off, as ever.
+- **An edit is saved only over the photo it was made of.** The editor is told what the photo is as
+  it opens (`base`: the edit's checksum, or the original's) and sends that back. If another edit
+  or a revert arrived in between, the server refuses, says so, and files nothing.
+- **The picture in the editor is the same arithmetic.** The browser draws with the code the server
+  saves with (`packages/edit`), on a copy 2048 pixels long that the server hands it
+  (`GET /api/assets/:id/edit/source`), with the server's own reading of the photo for Auto. The
+  crop and the tilt are cut by the browser's drawing there and by the package's on the server, so
+  an edge can differ by a pixel; the colours don't.
+- **Not edited here yet:** a video, a RAW (its own data is not what is shown of it), and someone
+  else's photo, which is theirs to edit. A phone that holds the photo keeps showing its own copy:
+  the web's edit isn't written into its photo library, as a revert on the web isn't, and the phone
+  doesn't take it off the server either (it reverts only what it sent). An edit made on that phone
+  later replaces it, as any later edit does.
 - **Delete moves the file into `.imagery/trash/`,** together with its sidecar and its paired files,
   under its original path inside a folder named for the asset (`.imagery/trash/<asset id>/Alice/2026/
   IMG_1234.HEIC`), so two deleted photos of the same name never collide and a Live Photo's halves
