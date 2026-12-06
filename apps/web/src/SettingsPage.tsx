@@ -1,12 +1,14 @@
-import type { Account, FederatedServer, FederationSettings, LibraryStatus, Person, ServerInfo, User } from '@imagery/contracts'
+import type { About, Account, Device, FederatedServer, FederationSettings, LibraryStatus, Person, ServerInfo, User } from '@imagery/contracts'
 import { KeyRound, RefreshCw, UserPlus } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useState } from 'react'
 import {
+  about as fetchAbout,
   accounts as fetchAccounts,
   changePassword,
   checkPlaces,
   confirmMissing,
   createAccount,
+  devices as fetchDevices,
   federationSettings,
   libraryStatus,
   people as fetchPeople,
@@ -79,6 +81,8 @@ export function SettingsPage({ user }: { user: User }) {
   const [info, setInfo] = useState<ServerInfo | null>(null)
   const [federation, setFederation] = useState<FederationSettings | null>(null)
   const [people, setPeople] = useState<Account[] | null>(null)
+  const [server, setServer] = useState<About | null>(null)
+  const [devices, setDevices] = useState<Device[] | null>(null)
   const [checking, setChecking] = useState(false)
   const [placesNote, setPlacesNote] = useState<string | null>(null)
   const [dialog, setDialog] = useState<{ kind: 'own' } | { kind: 'new' } | { kind: 'reset'; account: Account } | null>(null)
@@ -96,6 +100,8 @@ export function SettingsPage({ user }: { user: User }) {
     setInfo(await serverInfo())
     setFederation(await federationSettings())
     setPeople((await fetchAccounts()).accounts)
+    setServer(await fetchAbout())
+    setDevices((await fetchDevices()).devices)
   }, [user.isAdmin])
 
   useEffect(() => {
@@ -273,6 +279,40 @@ export function SettingsPage({ user }: { user: User }) {
               <span>Add account</span>
             </button>
           </div>
+        </Section>
+      )}
+
+      {user.isAdmin && server && (
+        <Section
+          title="Server"
+          footer={devices && devices.length > 0 ? 'The phones and browsers signed in, and the app each last asked with. An older app keeps working, without what was added since.' : undefined}
+        >
+          <Row label="Imagery">
+            {server.version}
+            {server.commit && <span className="commit">{server.commit.slice(0, 7)}</span>}
+          </Row>
+          {devices && devices.length > 0 && (
+            <table className="accounts">
+              <thead>
+                <tr>
+                  <th>Account</th>
+                  <th>Device</th>
+                  <th>App</th>
+                  <th className="number">Last seen</th>
+                </tr>
+              </thead>
+              <tbody>
+                {devices.map((d, i) => (
+                  <tr key={i}>
+                    <td>{d.account}</td>
+                    <td>{d.name ?? 'Unnamed'}</td>
+                    <td>{d.app ?? 'Browser'}</td>
+                    <td className="number">{ago(d.lastSeenAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
         </Section>
       )}
 

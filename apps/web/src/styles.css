@@ -1264,6 +1264,12 @@ a.quiet {
   color: var(--accent);
 }
 
+.settings-value .commit {
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+}
+
 .meter {
   flex: 0 0 120px;
   height: 6px;

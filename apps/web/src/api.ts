@@ -1,4 +1,5 @@
 import {
+  type About,
   type AccountList,
   type AlbumDetail,
   type AlbumList,
@@ -22,6 +23,7 @@ import {
   type CreateLinkRequest,
   type CreateUploadRequest,
   type CreateUploadResponse,
+  type DeviceList,
   type GuestCompleteResponse,
   type GuestUploadResponse,
   type JoinPreview,
@@ -79,6 +81,8 @@ export const confirmMissing = () => call<void>('POST', api.confirmMissing)
 export const scanNow = () => call<void>('POST', api.scan)
 export const checkPlaces = () => call<PlacesCheckResult>('POST', api.placesCheck)
 export const serverInfo = () => call<ServerInfo>('GET', api.serverInfo)
+export const about = () => call<About>('GET', api.about)
+export const devices = () => call<DeviceList>('GET', api.devices)
 export const accounts = () => call<AccountList>('GET', api.users)
 export const createAccount = (name: string, password: string) => call<User>('POST', api.users, { name, password })
 export const setAccountPassword = (id: string, password: string) => call<void>('PUT', api.userPassword(id), { password })
