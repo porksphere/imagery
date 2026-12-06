@@ -13,6 +13,8 @@ export interface ServerAlbum {
   id: string
   name: string
   updatedAt: number
+  /** The server's photo chosen for its card; null where none was, and the newest stands there. */
+  coverId: string | null
   /** Whose it is, on an album someone shared with this account; null on its own. */
   owner: Person | null
   /** What this account may do in an album shared with it; null on its own. */
@@ -35,13 +37,14 @@ interface AlbumRow {
   id: string
   name: string
   updatedAt: number
+  coverId: string | null
   owner: string | null
   access: PersonAccess | null
   people: string | null
   refused: string | null
 }
 
-const ALBUM_COLUMNS = 'id, name, updated_at AS updatedAt, owner, access, people, refused'
+const ALBUM_COLUMNS = 'id, name, updated_at AS updatedAt, cover_id AS coverId, owner, access, people, refused'
 
 function albumOf(row: AlbumRow): ServerAlbum {
   return {
@@ -94,6 +97,19 @@ export function useServerAlbum(id: string | null): ServerAlbum | null {
     void generation
     return id ? serverAlbum(id) : null
   }, [id, generation])
+}
+
+/** The photo chosen for an album's card, as the grid knows it: this iPhone's copy where it has one, else the server's. */
+export function chosenCover(album: ServerAlbum): string | undefined {
+  if (!album.coverId) return undefined
+  const db = database()
+  const here = db.getFirstSync<{ id: string }>(
+    'SELECT l.id FROM remote_checksum c JOIN local_asset l ON l.checksum = c.checksum WHERE c.asset_id = ? LIMIT 1',
+    album.coverId,
+  )
+  if (here) return `ph://${here.id}`
+  const there = db.getFirstSync<{ updated_at: number }>('SELECT updated_at FROM remote_asset WHERE id = ? AND deleted_at IS NULL', album.coverId)
+  return there ? `imagery://${album.coverId}?v=${there.updated_at}` : undefined
 }
 
 /** Which of these grid ids are someone else's photos, seen through a shared album or a partner's library. */
@@ -424,6 +440,36 @@ export async function removeFromServerAlbum(album: string, ids: string[]): Promi
   const ops: Op[] = []
   for (let i = 0; i < server.length; i += 500) ops.push({ type: 'RemoveFromAlbum', opId: opId(), albumId: album, assetIds: server.slice(i, i + 500) })
   return send('remove from the album', ops)
+}
+
+/**
+ * Makes a photo the picture on its album's card, as Photos' Make Key Photo does. The server keeps
+ * the choice by its own photo, so one added here that is still going up waits for that.
+ */
+export async function setAlbumCover(album: string, id: string): Promise<boolean> {
+  const db = database()
+  const assetId =
+    resolve([id]).server[0] ??
+    // Before this iPhone has hashed a photo, the timeline knows its server copy by the shot and shape.
+    db.getFirstSync<{ asset_id: string }>(
+      `SELECT m.asset_id FROM album_asset m JOIN remote_asset r ON r.id = m.asset_id AND r.shared = 0
+       JOIN local_asset l ON l.shot_sec BETWEEN r.shot_sec - 1 AND r.shot_sec + 1 AND l.dims = r.dims
+       WHERE m.album_id = ? AND l.id = ?`,
+      album,
+      id.replace(/^ph:\/\//, ''),
+    )?.asset_id
+  if (!assetId) {
+    Alert.alert('Still Backing Up', 'This photo can be the album’s key photo once it is on your server.')
+    return false
+  }
+  const before = db.getFirstSync<{ cover_id: string | null }>('SELECT cover_id FROM album WHERE id = ?', album)?.cover_id ?? null
+  db.runSync('UPDATE album SET cover_id = ?, updated_at = ? WHERE id = ?', assetId, Date.now(), album)
+  timelineChanged()
+  void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+  if (await send('change the key photo', [{ type: 'SetAlbumCover', opId: opId(), albumId: album, assetId }])) return true
+  db.runSync('UPDATE album SET cover_id = ? WHERE id = ?', before, album)
+  timelineChanged()
+  return false
 }
 
 export function promptRenameAlbum(album: string, current: string, renamed?: (name: string) => void): void {

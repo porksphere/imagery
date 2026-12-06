@@ -31,8 +31,8 @@ In no fixed order: these are what is left of the phases below.
   until there are ones worth having.
 - **The web and the iPhone doing the same things:** each can do a few things with a photo the
   other can't (the iPhone has the viewer's filmstrip, the long-press menu and search's suggestions;
-  the web has captions, the album's cover, your own password, and a photo on the server as a
-  file). The rows are at the end of [`spec/parity.yaml`](../spec/parity.yaml).
+  the web has each photo's days left in the trash). Neither sets a wrong date right, though the
+  server can. The rows are at the end of [`spec/parity.yaml`](../spec/parity.yaml).
 - **Stacks:** shots that belong together shown as one tile with a count, the best on top and the
   rest a swipe away inside it, as Google Photos stacks look-alike photos and Apple Photos keeps a
   burst. A Live Photo and a RAW with its JPEG are one photo already; not yet a burst (PhotoKit

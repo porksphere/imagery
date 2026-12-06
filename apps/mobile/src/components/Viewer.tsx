@@ -4,7 +4,7 @@ import { router, Stack } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
 import { useVideoPlayer, type VideoPlayer, VideoView } from 'expo-video'
 import { type ComponentRef, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, PlatformColor, Pressable, ScrollView, type StyleProp, StyleSheet, Text, View, type ViewStyle } from 'react-native'
+import { FlatList, Keyboard, PlatformColor, Pressable, ScrollView, type StyleProp, StyleSheet, Text, View, type ViewStyle } from 'react-native'
 import { GestureDetector, GestureHandlerRootView, usePanGesture } from 'react-native-gesture-handler'
 import Animated, {
   cancelAnimation,
@@ -33,6 +33,7 @@ import {
   removeFromServerAlbum,
   roleOf,
   saveToLibrary,
+  setAlbumCover,
   useAlbumsToAddTo,
   useServerAlbum,
 } from '@/lib/server-albums'
@@ -73,6 +74,8 @@ const INFO_EDGE = { dampingRatio: 1, duration: 380 }
 const INFO_CLOSE = { dampingRatio: 1, duration: 360, overshootClamping: true }
 /** A drag of the info faster than this (points a second) opens or closes it, however far it went. */
 const INFO_FLICK = 500
+/** How much of the info panel stays above the keyboard: its caption, a few lines of it. */
+const CAPTION_ROOM = 120
 
 /** Photos' title capsule, on glass: the town over the date and time where the photo says where it
  *  was taken, and otherwise the day over the time. */
@@ -452,6 +455,7 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   const [zoomed, setZoomed] = useState(false)
   const [playToken, setPlayToken] = useState(0)
   // The info panel: mounted while any of it shows, open once it has come up.
+  const [sharing, setSharing] = useState(false)
   const [infoShown, setInfoShown] = useState(false)
   const [infoOpen, setInfoOpen] = useState(false)
   // The space the viewer's bars leave, measured while they are up: a video is framed in it.
@@ -476,6 +480,18 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
   // and slides into the top half as the panel comes up under it, as Photos does; past it, the photo
   // and the panel scroll up together, one page, until the panel's end is in view.
   const infoY = useSharedValue(0)
+  const keyboard = useSharedValue(0)
+  useEffect(() => {
+    const move = (to: number, duration: number) => {
+      keyboard.value = withTiming(to, { duration: duration || 250, easing: Easing.out(Easing.cubic) })
+    }
+    const shows = Keyboard.addListener('keyboardWillShow', (e) => move(e.endCoordinates.height, e.duration))
+    const hides = Keyboard.addListener('keyboardWillHide', (e) => move(0, e.duration))
+    return () => {
+      shows.remove()
+      hides.remove()
+    }
+  }, [keyboard])
   const infoOn = useSharedValue(false)
   const reveal = useSharedValue(0)
   const panelLength = useSharedValue(0)
@@ -797,7 +813,13 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
       transform: [{ translateY: fillShift.value * p - Math.max(0, y - shown) + below }, { scale: 1 + (fillScale.value - 1) * p }],
     }
   })
-  const panelStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -infoY.value }] }))
+  // The panel's first rows stay above the keyboard while a caption is typed: on a phone held
+  // sideways the keyboard is taller than the half the panel comes up by. The room eases in with the
+  // keyboard, so a panel on its way down as the keyboard goes isn't held up at the end.
+  const panelStyle = useAnimatedStyle(() => {
+    const room = CAPTION_ROOM * Math.min(1, keyboard.value / 100)
+    return { transform: [{ translateY: -Math.max(infoY.value, keyboard.value + room) }] }
+  })
   // The filmstrip and the pills fade out over the first part of the info's way up, under the panel.
   const underInfoStyle = useAnimatedStyle(() => {
     const shown = reveal.value
@@ -866,11 +888,15 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
       )}
       {bars && (
         <Stack.Toolbar placement="right">
+          {/* A photo only on the server is fetched before the sheet opens; the button waits with it. */}
           <Stack.Toolbar.Button
             icon="square.and.arrow.up"
             accessibilityLabel="Share"
-            disabled={!onPhone}
-            onPress={() => shareAsset(current.id)}
+            disabled={sharing || (!onPhone && (!account || inTrash))}
+            onPress={() => {
+              setSharing(true)
+              void shareAsset(current.id).finally(() => setSharing(false))
+            }}
           />
           <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More" disabled={!onPhone && !account}>
             {theirs && (
@@ -878,6 +904,11 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                 <Stack.Toolbar.MenuAction icon="square.and.arrow.down" disabled={theirs.saved} onPress={() => void saveToLibrary([current.id])}>
                   {theirs.saved ? 'In Your Library' : 'Save to Library'}
                 </Stack.Toolbar.MenuAction>
+                {inAlbum && albumRole === 'owner' && (
+                  <Stack.Toolbar.MenuAction icon="photo.on.rectangle" onPress={() => void setAlbumCover(inAlbum, current.id)}>
+                    Make Key Photo
+                  </Stack.Toolbar.MenuAction>
+                )}
                 {inAlbum && removable && (
                   <Stack.Toolbar.MenuAction icon="minus.circle" onPress={() => void removeFromServerAlbum(inAlbum, [current.id]).then((ok) => ok && leaveList())}>
                     Remove from Album
@@ -952,6 +983,11 @@ export function Viewer({ id, scopeKey }: { id: string; scopeKey: string }) {
                     ))
                   )}
                 </Stack.Toolbar.Menu>
+                {inAlbum && albumRole === 'owner' && (
+                  <Stack.Toolbar.MenuAction icon="photo.on.rectangle" onPress={() => void setAlbumCover(inAlbum, current.id)}>
+                    Make Key Photo
+                  </Stack.Toolbar.MenuAction>
+                )}
                 {inAlbum && removable && (
                   <Stack.Toolbar.MenuAction icon="minus.circle" onPress={() => void removeFromServerAlbum(inAlbum, [current.id])}>
                     Remove from Album

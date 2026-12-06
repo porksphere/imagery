@@ -52,6 +52,43 @@ export function useServerCamera(id: string): string | null {
   return camera?.id === id ? camera.name : null
 }
 
+export interface Caption {
+  /** The server's photo the caption is kept on. */
+  assetId: string
+  text: string
+  /** The account's own photo, not in the server's trash: only that one's caption is its to change. */
+  editable: boolean
+}
+
+/**
+ * A photo's caption, as the server keeps it: its own for a photo only there, its copy's for one on
+ * this iPhone that is backed up. Null for a photo the server doesn't have, which has none to keep.
+ */
+export function useCaption(id: string): Caption | null {
+  const generation = useTimelineGeneration()
+  return useMemo(() => {
+    void generation
+    const columns = 'r.id, r.description, r.shared, r.partner, r.deleted_at'
+    const row = isRemote(id)
+      ? database().getFirstSync<CaptionRow>(`SELECT ${columns} FROM remote_asset r WHERE r.id = ?`, remoteAssetId(id))
+      : database().getFirstSync<CaptionRow>(
+          `SELECT ${columns} FROM local_asset l JOIN remote_checksum c ON c.checksum = l.checksum
+           JOIN remote_asset r ON r.id = c.asset_id AND r.deleted_at IS NULL AND r.shared = 0 AND r.partner = 0
+           WHERE l.id = ?`,
+          localId(id),
+        )
+    return row ? { assetId: row.id, text: row.description ?? '', editable: row.shared === 0 && row.partner === 0 && row.deleted_at === null } : null
+  }, [id, generation])
+}
+
+interface CaptionRow {
+  id: string
+  description: string | null
+  shared: number
+  partner: number
+  deleted_at: number | null
+}
+
 /** What PhotoKit knows about a photo on this iPhone; null for one only on the server. */
 export function useAssetDetails(id: string, exif = false): AssetDetails | null {
   const [value, setValue] = useState<{ id: string; details: AssetDetails | null } | null>(null)

@@ -15,8 +15,12 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
 - **Bar items:** back; share and more together; then favorite, info and adjust; delete on its own.
   They are native bar items (share and more trailing in the top bar, the rest in the bottom
   toolbar), so UIKit lays them along the top and bottom on a phone and in the side column where
-  the tabs are. More holds Copy and Duplicate, then Add to Album (as the grid's long press lists
-  it), Remove from Album when the viewer was opened from one of Imagery's albums, and Archive
+  the tabs are. Share hands the photo to the system's sheet; one only on the server is fetched
+  first, as the server shows it (its edit where it has one, a Live Photo as its still), and the
+  button is dim while it comes. More holds Copy and Duplicate, then Add to Album (as the grid's
+  long press lists it), Make Key Photo and Remove from Album when the viewer was opened from one
+  of Imagery's albums (the key photo is the album's card in Collections, and its owner's to
+  choose; a photo still going up to the server can't be it yet), and Archive
   (Unarchive in the Archive) once signed in, with Share Link beside Back Up or Download, for a link
   to the photo that works with no account (spec/screens/sharing.md). A photo only on the server
   that is shown as an edit has Download Original and Revert to Original there too: Download brings
@@ -57,7 +61,12 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   takes it away again, as does a tap on the photo. The title goes while it is up; the filmstrip
   and the pills stay where they are and fade as the panel slides up over them, and come back as it
   slides down off them.
-  On a card: the day, date and time over the file's name; signed in, where the photo is kept, with
+  On a card: signed in, the caption first, as Photos has it: "Add a Caption" on a photo of the
+  account's own that the server has, typed in place and kept as the field is left (Return leaves
+  it) or the panel goes, the panel rising with the keyboard where that would cover the field; someone else's photo shows its caption and no field; a photo not on the
+  server yet has neither, since the server is what keeps a caption (as the photo's description,
+  which search reads) and Photos' own captions aren't PhotoKit's to give. Then the day, date and
+  time over the file's name; signed in, where the photo is kept, with
   what can be done about it: backed up (Remove from iPhone), not backed up (Back Up), waiting,
   backing up, couldn't back up (Try Again), or only on the server (Download; "Edited" beside it
   where the server shows an edit of the photo), kept
@@ -68,8 +77,8 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   the iPhone; a photo only on the server has its date, size, camera and place, from the server's
   feed. Places are named offline, here and in the title, from Imagery's published list (the
   server's name for a photo it has, the phone's own otherwise): a photo's coordinates are never
-  sent anywhere to be named. Photos' Ask Siri, Image Search
-  and caption have no counterpart yet.
+  sent anywhere to be named. Photos' Ask Siri and Image Search
+  have no counterpart yet.
 - **Video:** plays as the viewer comes to it, as Photos' does, and stops when the viewer moves on;
   its still shows until the video has a picture. A video only in iCloud streams from it rather
   than downloading first.

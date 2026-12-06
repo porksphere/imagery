@@ -11,6 +11,7 @@ import {
   duplicateAsset,
   recoverAssets,
   setFavorite,
+  setFavorites,
   shareAsset,
   trashedIds,
 } from '@/lib/actions'
@@ -201,6 +202,11 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
     const mine = selectedIds.filter((id) => !theirs.has(id))
     return { theirs: selectedIds.length - mine.length, mine, removable: role === 'owner' ? selectedIds : role === 'add' ? mine : [] }
   }, [selectedIds, theirIds, role])
+  const hearted = useMemo(() => {
+    if (picked.mine.length === 0) return false
+    const hearts = new Set(assets.filter((a) => a.favorite).map((a) => a.id))
+    return picked.mine.every((id) => hearts.has(id))
+  }, [picked, assets])
 
   const toggle = useCallback((id: string) => {
     setSelected((current) => {
@@ -250,6 +256,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
         role={role}
         shared={album !== null && (album.owner !== null || album.people.length > 0)}
         picked={picked}
+        hearted={hearted}
         inArchive={inArchive}
         partner={partner}
       />
@@ -385,6 +392,8 @@ interface GridHeaderProps {
   /** The selection in an album: how many are someone else's, which are the account's own, and
    *  which it may take out of the album. */
   picked: { theirs: number; mine: string[]; removable: string[] }
+  /** Every one of the account's own that is picked is a favorite already. */
+  hearted: boolean
   /** The grid shows the archive: Select unarchives rather than archives. */
   inArchive: boolean
   /** The library someone shares with the account, where the grid shows one. */
@@ -415,6 +424,7 @@ const GridHeader = memo(function GridHeader({
   role,
   shared,
   picked,
+  hearted,
   inArchive,
   partner,
 }: GridHeaderProps) {
@@ -540,7 +550,11 @@ const GridHeader = memo(function GridHeader({
           {signedIn ? (
             // Photos' Share, and a link to the photos for people with no account.
             <Stack.Toolbar.Menu icon="square.and.arrow.up" accessibilityLabel="Share" disabled={selectedIds.length === 0}>
-              <Stack.Toolbar.MenuAction icon="square.and.arrow.up" disabled={onPhone.length !== 1} onPress={() => onPhone[0] && shareAsset(onPhone[0])}>
+              <Stack.Toolbar.MenuAction
+                icon="square.and.arrow.up"
+                disabled={selectedIds.length !== 1}
+                onPress={() => selectedIds[0] && shareAsset(selectedIds[0])}
+              >
                 Share Photo
               </Stack.Toolbar.MenuAction>
               <Stack.Toolbar.MenuAction
@@ -637,12 +651,13 @@ const GridHeader = memo(function GridHeader({
             </Stack.Toolbar.Menu>
           )}
           <Stack.Toolbar.Spacer />
+          {/* The account's own, on this iPhone or only on the server; off again once all of them have it. */}
           <Stack.Toolbar.Button
-            icon="heart"
-            accessibilityLabel="Favorite"
-            disabled={onPhone.length === 0}
+            icon={hearted ? 'heart.slash' : 'heart'}
+            accessibilityLabel={hearted ? 'Unfavorite' : 'Favorite'}
+            disabled={picked.mine.length === 0}
             onPress={() => {
-              for (const id of onPhone) void setFavorite(id, true)
+              void setFavorites(picked.mine, !hearted)
               onDone()
             }}
           />

@@ -1124,7 +1124,11 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     if remote {
       // A photo only on the server can be saved back to this iPhone, Live Photo and all.
       return UIMenu(children: [
-        UIMenu(options: .displayInline, children: [favoriting, action("Download to iPhone", "square.and.arrow.down", "download")]),
+        UIMenu(options: .displayInline, children: [
+          action("Share", "square.and.arrow.up", "share"),
+          favoriting,
+          action("Download to iPhone", "square.and.arrow.down", "download"),
+        ]),
         adding,
         deleting,
       ])

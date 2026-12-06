@@ -1,7 +1,7 @@
 import type { InviteV1 } from '@imagery/contracts'
 import { router, Stack } from 'expo-router'
 import { SymbolView } from 'expo-symbols'
-import { type ReactNode, useEffect } from 'react'
+import { type ReactNode, useEffect, useMemo } from 'react'
 import { PlatformColor, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { AccessGate } from '@/components/AccessGate'
 import { useAccount } from '@/core/account'
@@ -9,7 +9,7 @@ import { AlbumCard, MapCard, PinnedCard } from '@/components/CollectionCard'
 import { useMapPoints } from '@/lib/map'
 import { type AlbumInfo, useAlbums } from '@/lib/albums'
 import { type Scope, scopeKey, useAssets } from '@/lib/library'
-import { promptNewAlbum, type ServerAlbum, useServerAlbums, useSharedAlbums } from '@/lib/server-albums'
+import { chosenCover, promptNewAlbum, type ServerAlbum, useServerAlbums, useSharedAlbums } from '@/lib/server-albums'
 import { linkCover, refreshLinks, useLinks } from '@/lib/share-links'
 import { type Partner, partnerTitle, usePartners } from '@/lib/partners'
 import { forgetOwnLinks, type JoinedLink, linkMedia, refreshLink, useJoinedLinks } from '@/lib/joined-links'
@@ -55,11 +55,12 @@ function Pinned({
 function ServerAlbumTile({ album, size }: { album: ServerAlbum; size: number }) {
   const scope: Scope = { kind: 'serverAlbum', id: album.id }
   const { assets } = useAssets(scope)
+  const chosen = useMemo(() => chosenCover(album), [album])
   return (
     <AlbumCard
       title={album.name}
       subtitle={album.owner?.name}
-      cover={assets.at(-1)?.id}
+      cover={chosen ?? assets.at(-1)?.id}
       badge={album.owner || album.people.length > 0 ? 'person.2.fill' : undefined}
       size={size}
       onPress={() => open(scope, album.name)}

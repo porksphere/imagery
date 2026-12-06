@@ -10,7 +10,7 @@ import { MIGRATIONS } from './migrations.ts'
  */
 const SHIPPED = [
   '0a2211b76527', '334018910bf9', '31c1c2483528', '018f3bc117f0', 'ebf8d6130398', 'cc8544175c7b', 'caf674772563', '64b19165a650', 'b773faa7dfe8', '893bb3c3a56b',
-  'eb5e32cf74f0', '6cc74df822a6', '982c8998cd98', '1945b8bdc7a6', '14770ff9b404', '4e57c6ce6134', '8f6edc3ef804', '3998eaadfef4', '33d1520e9835',
+  'eb5e32cf74f0', '6cc74df822a6', '982c8998cd98', '1945b8bdc7a6', '14770ff9b404', '4e57c6ce6134', '8f6edc3ef804', '3998eaadfef4', '33d1520e9835', '04fcc8b90b8a',
 ]
 
 describe("the phone's database", () => {

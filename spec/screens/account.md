@@ -16,7 +16,12 @@ profile picture.
 - **Signed in:** Server (Address, the server's Version as it last said, Signed in as), then Backup:
   a "Back Up This iPhone" switch and a status line, then Free Up Space where anything can be freed,
   then Partner Sharing and the libraries shared with you (spec/screens/sharing.md → Partners), then
-  Sign Out in red on its own. It signs this iPhone out at once and tells the server after, so a
+  Change Password, then Sign Out in red on its own. Change Password opens into three fields
+  (Current Password, New Password, New Password Again) over its button, which is dim until the new
+  one has eight characters and the two match; the line under them says which of those is missing.
+  A wrong current password is an alert in the server's words. Changed, the group folds back under
+  "Password changed. Your other devices are signed out.": this iPhone stays signed in, with backup
+  running as before. It signs this iPhone out at once and tells the server after, so a
   server that has gone is left as quickly as one that answers. A button darkens under the finger.
 - **Place Names:** in its own group, signed in or not: "GeoNames" with the date of the list this
   iPhone names places by ("Downloading…" or "Not downloaded yet" before it has one), "Last

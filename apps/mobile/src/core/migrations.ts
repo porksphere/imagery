@@ -325,4 +325,8 @@ export const MIGRATIONS: string[] = [
    ALTER TABLE local_asset ADD COLUMN edit_checked INTEGER;
    ALTER TABLE remote_asset ADD COLUMN edited INTEGER NOT NULL DEFAULT 0;
    DELETE FROM kv WHERE key IN ('feed.cursor', 'device.token');`,
+  // A photo's caption, which the server keeps as its description, for Info to show and change. The
+  // feed is read again from the start to learn it for the photos already here.
+  `ALTER TABLE remote_asset ADD COLUMN description TEXT;
+   DELETE FROM kv WHERE key = 'feed.cursor';`,
 ]

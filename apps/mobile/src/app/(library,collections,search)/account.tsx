@@ -176,6 +176,7 @@ export default function AccountScreen() {
               </Section>
             )}
             <PartnerSharing />
+            <OwnPassword />
             <Section>
               <Pressable style={action} onPress={() => void signOut()} accessibilityRole="button">
                 <Text style={styles.destructive}>Sign Out</Text>
@@ -250,6 +251,88 @@ export default function AccountScreen() {
         </Section>
       </ScrollView>
     </>
+  )
+}
+
+const MIN_PASSWORD = 8
+
+/** The account's own password. A new one signs the account's other devices out; this iPhone stays signed in. */
+function OwnPassword() {
+  const [open, setOpen] = useState(false)
+  const [current, setCurrent] = useState('')
+  const [next, setNext] = useState('')
+  const [again, setAgain] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [changed, setChanged] = useState(false)
+  const ready = current !== '' && next.length >= MIN_PASSWORD && next === again
+  const change = async () => {
+    const server = serverClient()
+    if (!server) return
+    setBusy(true)
+    try {
+      await server.changePassword(current, next)
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      setCurrent('')
+      setNext('')
+      setAgain('')
+      setOpen(false)
+      setChanged(true)
+    } catch (e) {
+      Alert.alert('Couldn’t Change Password', e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  if (!open) {
+    return (
+      <Section footer={changed ? 'Password changed. Your other devices are signed out.' : undefined}>
+        <Pressable style={action} onPress={() => setOpen(true)} accessibilityRole="button">
+          <Text style={styles.tint}>Change Password</Text>
+        </Pressable>
+      </Section>
+    )
+  }
+  const footer =
+    next !== '' && next.length < MIN_PASSWORD
+      ? `A password has at least ${MIN_PASSWORD} characters.`
+      : again !== '' && again !== next
+        ? 'The two new passwords don’t match.'
+        : 'Your other devices are signed out. This iPhone stays signed in.'
+  return (
+    <Section title="Change Password" footer={footer}>
+      <TextInput
+        style={[styles.input, styles.separated]}
+        placeholder="Current Password"
+        placeholderTextColor={PlatformColor('placeholderText')}
+        value={current}
+        onChangeText={setCurrent}
+        secureTextEntry
+        autoFocus
+        textContentType="password"
+      />
+      <TextInput
+        style={[styles.input, styles.separated]}
+        placeholder="New Password"
+        placeholderTextColor={PlatformColor('placeholderText')}
+        value={next}
+        onChangeText={setNext}
+        secureTextEntry
+        textContentType="newPassword"
+      />
+      <TextInput
+        style={[styles.input, styles.separated]}
+        placeholder="New Password Again"
+        placeholderTextColor={PlatformColor('placeholderText')}
+        value={again}
+        onChangeText={setAgain}
+        secureTextEntry
+        textContentType="newPassword"
+        onSubmitEditing={() => ready && !busy && void change()}
+      />
+      <Pressable style={action} disabled={!ready || busy} onPress={() => void change()} accessibilityRole="button">
+        {busy ? <ActivityIndicator /> : <Text style={[styles.tint, !ready && styles.disabled]}>Change Password</Text>}
+      </Pressable>
+    </Section>
   )
 }
 

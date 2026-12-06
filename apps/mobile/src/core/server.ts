@@ -114,6 +114,11 @@ export class ServerClient {
     await this.#request(api.logout, { method: 'POST' })
   }
 
+  /** The account's own password: its other sessions end, the one that asked stays. */
+  async changePassword(current: string, password: string): Promise<void> {
+    await this.#request(api.myPassword, { json: { current, password } })
+  }
+
   async check(checksums: string[]): Promise<UploadCheckResponse> {
     return UploadCheckResponse.parse(await (await this.#request(api.uploadCheck, { json: { checksums } })).json())
   }

@@ -16,7 +16,9 @@ Everything grouped: Apple Photos' Collections tab (iOS 26/27) is the reference.
     photo opens in the viewer among those taken at the same spot; a cluster opens the photos in
     the area it covers, titled with the place's name. Phone photos' places are PhotoKit's; the
     server's come with its feed;
-  - **Albums:** Imagery's own albums, kept on the server, the most recently changed first. New
+  - **Albums:** Imagery's own albums, kept on the server, the most recently changed first, each
+    card the album's key photo: the one chosen for it (Make Key Photo in the viewer's More, here
+    or as Use as album cover on the web), else its newest. New
     Album asks for a name and opens the new album. An album's bar menu renames it or deletes it
     (its photos stay in the library); in Select, its trash button offers Remove from Album or
     Delete, as Photos' does;

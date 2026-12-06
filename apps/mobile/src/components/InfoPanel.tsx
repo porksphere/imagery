@@ -1,11 +1,12 @@
 import { Image } from 'expo-image'
 import * as Linking from 'expo-linking'
 import { type SFSymbol, SymbolView } from 'expo-symbols'
-import { useEffect, useState } from 'react'
-import { PixelRatio, PlatformColor, Pressable, StyleSheet, Text, useColorScheme, View } from 'react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { PixelRatio, PlatformColor, Pressable, StyleSheet, Text, TextInput, useColorScheme, View } from 'react-native'
 import { useAccount } from '@/core/account'
 import { placeLine } from '@imagery/places'
-import { type Storage, useAssetDetails, usePhotoPlace, useServerCamera, useServerPlace, useStorage } from '@/lib/asset-details'
+import { setCaption } from '@/lib/actions'
+import { type Storage, useAssetDetails, useCaption, usePhotoPlace, useServerCamera, useServerPlace, useStorage } from '@/lib/asset-details'
 import { backUp, downloadToIPhone, removeFromIPhone } from '@/lib/back-up'
 import { saveToLibrary } from '@/lib/server-albums'
 import { findAsset, isRemote } from '@/lib/library'
@@ -117,6 +118,70 @@ function StorageRow({ id }: { id: string }) {
   )
 }
 
+/**
+ * Photos' caption, at the top of the panel: typed for a photo of the account's own that the server
+ * has, and only read on someone else's. A photo the server doesn't have has none: PhotoKit keeps
+ * Photos' own captions to itself.
+ */
+function Caption({ id }: { id: string }) {
+  const caption = useCaption(id)
+  if (!caption || (!caption.editable && !caption.text)) return null
+  if (!caption.editable) {
+    return (
+      <View style={[styles.section, styles.capped]}>
+        <Text style={styles.title}>{caption.text}</Text>
+      </View>
+    )
+  }
+  return <CaptionField key={caption.assetId} assetId={caption.assetId} text={caption.text} />
+}
+
+function CaptionField({ assetId, text }: { assetId: string; text: string }) {
+  const [draft, setDraft] = useState(text)
+  const [known, setKnown] = useState(text)
+  const [typing, setTyping] = useState(false)
+  // A caption changed elsewhere shows here, unless one is being typed.
+  if (known !== text) {
+    setKnown(text)
+    if (!typing) setDraft(text)
+  }
+  // What the field holds and what the server was last told. The panel can go with the field still
+  // in use (a tap on the photo), with a blur or without one: either way the caption is kept once.
+  const latest = useRef({ draft, kept: text })
+  useEffect(() => {
+    latest.current.draft = draft
+  }, [draft])
+  useEffect(() => {
+    latest.current.kept = text
+  }, [text])
+  const keep = useCallback(() => {
+    const { draft: now, kept } = latest.current
+    if (now.trim() === kept.trim()) return
+    latest.current.kept = now
+    void setCaption(assetId, now, kept)
+  }, [assetId])
+  useEffect(() => keep, [keep])
+  return (
+    <TextInput
+      style={[styles.caption, styles.capped]}
+      placeholder="Add a Caption"
+      placeholderTextColor={PlatformColor('placeholderText')}
+      value={draft}
+      onChangeText={setDraft}
+      onFocus={() => setTyping(true)}
+      onBlur={() => {
+        setTyping(false)
+        keep()
+      }}
+      multiline
+      scrollEnabled={false}
+      submitBehavior="blurAndSubmit"
+      returnKeyType="done"
+      maxLength={4000}
+    />
+  )
+}
+
 function exposureTime(seconds: number): string {
   return seconds >= 1 ? `${seconds.toFixed(seconds < 10 ? 1 : 0)} s` : `1/${Math.round(1 / seconds)} s`
 }
@@ -196,6 +261,7 @@ export function InfoPanel({ id }: { id: string }) {
   return (
     <View style={styles.content}>
       <View style={styles.card}>
+        {account && <Caption id={id} />}
         <View style={styles.section}>
           <Text style={styles.title}>{dateLine(d?.created ?? asset?.created)}</Text>
           {name ? <Text style={styles.secondary}>{name}</Text> : null}
@@ -244,6 +310,8 @@ const styles = StyleSheet.create({
   card: { backgroundColor: PlatformColor('secondarySystemBackground'), borderRadius: 26, overflow: 'hidden' },
   section: { paddingHorizontal: 16, paddingVertical: 14, gap: 4 },
   divided: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: PlatformColor('separator') },
+  capped: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: PlatformColor('separator') },
+  caption: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 14, fontSize: 17, color: PlatformColor('label') },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   title: { color: PlatformColor('label'), fontSize: 17, flexShrink: 1 },
   secondary: { color: PlatformColor('secondaryLabel'), fontSize: 17 },

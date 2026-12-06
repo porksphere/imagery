@@ -25,9 +25,10 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   A server photo is matched to the phone's own by its original's checksum, and before the phone
   has hashed it, by when it was taken (to the second) and its shape, so nothing shows twice. Server
   photos come from its thumbnails and previews, each painted first as its ThumbHash, a blurred
-  sketch of it that comes with the feed, so a tile is never blank while its thumbnail loads. They can be favorited, added to albums and deleted, on the
-  server, from their long press (the preview, Favorite, Download to iPhone, Add to Album and
-  Delete) and the viewer; the photo library's other actions (share, copy) wait for the server's own.
+  sketch of it that comes with the feed, so a tile is never blank while its thumbnail loads. They can be shared, favorited, added to albums and deleted, on the
+  server, from their long press (the preview, Share, Favorite, Download to iPhone, Add to Album and
+  Delete) and the viewer; Share fetches the photo first, as the server shows it. Copy and Duplicate
+  are the photo library's alone.
 - **Delete:** everywhere, as Photos deletes from iCloud. A photo only on the phone goes through
   iOS's prompt alone. One also on the server first asks "Delete from iPhone and Server" or "Delete
   from iPhone Only", then iOS's prompt; one only on the server asks "Delete from Server". The
@@ -89,8 +90,10 @@ Everything in the library, newest at the bottom, opening at the newest: Apple Ph
   3. Add to Album ›: signed in, New Album… and then Imagery's albums (a photo not on the server yet
      is backed up and joins the album there once it lands, showing in it meanwhile); signed out, the
      iPhone's own albums. Then Archive, once signed in. Select's More has the same for the selection,
-     and signed in, Select's Share is a menu of Share Photo (one photo on this iPhone) and Share
-     Link (spec/screens/sharing.md);
+     and signed in, Select's Share is a menu of Share Photo (one photo, fetched first where it is
+     only on the server) and Share Link (spec/screens/sharing.md). Select's heart favorites every
+     photo picked that is the account's own, on this iPhone or only on the server, and is a struck
+     heart that takes it off once every one of them has it;
   4. Delete, in red.
 
   Apple's "Ask Siri" row has no counterpart.
