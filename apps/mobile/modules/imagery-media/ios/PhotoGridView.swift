@@ -550,10 +550,12 @@ final class PhotoGridView: ExpoView, UICollectionViewDataSource, UICollectionVie
     }
     readToken += 1
     let token = readToken
+    // The trash is in the order its photos were deleted, so the months they were taken in don't run together.
+    let dated = !trash
     reader.async { [weak self] in
       let started = CFAbsoluteTimeGetCurrent()
       let rows = TimelineReader.read(path: path, query: query)
-      let marks = rows.map { GridMonths.marks($0.dates) } ?? []
+      let marks = dated ? rows.map { GridMonths.marks($0.dates) } ?? [] : []
       Watchdog.shared.note("grid read \(rows?.ids.count ?? -1) rows \(Int((CFAbsoluteTimeGetCurrent() - started) * 1000))ms")
       DispatchQueue.main.async {
         guard let self, self.readToken == token, let rows else {

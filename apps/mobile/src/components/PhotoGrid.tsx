@@ -264,7 +264,7 @@ export function PhotoGrid({ scope, title }: { scope: Scope; title: string }) {
       {NavBarTitle && (
         <NavBarTitle
           subtitle={
-            visible && !visible.newest && assets.length > 0
+            visible && !visible.newest && assets.length > 0 && !inTrash
               ? dateRange(visible.first, visible.last)
               : done || assets.length > 0
                 ? album?.owner
