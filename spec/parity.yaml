@@ -36,3 +36,20 @@ share-remote:      { ios: building, android: planned, web: done }  # an album sh
 join-by-link:      { ios: building, android: planned, web: done }  # a link's album joined from your own server, here or elsewhere: Join Album on its page (web) or as the link opens (iOS); then as share-people
 partner-sharing:   { ios: building, android: planned, web: done }  # a whole library shared with someone on the server, from a day on; their page, Show in Photos, Stop seeing, Save to Library
 partner-remote:    { ios: building, android: planned, web: done }  # a whole library shared with someone on another server by address: an invitation first (Accept, Decline, Block), Invited until then; then as partner-sharing
+
+# Finer than a screen: what one app can do with a photo that another can't, found by reading the
+# web app and the iPhone's side by side on 2026-12-06. A row leaves this list for the one above it
+# belongs to once every platform that will have it does.
+viewer-zoom:       { ios: done, android: planned, web: planned }      # iOS: a pinch, to 4x; web: nothing yet
+captions:          { ios: planned, android: planned, web: planned }   # a photo's description: the server keeps it (SetDescription, in the sidecar), search reads it and a Takeout brings it, and no app shows or sets it
+taken-date:        { ios: planned, android: planned, web: planned }   # a wrong date put right: the server takes SetTakenDate and no app sends it
+ratings:           { ios: planned, android: planned, web: planned }   # the server keeps one to five stars (SetRating); no app shows them, and Photos has none: undecided whether any should
+album-cover:       { ios: planned, android: planned, web: done }      # web: Use as album cover in the viewer; iOS shows the cover chosen and can't choose
+media-lists:       { ios: done, android: planned, web: planned }      # Favorites and Videos as lists of their own, and a grid's filter; web: only by searching "favorites" or "videos", the newest thousand
+bulk-favorite:     { ios: building, android: planned, web: planned }  # iOS: the picked photos that are on the iPhone, and only on, never off; web: one photo at a time
+share-server-photo: { ios: planned, android: planned, web: done }     # a photo only on the server handed to another app or saved as a file: web Download; iOS only after Download to iPhone
+search-suggestions: { ios: building, android: planned, web: planned } # places, dates, cameras and albums offered before and while typing; web: a box and its results
+trash-days-left:   { ios: planned, android: planned, web: done }      # each tile's days before it is deleted for good
+recover-all:       { ios: building, android: planned, web: planned }  # the whole trash put back at once; web: Empty trash only
+partner-since:     { ios: building, android: planned, web: planned }  # changing which photos a partner sees after sharing began; web: stop and share again
+
