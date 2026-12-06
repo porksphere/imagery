@@ -70,6 +70,41 @@ extra range is not kept in the edit; the preview is drawn from a copy 2560 pixel
 crop looks softer here than the photo saved from the full original will. Videos, and photos only on
 the server, are not edited here yet: the button is dim for them.
 
+## Still rough
+
+The backlog for this screen. Its first build was tried on a phone on 2026-12-06 and found
+"generally kinda buggy", Crop's zoom and pan and the haptics most of all; those were reworked the
+same day from reading the code, and nothing of the rework has been on a phone since. Take a line
+out when it has been checked there and holds.
+
+Reworked, to check:
+
+- Crop with two fingers: moving and sizing the photo at once, about the point between them, and
+  shrinking back out against the photo's edge.
+- An edge held past its room: that the photo draws back at a pace that can be followed (the rate
+  is a guess, `pushRate` in `EditCanvas.swift`), and stops at the photo's own edge.
+- Taking hold: 30pt outside the box and 20pt inside for an edge, the photo everywhere else. Whether
+  a drag meant for the photo still picks up an edge, or the other way round.
+- The strip of dials and the ruler staying under the finger, through a fling, a tap on another
+  dial, a reset, and a dial switched off and on.
+- Ticks: one a mark on the ruler, one a dial on the strip, none lost on the first after a rest.
+
+Not looked at since that first try, so still suspect:
+
+- How far the photo trails the ruler. Every step draws the 2560 pixel copy again and reads it back
+  as a bitmap. If it lags: a smaller copy while the ruler moves and the full one when it rests, or
+  drawing straight into a Metal layer.
+- A fling along the dials makes a new ruler (a hundred marks) for each dial it passes. If the
+  strip hitches: one ruler kept and moved, not a new one.
+- The bar swaps all its items the first time anything changes (Done lights up, Reset comes on):
+  one flicker, at the first step of the first ruler.
+- Opening and closing: the fade over the viewer, and the viewer showing the new picture at once.
+- Holding the photo for the original: the 200ms hold, and that it lets go every time.
+- Rotate and flip: the box and the photo arriving together (the turned picture is drawn first).
+- The shape menu, with Vertical and Horizontal, and what the box does as one is picked.
+- Saving: the system's question, the spinner, a no leaving the editor as it was.
+- A phone turned over while an edge is held; a finger left down after a pinch taking an edge.
+
 ## States
 
 - **Opening:** a spinner on black until the photo library hands the photo over (one kept in
