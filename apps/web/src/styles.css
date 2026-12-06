@@ -262,7 +262,7 @@ button {
   overflow: hidden;
 }
 
-.viewer-stage video {
+.viewer-stage > video {
   position: absolute;
   inset: 0;
   margin: auto;
@@ -287,15 +287,37 @@ button {
   cursor: grabbing;
 }
 
-.viewer-photo img {
+.viewer-photo img,
+.viewer-photo video {
   position: absolute;
   left: 50%;
   top: 50%;
   max-width: none;
+  object-fit: cover;
 }
 
-.viewer-photo img.glide {
+.viewer-photo .glide {
   transition: transform 0.2s ease;
+}
+
+.live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 8px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 16%);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.live-pill:hover,
+.live-pill.lit {
+  background: rgb(255 255 255 / 30%);
 }
 
 .viewer-bar {

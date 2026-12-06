@@ -1,6 +1,6 @@
 import { api, type AssetKind, type AssetV1 } from '@imagery/contracts'
 import { placeTitle } from '@imagery/places'
-import { ChevronLeft, ChevronRight, Download, FileDown, Heart, Info, Undo2, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, FileDown, Heart, Info, Play, Square, Undo2, X } from 'lucide-react'
 import { type ReactNode, useEffect, useState } from 'react'
 import { asset as fetchAsset, change, newId } from './api.ts'
 import { ConfirmDialog } from './Dialog.tsx'
@@ -54,6 +54,8 @@ export function Viewer({ items, current, onNavigate, onClose, onFavorite, action
   const [fetched, setFetched] = useState<AssetV1 | null>(null)
   const [reverting, setReverting] = useState(false)
   const [info, setInfo] = useState(infoWanted)
+  // The Live Photo that is playing, by its id: going to another photo stops it.
+  const [moving, setMoving] = useState<string | null>(null)
   const showInfo = (value: boolean) => {
     infoWanted = value
     setInfo(value)
@@ -107,6 +109,7 @@ export function Viewer({ items, current, onNavigate, onClose, onFavorite, action
   // Newer than the list's where the photo was just reverted.
   const version = shown?.version ?? item.version
   const under = [shown?.place && placeTitle({ ...shown.place, area: shown.place.area ?? null }), edited && 'Edited', subtitle].filter(Boolean)
+  const playing = moving === item.id
   const larger = shown !== null && DRAWN.has(shown.mime) && Math.max(shown.width ?? 0, shown.height ?? 0) > PREVIEW_LONG_SIDE
   return (
     <div className="viewer" role="dialog" aria-modal="true">
@@ -119,6 +122,12 @@ export function Viewer({ items, current, onNavigate, onClose, onFavorite, action
             {takenTitle(item.takenLocal)}
             {under.length > 0 && <small>{under.join(' · ')}</small>}
           </span>
+          {item.kind === 'live' && (
+            <button className={`live-pill${playing ? ' lit' : ''}`} onClick={() => setMoving(playing ? null : item.id)} title={playing ? 'Stop' : 'Play the Live Photo'}>
+              {playing ? <Square size={11} fill="currentColor" /> : <Play size={12} fill="currentColor" />}
+              LIVE
+            </button>
+          )}
           <span className="spacer" />
           {edited && (
             <>
@@ -162,6 +171,11 @@ export function Viewer({ items, current, onNavigate, onClose, onFavorite, action
             src={media.preview(item.id, version)}
             full={larger ? `${media.original(item.id)}?v=${version}` : undefined}
             fullWidth={shown?.width}
+            motion={playing ? media.motion(item.id) : undefined}
+            onMotionEnd={(failed) => {
+              setMoving(null)
+              if (failed) toast("This browser can't play this Live Photo's video")
+            }}
           />
         )}
         {prev && (

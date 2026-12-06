@@ -9,6 +9,10 @@ interface ViewerPhotoProps {
   full?: string
   /** How wide the photo itself is, in pixels: how far in there is anything more to see. */
   fullWidth?: number | null
+  /** A Live Photo's video, played over the photo, in its place and at its size, while there is one. */
+  motion?: string
+  /** The video has played to its end, or `failed` to play at all. */
+  onMotionEnd?: (failed: boolean) => void
 }
 
 interface Size {
@@ -34,7 +38,7 @@ const DOUBLE_CLICK = 2.5
  * A photo that zooms: the wheel or a pinch about the pointer, a double click in and out, a drag to
  * move it once it is larger than its space, and + - 0 on the keyboard.
  */
-export function ViewerPhoto({ src, full, fullWidth }: ViewerPhotoProps) {
+export function ViewerPhoto({ src, full, fullWidth, motion, onMotionEnd }: ViewerPhotoProps) {
   const box = useRef<HTMLDivElement>(null)
   const [stage, setStage] = useState<Size | null>(null)
   const [natural, setNatural] = useState<Size | null>(null)
@@ -162,6 +166,7 @@ export function ViewerPhoto({ src, full, fullWidth }: ViewerPhotoProps) {
     if (pointers.current.size === 0) setDragging(false)
   }
 
+  const placed = rest ? { width: rest.w, height: rest.h, transform: `translate(-50%, -50%) translate(${view.x}px, ${view.y}px) scale(${view.s})` } : null
   return (
     <div
       ref={box}
@@ -185,12 +190,11 @@ export function ViewerPhoto({ src, full, fullWidth }: ViewerPhotoProps) {
           const { naturalWidth: w, naturalHeight: h } = e.currentTarget
           if (!natural && w > 0 && h > 0) setNatural({ w, h })
         }}
-        style={
-          rest
-            ? { width: rest.w, height: rest.h, transform: `translate(-50%, -50%) translate(${view.x}px, ${view.y}px) scale(${view.s})` }
-            : { visibility: 'hidden' }
-        }
+        style={placed ?? { visibility: 'hidden' }}
       />
+      {motion && placed && (
+        <video className={glide ? 'glide' : undefined} src={motion} autoPlay playsInline style={placed} onEnded={() => onMotionEnd?.(false)} onError={() => onMotionEnd?.(true)} />
+      )}
     </div>
   )
 }

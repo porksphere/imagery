@@ -95,6 +95,10 @@ and on black once the controls are hidden. Apple Photos' viewer (iOS 26/27) is t
   name is being typed or a dialog is open). Add to album, Archive and Delete in the bar; in an
   album, Use as album cover and Remove from album; in the Archive, Unarchive and Delete; in the
   Trash, Restore and Delete for good. The town the photo was taken in is under the date in the bar.
+  - **Live Photos:** a LIVE pill beside the date plays the photo's video over it, in its place
+    and at its size, zoomed as the photo is, and puts the still back at its end or on a second
+    click; going to another photo stops it. On a link's page too. A browser that can't play the
+    video (HEVC, on some) says so.
   - **Zoom:** the wheel, or a pinch on a trackpad or a touch screen, about the pointer; a double
     click in to 2.5x and back; a drag moves a photo larger than its space, and stops at its edges;
     `+`, `-` and `0` from the keyboard. At rest a photo is its preview, never enlarged; past it the
