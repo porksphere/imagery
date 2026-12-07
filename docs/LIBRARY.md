@@ -396,23 +396,22 @@ is what is shown, and the original stays beside it to go back to. Built on the s
   form under a name of Imagery's own (`com.porksphere.imagery.edit.server`). So the editor opens
   on an edit as it was left and draws from the original again, even after the database is
   rebuilt: the scan files the `.AAE` with its photo as it does an iPhone's. The names in it keep
-  their meaning for good (`packages/edit`). With them is what Auto made of the photo when the
-  edit was drawn (`levels`), for an edit that has any Auto: it is read off the picture, so an
-  edit taken up again is drawn with what it was drawn with, not read afresh.
+  their meaning for good (`packages/edit`).
 - **Only an edit drawn here is taken up again.** The iPhone's editor has the same controls and
   draws them with the same arithmetic (ARCHITECTURE.md → Where the app is now), but keeps its edit
   in the photo library's adjustment data, which nothing here reads yet. An edit from
   an iPhone, or from any other program, is a picture to start from: the web's editor opens that
   picture, what is changed is drawn over it, and the file says so (`over`), which makes the
-  result a picture to start from in its turn. Revert takes everything off, as ever.
+  result a picture to start from in its turn. So is an edit of the server's own that sets
+  something this build doesn't draw (one saved in the day the editor had an Auto): drawn again
+  it would be another picture. Revert takes everything off, as ever.
 - **An edit is saved only over the photo it was made of.** The editor is told what the photo is as
   it opens (`base`: the edit's checksum, or the original's) and sends that back. If another edit
   or a revert arrived in between, the server refuses, says so, and files nothing.
 - **The picture in the editor is the same arithmetic.** The browser draws with the code the server
   saves with (`packages/edit`), on a copy 2048 pixels long that the server hands it
-  (`GET /api/assets/:id/edit/source`), with the server's own reading of the photo for Auto. The
-  crop and the tilt are cut by the browser's drawing there and by the package's on the server, so
-  an edge can differ by a pixel; the colours don't.
+  (`GET /api/assets/:id/edit/source`). The crop and the tilt are cut by the browser's drawing
+  there and by the package's on the server, so an edge can differ by a pixel; the colours don't.
 - **Not edited here yet:** a video, a RAW (its own data is not what is shown of it), and someone
   else's photo, which is theirs to edit. A phone that holds the photo keeps showing its own copy:
   the web's edit isn't written into its photo library, as a revert on the web isn't, and the phone

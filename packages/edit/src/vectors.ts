@@ -1,4 +1,3 @@
-import { type AutoLevels, autoLevels, NO_AUTO } from './color.ts'
 import { finish } from './draw.ts'
 import { cos, exp, ln, pow, sin } from './maths.ts'
 import { NEUTRAL, type PhotoEdit } from './recipe.ts'
@@ -18,13 +17,10 @@ export interface Vectors {
   maths: { of: string; at: string[]; bits: string }[]
   /** Each picture's pixels as base64, three bytes to a pixel. */
   pictures: Record<string, { width: number; height: number; pixels: string }>
-  /** What Auto makes of each picture. */
-  levels: ({ picture: string } & AutoLevels)[]
   cases: {
     name: string
     picture: string
     edit: PhotoEdit
-    levels: AutoLevels
     perPixel: number
     longSide: number
     width: number
@@ -143,17 +139,15 @@ export function vectors(): Vectors {
     grain: { width: 32, height: 32, pixels: grainy() },
     wide: { width: 288, height: 80, pixels: wide() },
   }
-  const levels = Object.entries(pictures).map(([name, p]) => ({ picture: name, ...autoLevels(p.pixels, p.width, p.height, 3) }))
-  const tonesLevels = autoLevels(pictures.tones.pixels, 64, 8, 3)
 
   const cases: Vectors['cases'] = []
-  const add = (name: string, of: keyof typeof pictures, what: Partial<PhotoEdit>, more: { levels?: AutoLevels; perPixel?: number; longSide?: number } = {}) => {
+  const add = (name: string, of: keyof typeof pictures, what: Partial<PhotoEdit>, more: { perPixel?: number; longSide?: number } = {}) => {
     const from = pictures[of]
     const perPixel = more.perPixel ?? 1
     const longSide = more.longSide ?? Math.max(from.width, from.height)
-    const made = finish(rendered(from.pixels.slice(), from.width, from.height, 3, edit(what), more.levels ?? NO_AUTO, perPixel, longSide))
+    const made = finish(rendered(from.pixels.slice(), from.width, from.height, 3, edit(what), perPixel, longSide))
     const kept = of === 'wide' ? { sum: sumOf(made.pixels, 3) } : { pixels: base64(Uint8Array.from(made.pixels)) }
-    cases.push({ name, picture: of, edit: edit(what), levels: more.levels ?? NO_AUTO, perPixel, longSide, width: made.width, height: made.height, ...kept })
+    cases.push({ name, picture: of, edit: edit(what), perPixel, longSide, width: made.width, height: made.height, ...kept })
   }
 
   add('nothing set', 'tones', {})
@@ -174,8 +168,6 @@ export function vectors(): Vectors {
     add(`${name} up`, 'tones', { adjust: { [name]: up } })
     add(`${name} down`, 'tones', { adjust: { [name]: down } })
   }
-  add('auto, all of it', 'tones', { adjust: { auto: 100 } }, { levels: { low: 0.06, high: 0.9, gamma: 0.85 } })
-  add('auto, part of it, by what the picture holds', 'tones', { adjust: { auto: 55 } }, { levels: tonesLevels })
   add('vignette darker', 'scene', { adjust: { vignette: 100 } })
   add('vignette lighter', 'scene', { adjust: { vignette: -100 } })
   add('vignette, a little, on a crop', 'scene', { adjust: { vignette: 40 }, crop: { x: 0.45, y: 0.5, width: 0.6, height: 0.7 } })
@@ -202,12 +194,12 @@ export function vectors(): Vectors {
   add('cropped, straightened, flipped and turned', 'scene', { flip: true, turns: 3, straighten: -11.5, crop: { x: 0.55, y: 0.45, width: 0.5, height: 0.5 } })
 
   add('everything at once', 'scene', {
-    adjust: { auto: 60, exposure: 20, brilliance: 30, highlights: -40, shadows: 35, contrast: 15, brightness: -10, blackPoint: 12, saturation: 20, vibrance: 30, warmth: 18, tint: -8, sharpness: 50, definition: 30, noiseReduction: 25, vignette: 45 },
+    adjust: { exposure: 20, brilliance: 30, highlights: -40, shadows: 35, contrast: 15, brightness: -10, blackPoint: 12, saturation: 20, vibrance: 30, warmth: 18, tint: -8, sharpness: 50, definition: 30, noiseReduction: 25, vignette: 45 },
     flip: true,
     turns: 1,
     straighten: 4.5,
     crop: { x: 0.5, y: 0.5, width: 0.75, height: 0.7 },
-  }, { levels: { low: 0.0314, high: 0.9608, gamma: 0.9137 }, longSide: 4032 })
+  }, { longSide: 4032 })
   add('everything the other way', 'scene', {
     adjust: { exposure: -35, brilliance: -45, highlights: 60, shadows: -50, contrast: -30, brightness: 25, blackPoint: -40, saturation: -35, vibrance: -60, warmth: -30, tint: 22, sharpness: 100, vignette: -70 },
     turns: 2,
@@ -215,7 +207,7 @@ export function vectors(): Vectors {
 
   const everything = { exposure: 15, brilliance: 25, highlights: -30, shadows: 40, contrast: 20, brightness: -8, blackPoint: 10, saturation: 15, vibrance: 25, warmth: 12, tint: -6, vignette: 50 }
   const detail = { noiseReduction: 35, definition: 45, sharpness: 60 }
-  add('a wide picture, coloured', 'wide', { adjust: { ...everything, auto: 70 } }, { levels: { low: 0.04, high: 0.93, gamma: 0.88 } })
+  add('a wide picture, coloured', 'wide', { adjust: everything })
   add('a wide picture, all the detail', 'wide', { adjust: detail }, { longSide: 3000 })
   add('a wide picture, the detail of a small copy', 'wide', { adjust: detail }, { perPixel: 0.5, longSide: 4032 })
   add('a wide picture, stood up and tilted', 'wide', { adjust: { ...everything, ...detail }, turns: 1, straighten: 6, crop: { x: 0.5, y: 0.5, width: 0.8, height: 0.85 } }, { longSide: 2000 })
@@ -236,7 +228,6 @@ export function vectors(): Vectors {
     about: 'What an edit draws, for every renderer to reproduce byte for byte. Made by packages/edit (bun run --filter @imagery/edit vectors); not to be changed by hand.',
     maths,
     pictures: Object.fromEntries(Object.entries(pictures).map(([name, p]) => [name, { width: p.width, height: p.height, pixels: base64(p.pixels) }])),
-    levels,
     cases,
   }
 }

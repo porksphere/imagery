@@ -49,11 +49,6 @@ func edit(_ value: Any?) -> EditMath.Edit {
   return made
 }
 
-func levels(_ value: Any?) -> EditMath.Levels {
-  let from = (value as? [String: Any]) ?? [:]
-  return EditMath.Levels(low: number(from["low"]), high: number(from["high"]), gamma: number(from["gamma"]))
-}
-
 func hex(_ value: Double) -> String {
   let digits = String(value.bitPattern, radix: 16)
   return String(repeating: "0", count: 16 - digits.count) + digits
@@ -99,15 +94,6 @@ func source(_ name: String, channels: Int) -> EditMath.Picture {
   return picture(bytes(from["pixels"]), width: Int(number(from["width"])), height: Int(number(from["height"])), channels: channels)
 }
 
-let allLevels = (file["levels"] as? [[String: Any]]) ?? []
-for entry in allLevels {
-  let name = (entry["picture"] as? String) ?? ""
-  let got = EditMath.autoLevels(source(name, channels: 3))
-  if got != levels(entry) {
-    failed("Auto of \(name) is \(got), not \(levels(entry))")
-  }
-}
-
 let cases = (file["cases"] as? [[String: Any]]) ?? []
 for entry in cases {
   let name = (entry["name"] as? String) ?? ""
@@ -120,7 +106,6 @@ for entry in cases {
     let drawn = EditMath.rendered(
       source((entry["picture"] as? String) ?? "", channels: channels),
       edit(entry["edit"]),
-      levels(entry["levels"]),
       perPixel: number(entry["perPixel"]),
       longSide: number(entry["longSide"])
     )
@@ -170,7 +155,7 @@ for entry in cases {
   }
 }
 
-print("\(maths.count) of the functions, \(allLevels.count) of Auto, \(cases.count) edits, each with three and four bytes a pixel: \(failures == 0 ? "all the same" : "\(failures) differ")")
+print("\(maths.count) of the functions, \(cases.count) edits, each with three and four bytes a pixel: \(failures == 0 ? "all the same" : "\(failures) differ")")
 
 if arguments.count > 2, arguments[2] == "time" {
   func timed(_ what: String, _ edit: EditMath.Edit, width: Int, height: Int) {
@@ -181,7 +166,7 @@ if arguments.count > 2, arguments[2] == "time" {
       photo.pixels[i] = UInt8((i / 4 % width * 255 / width + Int(state >> 28)) & 255)
     }
     let start = Date()
-    let made = EditMath.rendered(photo, edit, EditMath.Levels(low: 0.03, high: 0.95, gamma: 0.9), perPixel: Double(width) / 4032, longSide: 4032)
+    let made = EditMath.rendered(photo, edit, perPixel: Double(width) / 4032, longSide: 4032)
     print("\(what), \(width)x\(height) to \(made.width)x\(made.height): \(Int(Date().timeIntervalSince(start) * 1000)) ms")
   }
   var colour = EditMath.Edit()

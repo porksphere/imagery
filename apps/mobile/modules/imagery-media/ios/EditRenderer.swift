@@ -97,9 +97,9 @@ enum EditRenderer {
 
   /// A copy of the photo as an edit leaves it, at the copy's size: drawn as the whole photo will
   /// look when it is that small. `longSide` is the photo's own longer side. The copy is left as it was.
-  static func drawn(_ copy: EditMath.Picture, edit: PhotoEdit, levels: EditMath.Levels, longSide: Double) -> CGImage? {
+  static func drawn(_ copy: EditMath.Picture, edit: PhotoEdit, longSide: Double) -> CGImage? {
     let perPixel = Double(max(copy.width, copy.height)) / longSide
-    return image(EditMath.rendered(copy.copy(), edit.math, levels, perPixel: perPixel, longSide: longSide))
+    return image(EditMath.rendered(copy.copy(), edit.math, perPixel: perPixel, longSide: longSide))
   }
 
   /// Writes a picture as a JPEG that carries what the photo's own file says of when, where and

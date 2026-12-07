@@ -635,7 +635,7 @@ function EditorScreen({ id, Canvas, saver }: { id: string; Canvas: Canvas; saver
     if (!item) return
     const { edit: now, aside: held } = latest.current
     const value = now.adjust[item.name] ?? 0
-    const back = value !== 0 ? 0 : (held[item.name] ?? item.on ?? 0)
+    const back = value !== 0 ? 0 : (held[item.name] ?? 0)
     if (back === value) return
     void Haptics.selectionAsync()
     setEdit((e) => withAdjust(e, item.name, back))

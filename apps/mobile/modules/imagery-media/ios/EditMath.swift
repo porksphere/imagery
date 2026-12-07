@@ -101,13 +101,6 @@ enum EditMath {
 
   // MARK: The edit and the picture
 
-  /// What Auto makes of a photo (color.ts).
-  struct Levels: Equatable {
-    var low = 0.0
-    var high = 1.0
-    var gamma = 1.0
-  }
-
   struct Edit {
     var adjust: [String: Double] = [:]
     /// The crop's centre and size as fractions of the turned photo.
@@ -259,21 +252,15 @@ enum EditMath {
   }
 
   static func colors(_ edit: Edit) -> Bool {
-    ["auto", "exposure", "brilliance", "highlights", "shadows", "contrast", "brightness", "blackPoint", "saturation", "vibrance", "warmth", "tint", "vignette"]
+    ["exposure", "brilliance", "highlights", "shadows", "contrast", "brightness", "blackPoint", "saturation", "vibrance", "warmth", "tint", "vignette"]
       .contains { (edit.adjust[$0] ?? 0) != 0 }
   }
 
-  static func colorPlan(_ edit: Edit, _ auto: Levels) -> ColorPlan {
-    let autoAmount = max(0, edit.amount("auto"))
+  static func colorPlan(_ edit: Edit) -> ColorPlan {
     let exposure = pow(2, edit.amount("exposure") * 1.5)
-    let span = max(0.05, auto.high - auto.low)
     var light = [Float](repeating: 0, count: 256)
     for i in 0..<256 {
-      var v = Double(i) / 255
-      if autoAmount > 0 {
-        v += autoAmount * (pow(clamp((v - auto.low) / span, 0, 1), auto.gamma) - v)
-      }
-      light[i] = Float(decode(v) * exposure)
+      light[i] = Float(decode(Double(i) / 255) * exposure)
     }
 
     let brilliance = edit.amount("brilliance")
@@ -449,42 +436,6 @@ enum EditMath {
         }
       }
     }
-  }
-
-  /// What Auto would do to a picture, from a small copy of it.
-  static func autoLevels(_ picture: Picture) -> Levels {
-    var counts = [Int](repeating: 0, count: 256)
-    let total = picture.width * picture.height
-    let pixels = picture.pixels
-    var at = 0
-    for _ in 0..<total {
-      let red = Int(pixels[at]) * 54
-      let green = Int(pixels[at + 1]) * 183
-      let blue = Int(pixels[at + 2]) * 19
-      counts[(red + green + blue + 128) >> 8] += 1
-      at += picture.channels
-    }
-    func tone(_ share: Double) -> Double {
-      var seen = 0
-      for i in 0..<256 {
-        seen += counts[i]
-        if Double(seen) >= Double(total) * share {
-          return Double(i) / 255
-        }
-      }
-      return 1
-    }
-    if total == 0 {
-      return Levels()
-    }
-    let low = min(tone(0.005), 0.2)
-    let high = max(tone(0.995), 0.75)
-    let middle = clamp((tone(0.5) - low) / (high - low), 0, 1)
-    let gamma = middle > 0.02 && middle < 0.98 ? clamp(ln((middle + 0.46) / 2) / ln(middle), 0.7, 1.4) : 1
-    func kept(_ n: Double) -> Double {
-      round(n * 10000) / 10000
-    }
-    return Levels(low: kept(low), high: kept(high), gamma: kept(gamma))
   }
 
   // MARK: Detail (detail.ts)
@@ -683,9 +634,9 @@ enum EditMath {
   }
 
   /// An edit's adjustments on a picture, in place (draw.ts).
-  static func draw(_ picture: Picture, _ edit: Edit, _ auto: Levels, perPixel: Double, longSide: Double) {
+  static func draw(_ picture: Picture, _ edit: Edit, perPixel: Double, longSide: Double) {
     if colors(edit) {
-      color(picture, colorPlan(edit, auto))
+      color(picture, colorPlan(edit))
     }
     refine(picture, edit, perPixel: perPixel, longSide: longSide)
   }
@@ -826,7 +777,7 @@ enum EditMath {
   /// colours sRGB, and is worked over. A smaller copy is drawn as the photo will look at that
   /// size: `perPixel` is how many of its pixels one of the photo's is drawn on, and `longSide`
   /// the photo's own longer side.
-  static func rendered(_ photo: Picture, _ edit: Edit, _ auto: Levels, perPixel: Double = 1, longSide: Double? = nil) -> Picture {
+  static func rendered(_ photo: Picture, _ edit: Edit, perPixel: Double = 1, longSide: Double? = nil) -> Picture {
     let longSide = longSide ?? Double(max(photo.width, photo.height))
     let whole = turned(photo, turns: edit.turns, flip: edit.flip)
     let width = Double(whole.width)
@@ -849,7 +800,7 @@ enum EditMath {
     } else {
       picture = cutTurned(whole, crop, angle, Int(max(1, round(crop.width))), Int(max(1, round(crop.height))))
     }
-    draw(picture, edit, auto, perPixel: perPixel, longSide: longSide)
+    draw(picture, edit, perPixel: perPixel, longSide: longSide)
     return picture
   }
 }

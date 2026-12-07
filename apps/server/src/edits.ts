@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import sharp from 'sharp'
 import type { EditOpened } from '@imagery/contracts'
 import { isEditedCopy } from '@imagery/contracts/files'
-import { type AutoLevels, autoLevels, isNeutral, NO_AUTO, type PhotoEdit, type Picture, readEdit, readKept, rendered, writeKept } from '@imagery/edit'
+import { drawsAll, isNeutral, type PhotoEdit, type Picture, readEdit, readKept, rendered, writeKept } from '@imagery/edit'
 import { HttpError } from './auth.ts'
 import type { Db } from './db.ts'
 import { uuidv7 } from './ids.ts'
@@ -13,7 +13,6 @@ import { classify, joinRel, toAbs } from './library/paths.ts'
 import type { Processing } from './media/processing.ts'
 
 const SOURCE_LONG_SIDE = 2048
-const AUTO_LONG_SIDE = 256
 const CHANGED = 'the photo was changed somewhere else while it was being edited'
 
 interface Opened {
@@ -23,8 +22,6 @@ interface Opened {
   edit: PhotoEdit | null
   over: boolean
   base: string
-  /** What Auto made of the photo when the edit that is taken up again was drawn. */
-  levels?: AutoLevels
 }
 
 interface Small {
@@ -33,7 +30,6 @@ interface Small {
   picture: Buffer
   width: number
   height: number
-  auto: AutoLevels
 }
 
 /**
@@ -89,11 +85,10 @@ export class Edits {
     const base = rendition.checksum ?? checksum
     const kept = adjustments ? readKept(await readFile(toAbs(this.#library.root, adjustments.path), 'utf8').catch(() => '')) : null
     // One drawn here from the original is drawn from it again; any other is a picture to start from.
-    if (kept && !kept.over) return { source: original, original, edit: kept.edit, over: false, base, levels: kept.levels }
+    if (kept && !kept.over) return { source: original, original, edit: kept.edit, over: false, base }
     return { source: rendition, original, edit: null, over: true, base }
   }
 
-  /** The picture the editor works on and what Auto makes of it: the photo is saved with the same answer. */
   async #small(assetId: string, source: FileRow): Promise<Small> {
     const key = `${assetId}:${source.checksum ?? source.mtime_ms}`
     if (this.#held?.key === key) return this.#held
@@ -105,13 +100,7 @@ export class Edits {
       .toColourspace('srgb')
       .jpeg({ quality: 90 })
       .toBuffer()
-    const tiny = await sharp(picture)
-      .resize({ width: AUTO_LONG_SIDE, height: AUTO_LONG_SIDE, fit: 'inside' })
-      .removeAlpha()
-      .toColourspace('srgb')
-      .raw()
-      .toBuffer({ resolveWithObject: true })
-    this.#held = { key, picture, width: autoOrient.width, height: autoOrient.height, auto: autoLevels(tiny.data, tiny.info.width, tiny.info.height, tiny.info.channels) }
+    this.#held = { key, picture, width: autoOrient.width, height: autoOrient.height }
     return this.#held
   }
 
@@ -119,7 +108,7 @@ export class Edits {
     return this.#inTurn(async () => {
       const opened = await this.#opened(assetId)
       const small = await this.#small(assetId, opened.source)
-      return { edit: opened.edit, over: opened.over, base: opened.base, width: small.width, height: small.height, auto: opened.levels ?? small.auto }
+      return { edit: opened.edit, over: opened.over, base: opened.base, width: small.width, height: small.height }
     })
   }
 
@@ -134,14 +123,14 @@ export class Edits {
   save(assetId: string, wanted: unknown, base: string): Promise<void> {
     const edit = readEdit(wanted)
     if (isNeutral(edit)) throw new HttpError(400, 'the edit changes nothing')
+    // Drawn without it, the photo saved would not be the one its editor showed.
+    if (!drawsAll(edit)) throw new HttpError(400, "the edit sets something this server doesn't draw")
     return this.#inTurn(async () => {
       const opened = await this.#opened(assetId)
       if (opened.base !== base) throw new HttpError(409, CHANGED)
       const folder = this.#library.folderOf(assetId)
       if (folder === null) throw new HttpError(409, 'the photo is no longer in the library')
-      // The editor showed Auto as the photo's last edit had it, where that had any.
-      const levels = (edit.adjust.auto ?? 0) > 0 ? (opened.levels ?? (await this.#small(assetId, opened.source)).auto) : undefined
-      const drawn = await this.#draw(assetId, opened.source, edit, levels ?? NO_AUTO)
+      const drawn = await this.#draw(assetId, opened.source, edit)
 
       const id = uuidv7()
       // Beside the photo under names the scanner ignores, then renamed into place.
@@ -153,7 +142,7 @@ export class Edits {
         await this.#processing.exiftool
           .write(picture, {}, ['-TagsFromFile', toAbs(this.#library.root, opened.original.path), '-all:all', '-Orientation=', '-overwrite_original'])
           .catch(() => {})
-        await writeFile(recipe, writeKept({ edit, over: opened.over, levels }, new Date()))
+        await writeFile(recipe, writeKept({ edit, over: opened.over }, new Date()))
         const files = [
           { role: 'rendition' as const, from: picture, name: 'edit.jpg', checksum: await sha256File(picture) },
           { role: 'adjustments' as const, from: recipe, name: 'edit.AAE', checksum: await sha256File(recipe) },
@@ -170,11 +159,11 @@ export class Edits {
   }
 
   /** The photo as the edit leaves it, its colours as sRGB bytes: all of it is the package's to draw, from the photo the way up it is seen. */
-  async #draw(assetId: string, source: FileRow, edit: PhotoEdit, auto: AutoLevels): Promise<Picture> {
+  async #draw(assetId: string, source: FileRow, edit: PhotoEdit): Promise<Picture> {
     const input = await this.#processing.decodable(toAbs(this.#library.root, source.path), assetId)
     const photo = await sharp(input, { failOn: 'none' }).autoOrient().removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true })
     if (photo.info.channels !== 3) throw new HttpError(415, "this kind of photo can't be edited here")
-    return unhurried(rendered(photo.data, photo.info.width, photo.info.height, 3, edit, auto))
+    return unhurried(rendered(photo.data, photo.info.width, photo.info.height, 3, edit))
   }
 }
 

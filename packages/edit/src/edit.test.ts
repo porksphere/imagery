@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { describe, it } from 'node:test'
 import {
-  autoLevels,
   carried,
   colorPlan,
   colorRows,
@@ -19,7 +18,6 @@ import {
   isNeutral,
   movedInside,
   NEUTRAL,
-  NO_AUTO,
   type PhotoEdit,
   radians,
   readEdit,
@@ -73,10 +71,15 @@ describe('the recipe', () => {
   })
 
   it('is kept as an adjustments file and read back', () => {
-    const kept = { edit: edit({ adjust: { warmth: -20, auto: 100 }, crop: { x: 0.5, y: 0.45, width: 0.8, height: 0.7 }, straighten: -3.5, turns: 1 }), over: true }
+    const kept = { edit: edit({ adjust: { warmth: -20, sharpness: 40 }, crop: { x: 0.5, y: 0.45, width: 0.8, height: 0.7 }, straighten: -3.5, turns: 1 }), over: true }
     const file = writeKept(kept, new Date('2026-12-06T10:00:00.123Z'))
     assert.match(file, /<date>2026-12-06T10:00:00Z<\/date>/)
     assert.deepEqual(readKept(file), kept)
+  })
+
+  it("doesn't take up an edit that sets something it doesn't draw", () => {
+    const more = writeKept({ edit: edit({ adjust: { warmth: -20, auto: 100 } }), over: false }, new Date())
+    assert.equal(readKept(more), null)
   })
 
   it("leaves another editor's adjustments alone", () => {
@@ -213,7 +216,7 @@ describe('the colours', () => {
     assert.deepEqual(after, before)
     // And with an adjustment that is not about colour.
     const sharp = before.slice()
-    finish(draw(sharp, 256, 4, 3, { exposure: 0 }, NO_AUTO, 1, 256))
+    finish(draw(sharp, 256, 4, 3, { exposure: 0 }, 1, 256))
     assert.deepEqual(sharp, before)
   })
 
@@ -285,22 +288,9 @@ describe('the colours', () => {
     const whole = ramp(64, 300, 4)
     colorRows(whole, 64, 300, 4, colorPlan(adjust))
     const stepped = ramp(64, 300, 4)
-    finish(draw(stepped, 64, 300, 4, adjust, NO_AUTO, 1, 300))
+    finish(draw(stepped, 64, 300, 4, adjust, 1, 300))
     assert.deepEqual(stepped, whole)
     assert.equal(stepped[3], 255)
-  })
-
-  it('spreads a flat picture out for Auto, and leaves a full one', () => {
-    const flat = new Uint8Array(100 * 3)
-    for (let i = 0; i < 100; i++) flat.fill(60 + i, i * 3, i * 3 + 3)
-    const levels = autoLevels(flat, 100, 1, 3)
-    assert.ok(levels.low > 0.15 && levels.low <= 0.2 && levels.high >= 0.75 && levels.high < 0.8)
-    const pixels = Uint8Array.from([70, 70, 70, 150, 150, 150])
-    colorRows(pixels, 2, 1, 3, colorPlan({ auto: 100 }, levels))
-    assert.ok(pixels[0]! < 70 && pixels[3]! > 150)
-    const full = tones().slice(0, 256 * 3)
-    assert.deepEqual(autoLevels(full, 256, 1, 3), { low: 0.0039, high: 0.9961, gamma: autoLevels(full, 256, 1, 3).gamma })
-    assert.deepEqual(autoLevels(new Uint8Array(0), 0, 0, 3), NO_AUTO)
   })
 })
 
@@ -328,20 +318,20 @@ describe('the detail', () => {
 
   it('sharpens an edge', () => {
     const pixels = edge()
-    finish(draw(pixels, 64, 64, 3, { sharpness: 100 }, NO_AUTO, 1, 3000))
+    finish(draw(pixels, 64, 64, 3, { sharpness: 100 }, 1, 3000))
     assert.ok(at(pixels, 31, 32) < 76 && at(pixels, 32, 32) > 174)
   })
 
   it('takes grain out and keeps the edge', () => {
     const pixels = edge()
-    finish(draw(pixels, 64, 64, 3, { noiseReduction: 100 }, NO_AUTO, 1, 3000))
+    finish(draw(pixels, 64, 64, 3, { noiseReduction: 100 }, 1, 3000))
     assert.ok(spread(pixels, 8) < spread(edge(), 8))
     assert.ok(at(pixels, 34, 32) - at(pixels, 29, 32) > 80)
   })
 
   it('gives a flat picture nothing to do', () => {
     const flat = new Uint8Array(32 * 32 * 3).fill(120)
-    finish(draw(flat, 32, 32, 3, { sharpness: 100, definition: 100, noiseReduction: 100 }, NO_AUTO, 1, 6000))
+    finish(draw(flat, 32, 32, 3, { sharpness: 100, definition: 100, noiseReduction: 100 }, 1, 6000))
     assert.ok(flat.every((v) => v === 120))
   })
 })
@@ -359,7 +349,7 @@ describe('the vectors', () => {
       const rgb = fromBase64(from.pixels)
       const rgba = new Uint8Array(from.width * from.height * 4).fill(255)
       for (let i = 0; i < from.width * from.height; i++) rgba.set(rgb.subarray(i * 3, i * 3 + 3), i * 4)
-      const drawn = finish(rendered(rgba, from.width, from.height, 4, made.edit, made.levels, made.perPixel, made.longSide))
+      const drawn = finish(rendered(rgba, from.width, from.height, 4, made.edit, made.perPixel, made.longSide))
       assert.deepEqual([drawn.width, drawn.height], [made.width, made.height], made.name)
       if (made.pixels === undefined) {
         assert.equal(sumOf(drawn.pixels.subarray(0, made.width * made.height * 4), 4), made.sum, made.name)

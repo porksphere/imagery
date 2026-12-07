@@ -11,7 +11,13 @@ struct PhotoEdit: Equatable {
   /// taken up again, and the picture it made is edited over like another app's.
   static let formatVersion = "2"
   /// The adjustments that only go one way, from 0.
-  private static let oneWay: Set<String> = ["auto", "sharpness", "definition", "noiseReduction"]
+  private static let oneWay: Set<String> = ["sharpness", "definition", "noiseReduction"]
+  /// Every adjustment `EditMath` draws. Photos' Auto is not among them: Apple's is only Apple's to
+  /// draw, and one of Imagery's own was not worth having.
+  private static let drawn: Set<String> = [
+    "exposure", "brilliance", "highlights", "shadows", "contrast", "brightness", "blackPoint", "saturation", "vibrance", "warmth", "tint",
+    "sharpness", "definition", "noiseReduction", "vignette",
+  ]
 
   /// Each adjustment by name, -100 to 100 (0 to 100 for those that only go one way); 0 where absent.
   var adjust: [String: Double] = [:]
@@ -25,9 +31,6 @@ struct PhotoEdit: Equatable {
   /// Made over another app's edit, whose picture was all there was to start from: it can't be
   /// taken up again, since Photos would hand back the original it was never made from.
   var over = false
-  /// What Auto made of the photo when a saved edit was drawn: an edit taken up again is drawn with
-  /// the same. Only a saved edit has them; the screen never does.
-  var levels: EditMath.Levels?
 
   init() {}
 
@@ -53,12 +56,6 @@ struct PhotoEdit: Equatable {
     turns = ((Int(Self.number(dictionary["turns"]) ?? 0) % 4) + 4) % 4
     flip = (dictionary["flip"] as? Bool) ?? false
     over = (dictionary["over"] as? Bool) ?? false
-    if let kept = dictionary["levels"] as? [String: Any],
-      let low = Self.number(kept["low"]), let high = Self.number(kept["high"]), let gamma = Self.number(kept["gamma"]),
-      low >= 0, high <= 1, high > low, gamma > 0, gamma < 10
-    {
-      levels = EditMath.Levels(low: low, high: high, gamma: gamma)
-    }
   }
 
   init?(json: Data) {
@@ -69,7 +66,7 @@ struct PhotoEdit: Equatable {
   }
 
   var dictionary: [String: Any] {
-    var made: [String: Any] = [
+    [
       "v": 2,
       "adjust": adjust,
       "crop": Self.frame(crop),
@@ -78,10 +75,12 @@ struct PhotoEdit: Equatable {
       "flip": flip,
       "over": over,
     ]
-    if let levels {
-      made["levels"] = ["low": levels.low, "high": levels.high, "gamma": levels.gamma]
-    }
-    return made
+  }
+
+  /// Whether everything the edit sets is something `EditMath` draws. One that sets more was saved
+  /// by a build that drew more: drawn again here it would be another picture.
+  var drawsAll: Bool {
+    adjust.keys.allSatisfy(Self.drawn.contains)
   }
 
   /// The edit as `EditMath` draws it.

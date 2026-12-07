@@ -10886,26 +10886,6 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
-                    },
-                    "auto": {
-                      "type": "object",
-                      "properties": {
-                        "low": {
-                          "type": "number"
-                        },
-                        "high": {
-                          "type": "number"
-                        },
-                        "gamma": {
-                          "type": "number"
-                        }
-                      },
-                      "required": [
-                        "low",
-                        "high",
-                        "gamma"
-                      ],
-                      "additionalProperties": false
                     }
                   },
                   "required": [
@@ -10913,8 +10893,7 @@
                     "over",
                     "base",
                     "width",
-                    "height",
-                    "auto"
+                    "height"
                   ],
                   "additionalProperties": false
                 }

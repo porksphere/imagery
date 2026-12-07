@@ -1,4 +1,4 @@
-import { type AutoLevels, colorPlan, colorRows, colors, type Pixels } from './color.ts'
+import { colorPlan, colorRows, colors, type Pixels } from './color.ts'
 import { detailOf, refine } from './detail.ts'
 
 const ROWS = 128
@@ -11,9 +11,9 @@ const ROWS = 128
  * It gives way after every few rows: a server lets other work in between them, and a caller with
  * nothing else to do runs it through.
  */
-export function* draw(pixels: Pixels, width: number, height: number, channels: number, adjust: Record<string, number>, auto: AutoLevels, perPixel: number, longSide: number): Generator<void> {
+export function* draw(pixels: Pixels, width: number, height: number, channels: number, adjust: Record<string, number>, perPixel: number, longSide: number): Generator<void> {
   if (colors(adjust)) {
-    const plan = colorPlan(adjust, auto)
+    const plan = colorPlan(adjust)
     for (let y = 0; y < height; y += ROWS) {
       colorRows(pixels, width, height, channels, plan, y, Math.min(height, y + ROWS))
       yield

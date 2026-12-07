@@ -38,13 +38,10 @@ export interface Adjustment {
   symbol: SFSymbol
   /** The least it goes to: -100, or 0 for one that only adds. */
   min: -100 | 0
-  /** What a tap on its dial sets it to from nothing, for one that is switched on rather than dialled. */
-  on?: number
 }
 
-/** Photos' adjustments, in its order. */
+/** Photos' adjustments, in its order, without its Auto (packages/edit, `recipe.ts`). */
 export const ADJUSTMENTS: Adjustment[] = [
-  { name: 'auto', title: 'Auto', symbol: 'wand.and.stars', min: 0, on: 100 },
   { name: 'exposure', title: 'Exposure', symbol: 'plusminus', min: -100 },
   { name: 'brilliance', title: 'Brilliance', symbol: 'circle.lefthalf.striped.horizontal', min: -100 },
   { name: 'highlights', title: 'Highlights', symbol: 'circle.tophalf.filled', min: -100 },

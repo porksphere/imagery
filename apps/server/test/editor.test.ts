@@ -75,8 +75,7 @@ describe('the editor', () => {
 
   it('opens a photo to start on, with a picture of it to work on', async () => {
     const opened = await open(id)
-    assert.deepEqual({ ...opened, auto: null }, { edit: null, over: false, base: await sha256File(original), width: 400, height: 200, auto: null })
-    assert.ok(opened.auto.low <= 0.2 && opened.auto.high >= 0.75 && opened.auto.gamma > 0)
+    assert.deepEqual(opened, { edit: null, over: false, base: await sha256File(original), width: 400, height: 200 })
     const res = await h.request('GET', api.editSource(id))
     assert.deepEqual([res.status, res.headers.get('content-type')], [200, 'image/jpeg'])
     const source = await sharp(Buffer.from(await res.arrayBuffer())).metadata()
@@ -222,21 +221,15 @@ describe('the editor', () => {
     assert.equal((await h.request('GET', api.edit('no-such-photo'))).status, 404)
   })
 
-  it('keeps what Auto made of the photo with its edit, and draws it with the same again', async () => {
-    const found = (await open(id)).auto
-    const auto = edit({ adjust: { auto: 100 } })
-    await saved(id, auto)
-    assert.deepEqual(readKept(readFileSync(at('IMG_0100.AAE'), 'utf8')), { edit: auto, over: false, levels: found })
-    assert.deepEqual((await open(id)).auto, found)
-
-    // Whatever Auto would make of the photo now, the edit is taken up with what it was drawn with.
-    const levels = { low: 0.1, high: 0.8, gamma: 1.2 }
-    writeFileSync(at('IMG_0100.AAE'), writeKept({ edit: auto, over: false, levels }, new Date()))
+  it("opens an edit that sets something it doesn't draw as a picture to edit over, and saves no such edit", async () => {
+    await saved(id, edit({ adjust: { contrast: 30 } }))
+    // As a build that drew an Auto left it.
+    const more = edit({ adjust: { contrast: 30, auto: 100 } })
+    writeFileSync(at('IMG_0100.AAE'), writeKept({ edit: more, over: false }, new Date()))
     await h.settle()
-    assert.deepEqual((await open(id)).auto, levels)
-    const less = edit({ adjust: { auto: 40 } })
-    await saved(id, less)
-    assert.deepEqual(readKept(readFileSync(at('IMG_0100.AAE'), 'utf8')), { edit: less, over: false, levels })
+    const opened = await open(id)
+    assert.deepEqual([opened.edit, opened.over], [null, true])
+    assert.equal((await save(id, more, opened.base)).status, 400)
     assert.equal((await revert(id)).results[0]!.status, 'applied')
     await h.server.jobs.drain()
   })

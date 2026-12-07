@@ -14,8 +14,6 @@ final class EditBase {
   let quick: EditMath.Picture
   /// The photo's own longer side in its pixels: a copy is drawn as the photo will look at its size.
   let longSide: Double
-  /// What Auto makes of the photo: as its last edit had it, where that had any.
-  let levels: EditMath.Levels
   let edit: PhotoEdit?
   /// Already edited, by Imagery or not: there is an original to go back to.
   let edited: Bool
@@ -26,12 +24,11 @@ final class EditBase {
     CGSize(width: preview.width, height: preview.height)
   }
 
-  init(input: PHContentEditingInput, preview: EditMath.Picture, quick: EditMath.Picture, longSide: Double, levels: EditMath.Levels, edit: PhotoEdit?, edited: Bool, over: Bool) {
+  init(input: PHContentEditingInput, preview: EditMath.Picture, quick: EditMath.Picture, longSide: Double, edit: PhotoEdit?, edited: Bool, over: Bool) {
     self.input = input
     self.preview = preview
     self.quick = quick
     self.longSide = longSide
-    self.levels = levels
     self.edit = edit
     self.edited = edited
     self.over = over
@@ -62,8 +59,6 @@ enum EditSource {
   /// Posted on the main thread when a photo's picture has changed, with its `id`.
   static let changed = Notification.Name("ImageryPhotoEdited")
   private static let previewSide = 2048
-  /// The side of the copy Auto is worked out from, here and when saving.
-  private static let autoSide = 256
 
   private static func photo(_ localID: String) throws -> PHAsset {
     guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [localID], options: nil).firstObject else {
@@ -75,10 +70,11 @@ enum EditSource {
     return asset
   }
 
-  /// Imagery's own edit, made on the original, is the only kind it can take up again.
+  /// Imagery's own edit, made on the original and of nothing but what this build draws, is the
+  /// only kind it can take up again.
   private static func reads(_ data: PHAdjustmentData) -> PhotoEdit? {
     guard data.formatIdentifier == PhotoEdit.formatIdentifier, data.formatVersion == PhotoEdit.formatVersion,
-      let edit = PhotoEdit(json: data.data), !edit.over
+      let edit = PhotoEdit(json: data.data), !edit.over, edit.drawsAll
     else {
       return nil
     }
@@ -104,11 +100,6 @@ enum EditSource {
     }
   }
 
-  /// What Auto makes of the photo, from a small copy of it: the same answer whenever it is asked.
-  private static func auto(_ source: CGImageSource) -> EditMath.Levels? {
-    EditRenderer.copy(source, side: autoSide).flatMap { EditRenderer.pixels($0) }.map(EditMath.autoLevels)
-  }
-
   static func open(_ localID: String) async throws -> EditBase {
     let asset = try photo(localID)
     let input = try await request(asset)
@@ -120,18 +111,12 @@ enum EditSource {
     else {
       throw EditFailure("The photo couldn't be read.")
     }
-    var edit = input.adjustmentData.flatMap(reads)
-    guard let levels = edit?.levels ?? auto(source) else {
-      throw EditFailure("The photo couldn't be read.")
-    }
-    // The levels are the photo's, not the screen's: the screen hands an edit back without them.
-    edit?.levels = nil
+    let edit = input.adjustmentData.flatMap(reads)
     return EditBase(
       input: input,
       preview: preview,
       quick: quick,
       longSide: Double(max(size.width, size.height)),
-      levels: levels,
       edit: edit,
       edited: asset.hasAdjustments,
       over: edit == nil && asset.hasAdjustments
@@ -149,8 +134,6 @@ enum EditSource {
     let last = input.adjustmentData.flatMap(reads)
     var edit = PhotoEdit(dictionary)
     edit.over = last == nil && asset.hasAdjustments
-    // The editor showed Auto as the photo's last edit had it, where that had any.
-    edit.levels = edit.amount("auto") > 0 ? last?.levels ?? auto(source) : nil
 
     let output = PHContentEditingOutput(contentEditingInput: input)
     output.adjustmentData = PHAdjustmentData(
@@ -165,7 +148,7 @@ enum EditSource {
       guard let whole else {
         return false
       }
-      return EditRenderer.write(EditMath.rendered(whole, edit.math, edit.levels ?? EditMath.Levels()), to: output.renderedContentURL, like: source)
+      return EditRenderer.write(EditMath.rendered(whole, edit.math), to: output.renderedContentURL, like: source)
     }
     guard written else {
       throw EditFailure("The edit couldn't be drawn.")

@@ -1,19 +1,7 @@
-import { ln, pow, round } from './maths.ts'
+import { pow } from './maths.ts'
 
 /** A picture's pixels, a byte for each of `channels` colours of each pixel, a row after another. */
 export type Pixels = Uint8Array | Uint8ClampedArray
-
-/**
- * What Auto does to a photo, worked out from the picture itself: the darkest and lightest tones it
- * holds, which are spread to black and white, and how far its middle is moved.
- */
-export interface AutoLevels {
-  low: number
-  high: number
-  gamma: number
-}
-
-export const NO_AUTO: AutoLevels = { low: 0, high: 1, gamma: 1 }
 
 /** The tables index light by its root, which keeps the dark tones as finely told apart as the light ones; they reach four times white. */
 const TOP = 2
@@ -31,7 +19,7 @@ const lightAt = (i: number, size: number) => {
 
 /** Everything the adjustments do to a pixel's colour, worked out once for a picture. */
 export interface ColorPlan {
-  /** A stored byte as light, with Auto and the exposure in it. */
+  /** A stored byte as light, with the exposure in it. */
   light: Float32Array
   /** How much lighter or darker a pixel as light as this gets, for the shadows and highlights; null for none. */
   lit: Float32Array | null
@@ -85,27 +73,21 @@ function curveThrough(ys: number[]): (v: number) => number {
 
 /** Whether any adjustment changes a pixel's colour by itself; the rest sharpen and smooth (detail.ts). */
 export function colors(adjust: Record<string, number>): boolean {
-  return ['auto', 'exposure', 'brilliance', 'highlights', 'shadows', 'contrast', 'brightness', 'blackPoint', 'saturation', 'vibrance', 'warmth', 'tint', 'vignette'].some(
+  return ['exposure', 'brilliance', 'highlights', 'shadows', 'contrast', 'brightness', 'blackPoint', 'saturation', 'vibrance', 'warmth', 'tint', 'vignette'].some(
     (name) => (adjust[name] ?? 0) !== 0,
   )
 }
 
 /**
  * The adjustments as tables. Each is on the scale Photos' dial of the name has, in the order
- * Photos applies them: Auto and exposure on the light as it was recorded, shadows and highlights by
+ * Photos applies them: exposure on the light as it was recorded, shadows and highlights by
  * how light a pixel is, the white balance, then brightness, black point, contrast and saturation on
  * the tones as the eye sees them.
  */
-export function colorPlan(adjust: Record<string, number>, auto: AutoLevels = NO_AUTO): ColorPlan {
-  const autoAmount = Math.max(0, amount(adjust, 'auto'))
+export function colorPlan(adjust: Record<string, number>): ColorPlan {
   const exposure = pow(2, amount(adjust, 'exposure') * 1.5)
-  const span = Math.max(0.05, auto.high - auto.low)
   const light = new Float32Array(256)
-  for (let i = 0; i < 256; i++) {
-    let v = i / 255
-    if (autoAmount > 0) v += autoAmount * (pow(clamp((v - auto.low) / span, 0, 1), auto.gamma) - v)
-    light[i] = decode(v) * exposure
-  }
+  for (let i = 0; i < 256; i++) light[i] = decode(i / 255) * exposure
 
   // Brilliance opens the shadows and holds the highlights back, with a little contrast.
   const brilliance = amount(adjust, 'brilliance')
@@ -262,33 +244,4 @@ export function colorRows(pixels: Pixels, width: number, height: number, channel
       pixels[at + 2] = b <= 0 ? 0 : b >= 255 ? 255 : (b + 0.5) | 0
     }
   }
-}
-
-/**
- * What Auto would do to a picture, from a small copy of it: the answer doesn't depend on the size,
- * and the picture the editor shows and the photo that is saved must get the same.
- */
-export function autoLevels(pixels: Pixels, width: number, height: number, channels: number): AutoLevels {
-  const counts = new Uint32Array(256)
-  const total = width * height
-  for (let i = 0, at = 0; i < total; i++, at += channels) {
-    counts[(pixels[at]! * 54 + pixels[at + 1]! * 183 + pixels[at + 2]! * 19 + 128) >> 8]!++
-  }
-  const at = (share: number) => {
-    let seen = 0
-    for (let i = 0; i < 256; i++) {
-      seen += counts[i]!
-      if (seen >= total * share) return i / 255
-    }
-    return 1
-  }
-  if (total === 0) return NO_AUTO
-  // A picture with no black or no white in it is not stretched until it has: night stays night.
-  const low = Math.min(at(0.005), 0.2)
-  const high = Math.max(at(0.995), 0.75)
-  const middle = clamp((at(0.5) - low) / (high - low), 0, 1)
-  // The middle of the tones is taken half way to where a well lit picture has it.
-  const gamma = middle > 0.02 && middle < 0.98 ? clamp(ln((middle + 0.46) / 2) / ln(middle), 0.7, 1.4) : 1
-  const kept = (n: number) => round(n * 10000) / 10000
-  return { low: kept(low), high: kept(high), gamma: kept(gamma) }
 }

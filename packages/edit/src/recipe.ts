@@ -39,9 +39,12 @@ export interface Adjustment {
   min: -100 | 0
 }
 
-/** Photos' adjustments, in its order. */
+/**
+ * Photos' adjustments, in its order, without its Auto: Apple's is only Apple's to draw, and one of
+ * Imagery's own was not worth having. Edits were saved with an `auto` before any release, so that
+ * name is spent: an Auto to come takes another.
+ */
 export const ADJUSTMENTS: Adjustment[] = [
-  { name: 'auto', title: 'Auto', min: 0 },
   { name: 'exposure', title: 'Exposure', min: -100 },
   { name: 'brilliance', title: 'Brilliance', min: -100 },
   { name: 'highlights', title: 'Highlights', min: -100 },
@@ -91,6 +94,11 @@ export function readEdit(value: unknown): PhotoEdit {
     turns: ((Math.trunc(number(from.turns, 0)) % 4) + 4) % 4,
     flip: from.flip === true,
   }
+}
+
+/** Whether everything an edit sets is something this package draws. One that sets more was made by a build that drew more, and is not this one's to draw again. */
+export function drawsAll(edit: PhotoEdit): boolean {
+  return Object.keys(edit.adjust).every((name) => ADJUSTMENTS.some((a) => a.name === name))
 }
 
 const near = (a: number, b: number, within: number) => Math.abs(a - b) <= within

@@ -1,4 +1,4 @@
-import type { AutoLevels, Pixels } from './color.ts'
+import type { Pixels } from './color.ts'
 import { draw } from './draw.ts'
 import { cropRect, cutTurned, cutUpright } from './frame.ts'
 import { cropOf, movedInside, radians } from './geometry.ts'
@@ -47,7 +47,6 @@ export function* rendered(
   height: number,
   channels: number,
   edit: PhotoEdit,
-  auto: AutoLevels,
   perPixel = 1,
   longSide = Math.max(width, height),
 ): Generator<void, Picture> {
@@ -65,6 +64,6 @@ export function* rendered(
     picture = { pixels: new Uint8Array(w * h * channels), width: w, height: h }
     yield* cutTurned(turned.pixels, bounds.width, bounds.height, channels, crop, angle, picture.pixels, w, h)
   }
-  yield* draw(picture.pixels, picture.width, picture.height, channels, edit.adjust, auto, perPixel, longSide)
+  yield* draw(picture.pixels, picture.width, picture.height, channels, edit.adjust, perPixel, longSide)
   return picture
 }

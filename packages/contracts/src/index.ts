@@ -572,8 +572,6 @@ export const EditOpened = z.object({
   /** The size of the picture the edit is made from, the way up it is seen. */
   width: z.number().int(),
   height: z.number().int(),
-  /** What Auto does to this picture, which the server works out from it. */
-  auto: z.object({ low: z.number(), high: z.number(), gamma: z.number() }),
 })
 export type EditOpened = z.infer<typeof EditOpened>
 

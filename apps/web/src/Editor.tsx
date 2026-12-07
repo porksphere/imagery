@@ -1,7 +1,6 @@
 import { api } from '@imagery/contracts'
 import {
   ADJUSTMENTS,
-  type AutoLevels,
   carried,
   conformed,
   type Crop,
@@ -53,7 +52,6 @@ interface Opened {
   base: string
   /** The whole photo's size, the way up it is seen. */
   photo: Size
-  auto: AutoLevels
   /** The photo small enough to draw as a slider moves. */
   picture: HTMLImageElement
 }
@@ -108,7 +106,7 @@ function* painting(canvas: HTMLCanvasElement, opened: Opened, edit: PhotoEdit, p
   if (edit.flip) ctx.scale(-1, 1)
   ctx.drawImage(picture, -photo.width / 2, -photo.height / 2, photo.width, photo.height)
   const data = ctx.getImageData(0, 0, width, height)
-  yield* draw(data.data, width, height, 4, edit.adjust, opened.auto, perPixel, Math.max(photo.width, photo.height))
+  yield* draw(data.data, width, height, 4, edit.adjust, perPixel, Math.max(photo.width, photo.height))
   if (canvas.width !== width) canvas.width = width
   if (canvas.height !== height) canvas.height = height
   shown.putImageData(data, 0, 0)
@@ -168,7 +166,7 @@ export function Editor({ assetId, onClose, onSaved }: EditorProps) {
       const picture = new Image()
       picture.src = `${api.editSource(assetId)}?of=${encodeURIComponent(info.base)}`
       await picture.decode()
-      return { was: info.edit ? readEdit(info.edit) : NEUTRAL, over: info.over, base: info.base, photo: { width: info.width, height: info.height }, auto: info.auto, picture }
+      return { was: info.edit ? readEdit(info.edit) : NEUTRAL, over: info.over, base: info.base, photo: { width: info.width, height: info.height }, picture }
     }
     open().then(
       (now) => {

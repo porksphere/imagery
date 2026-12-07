@@ -472,7 +472,7 @@ same picture, byte for byte. `packages/edit` is its definition, plain TypeScript
 which the browser runs on a small copy as the sliders move and the server runs on the original
 when the edit is saved ([LIBRARY.md](LIBRARY.md) → Editing and deleting from Imagery). The
 iPhone's is the package again in Swift, line for line (`EditMath.swift`), and nothing of Apple's:
-Core Image drew the first editor, and its filters are nobody else's to reproduce. Three things
+Core Image drew the first editor, and its filters are nobody else's to reproduce. Two things
 keep them alike:
 
 - **Nothing is left to a library that rounds its own way.** A power, a logarithm, a sine and a
@@ -485,14 +485,20 @@ keep them alike:
   package's test makes the file again and compares; CI builds `EditMath` on a Mac and draws
   every one (`modules/imagery-media/vectors`, `.github/workflows/swift.yml`). A byte apart
   fails either.
-- **What Auto made of the photo is kept with the edit** (`levels`), since it is read off the
-  picture: whoever draws the edit again uses what it was drawn with.
+
+Nothing an edit draws is read off the picture, so an edit is all there is to keep of it. An Auto
+that set the photo's black, white and middle from its tones was built on this and taken out: it
+was not worth having, and Apple's is only Apple's to draw. An edit that sets something a build
+doesn't draw, as one saved while there was an Auto does, is not taken up again by it: it is a
+picture to edit over.
 
 What is not shared is on either side of the arithmetic: reading the photo's file into pixels and
 writing the JPEG are each platform's own (ImageIO on the iPhone, libvips on the server), and two
 decoders can differ by a level in a pixel. And each editor still opens only its own edits with
 their controls: the iPhone's is kept in the photo library's adjustment data, which the server
-doesn't read yet.
+doesn't read yet. On the iPhone, drawing this way gave up the graphics chip, which Core Image
+drew on, and colours wider than sRGB. All of it is listed with the editor
+(`spec/screens/editor.md` → Limits, for now).
 
 A server photo's grid id is `imagery://<asset id>?v=<version>`. Its ThumbHash, about 25 bytes,
 comes with the feed and is painted at once (`ThumbHash.swift`, the reference decoder ported and

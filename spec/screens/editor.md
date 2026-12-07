@@ -21,7 +21,8 @@ built in CI and not yet checked on one.
 - **Modes:** Adjust and Crop, in a glass capsule: along the bottom, each with its name, on an
   upright phone; down the leading side, symbols alone, on one turned over. The one in use is
   white with a small yellow pointer; the other is grey. Photos' Filters, Styles, Live and Clean Up
-  are not in Imagery: its filters are left out on purpose, until there are ones worth having.
+  are not in Imagery: its filters are left out on purpose, until there are ones worth having, and
+  so is its Auto (*Limits, for now*).
 - **The strip and the ruler:** above the modes (on a phone turned over, down the trailing side,
   the strip beside the ruler). The strip scrolls under a fixed middle, snapping, and what stands in
   the middle is what is chosen, with a tick as the choice moves on; a tap on another brings it
@@ -29,13 +30,13 @@ built in CI and not yet checked on one.
   nothing is set, and a tick as each mark goes under the line (one for a mark, however the finger
   rests across it). Both go where the finger takes them and nowhere else. The chosen one's name is
   over the strip in small capitals (at the top, between the bar's items, on a phone turned over).
-- **Adjust:** Photos' sixteen, in its order: Auto, Exposure, Brilliance, Highlights, Shadows,
-  Contrast, Brightness, Black Point, Saturation, Vibrance, Warmth, Tint, Sharpness, Definition,
-  Noise Reduction, Vignette. Each is a round dial, 50pt: its symbol in a ring that fills with how
-  far it is turned, clockwise in yellow for more and the other way in white for less; the one in
-  the middle shows its number once it is off zero. The ruler runs from -100 to 100, or 0 to 100 for
-  the ones that only add (Auto, Sharpness, Definition, Noise Reduction). A tap on the dial in the
-  middle switches it off and keeps what it stood at, and on again; Auto goes on that way, in full.
+- **Adjust:** Photos' adjustments but its Auto, fifteen, in its order: Exposure, Brilliance,
+  Highlights, Shadows, Contrast, Brightness, Black Point, Saturation, Vibrance, Warmth, Tint,
+  Sharpness, Definition, Noise Reduction, Vignette. Each is a round dial, 50pt: its symbol in a
+  ring that fills with how far it is turned, clockwise in yellow for more and the other way in
+  white for less; the one in the middle shows its number once it is off zero. The ruler runs from
+  -100 to 100, or 0 to 100 for the ones that only add (Sharpness, Definition, Noise Reduction). A
+  tap on the dial in the middle switches it off and keeps what it stood at, and on again.
 - **Holding the photo** in Adjust shows it without its adjustments, marked ORIGINAL, for as long
   as it is held.
 - **Crop:** the whole photo under a box: a hairline, a bar at each corner and the middle of each
@@ -67,30 +68,62 @@ built in CI and not yet checked on one.
 - **A photo another app edited** (Photos included) opens as that edit, since that is all the photo
   library hands over: Imagery's edit goes on top of it, and Revert to Original takes both off.
 
-Limits, for now: an edited Live Photo is saved as a still, until it is reverted; an HDR photo's
-extra range is not kept in the edit, and colours wider than sRGB (an iPhone's are Display P3) are
-narrowed to it, as on the web; the picture while editing is drawn from a copy 2048 pixels long,
-and one half that while a control moves, so a tight crop looks softer here than the photo saved
-from the full original will. A photo is held several times over while it is saved (some 700 MB
-for one of 48 megapixels that is turned, tilted and sharpened). An edit saved by a build from
-before the editors drew alike opens as another app's does, a picture to edit over. Videos, and
-photos only on the server, are not edited here yet: the button is dim for them.
+Videos, and photos only on the server, are not edited here yet: the button is dim for them. The
+rest of what it doesn't do is under *Limits, for now*.
 
 ## Drawn alike
 
 The same edit of the same photo is the same picture on the iPhone and on the web: every
 adjustment, the crop, the tilt, the turns and the flip are one arithmetic, written twice
 (`packages/edit`, and `EditMath.swift` on the iPhone) and held together by a file of pictures both
-must make byte for byte (docs/ARCHITECTURE.md → Where the app is now). So:
+must make byte for byte (docs/ARCHITECTURE.md → Where the app is now). It is the same pixels in
+that are the same pixels out; where the two still part is the first group under *Limits, for now*.
 
-- **Auto is Imagery's own** on both: it reads how light the photo's tones are and sets its black,
-  its white and its middle from that. It is not Apple's auto-enhance, which only Apple's code can
-  draw. What it found is kept with the edit and used again when the edit is reopened.
-- **Each platform still reads the photo's file and writes the JPEG itself**, so two saved files
-  of the same edit can differ by a level in a pixel, and by what their JPEG encoders do. Auto,
-  read off those pixels, can come out a hair apart for the same reason.
-- **The picture while editing** is a smaller copy on both, drawn as the photo will look at that
-  size; the saved photo is the one held to the byte.
+## Limits, for now
+
+What the editors don't do, or do less well than Photos does. Each stays here until it is lifted.
+
+Where the same edit is not yet the same photo:
+
+- **Two saved files of one edit are not the same file.** Each platform reads the photo's file
+  into pixels and writes the JPEG itself (ImageIO on the iPhone, libvips on the server). Two
+  decoders can differ by a level in a pixel, and two encoders by more than that, at different
+  qualities (0.93 of Apple's scale on the iPhone, 92 of libjpeg's on the server). To the eye they
+  are one picture; to a checksum they are not.
+- **The picture while editing is not the photo saved.** Both draw a copy 2048 pixels long (the
+  iPhone one half that while a control moves), as the photo will look at that size, so a tight
+  crop looks softer than the photo saved from the full original will. On the web the crop and the
+  tilt of that copy are cut by the browser's own drawing, and an edge can sit a pixel from where
+  the saved photo has it; the colours are the arithmetic's on both.
+- **Each editor opens only its own edits with their controls.** An edit made on the iPhone opens
+  on the web as a picture to edit over, and the other way: the iPhone keeps its edit in the photo
+  library's adjustment data, which the server doesn't read, and the web's edit isn't written into
+  a phone's photo library. A phone that holds the photo keeps showing its own copy, unedited.
+- **An edit from an earlier build** opens as another app's does, a picture to edit over: one
+  saved before the editors drew alike, and one that set the Auto they had for a day.
+
+What drawing alike cost the iPhone, where Core Image drew the first editor:
+
+- **Colours are narrowed to sRGB.** An iPhone's photos are Display P3, and the edit is worked
+  and saved in sRGB, as on the web: the most vivid reds and greens come out a little duller in
+  the edit. The original keeps them.
+- **The processor draws every pixel, not the graphics chip.** How far the photo trails a dial,
+  and how long a save takes, are timed only on CI's Mac and never on a phone (*Still rough*).
+- **A photo is held several times over while it is saved:** some 700 MB for one of 48
+  megapixels that is turned, tilted and sharpened. Not tried on a phone.
+- **No Auto.** Apple's auto-enhance is only Apple's to draw, so it can't be one of the dials
+  that draw alike. One of Imagery's own was built (the photo's black, white and middle set from
+  its tones) and taken out again: it was not good enough to keep.
+
+What is not built:
+
+- **Filters**, left out on purpose until there are ones worth having; Photos' Styles and Clean
+  Up; and its vertical and horizontal **perspective** dials.
+- **A Live Photo's video.** Edited on the iPhone, a Live Photo is saved as a still until it is
+  reverted; on the web its video is left as it was taken.
+- **An HDR photo's extra range**, which is not kept in the edit.
+- **Videos**, on both. **A RAW**, on the web. **A photo only on the server**, from the iPhone.
+  Someone else's photo, and one in the trash, are not the editor's to change.
 
 ## Still rough
 
@@ -151,7 +184,7 @@ Not looked at since that first try, so still suspect:
   - **Bar:** Cancel; Adjust and Crop; Reset, for the mode in use, which leaves the other as it is;
     Done, dim until something has changed. Cancel with changes, or Escape, asks before it
     discards them.
-  - **Adjust:** the same sixteen, in the same order and over the same ranges, each a slider under
+  - **Adjust:** the same fifteen, in the same order and over the same ranges, each a slider under
     its name and number, lit from nothing to where it is set. A double-click puts one back to
     nothing, and the arrow keys step it. Holding the photo shows it without its adjustments,
     marked Before.
@@ -173,18 +206,13 @@ Not looked at since that first try, so still suspect:
     new picture once the server has drawn its previews (a few seconds for a large photo) and says
     Edit saved.
   - **The picture while editing** is drawn in the browser by the code the server saves with
-    (`packages/edit`), on a copy 2048 pixels long, so a tight crop looks softer here than the
-    saved photo will. A moving slider is drawn small at once and in full when it rests.
+    (`packages/edit`), on a copy 2048 pixels long. A moving slider is drawn small at once and in
+    full when it rests.
   - **A photo edited somewhere else** (on an iPhone, in another program) opens as that edit, with
-    a line saying so; what is changed is drawn over it, and Revert takes both off. Each editor
-    opens only its own edits with their controls, though the two draw alike (*Drawn alike*,
-    above): the iPhone's edit is kept in the phone's own adjustment data, which the server
-    doesn't read yet.
+    a line saying so; what is changed is drawn over it, and Revert takes both off.
   - **States:** a spinner on black until the photo is in; couldn't open says why and goes back to
     the viewer; Saving… over the photo with the controls still; couldn't save says why and the
     editor stays as it was (one reason: the photo was changed somewhere else while it was being
     edited).
-  - **Limits, for now:** colours wider than sRGB are narrowed to it; an edited Live Photo's video
-    is left as it was taken; a phone that holds the photo keeps showing its own copy, unedited.
-    No perspective, and no filters, as on the iPhone.
+  - **Limits:** with the iPhone's, under *Limits, for now*.
 - **Android:** planned with the app.
