@@ -806,15 +806,29 @@ enum EditMath {
 
   // MARK: Which colours an edit is worked in (profile.ts)
 
+  enum Space: String {
+    case srgb
+    case displayP3 = "display-p3"
+  }
+
   private static let p3Colours = [[33759, 15807, -69], [19135, 45367, 2745], [10296, 4363, 51385]]
+  private static let srgbColours = [[28578, 14581, 912], [25241, 46981, 6362], [9376, 3972, 46799]]
   private static let near = 655
   private static let srgbCurve = [157_286, 62119, 3417, 5072, 2651]
   private static let srgbTable = [3334, 14027, 34243]
   private static let close = 131
+  private static let formula = [1, 3, 4, 5, 7]
 
-  /// Whether an ICC colour profile is Display P3's, by its three colours and its curve. A photo in
-  /// Display P3 is edited on its own numbers, and any other is brought to sRGB first.
-  static func isDisplayP3(_ profile: [UInt8]) -> Bool {
+  /// What a profile says of its colours: its red, green and blue, and whether all three are on
+  /// sRGB's curve.
+  private struct Said {
+    var colours: [[Int]]
+    var curved: Bool
+  }
+
+  /// Reads a profile that gives its colours the plain way, as three colours and a curve for each.
+  /// Nothing for one that doesn't, or that is cut short or broken.
+  private static func said(_ profile: [UInt8]) -> Said? {
     let count = profile.count
     func number(_ i: Int) -> Int {
       Int(profile[i]) << 24 | Int(profile[i + 1]) << 16 | Int(profile[i + 2]) << 8 | Int(profile[i + 3])
@@ -825,32 +839,33 @@ enum EditMath {
     func says(_ i: Int, _ text: String) -> Bool {
       i + 4 <= count && text.utf8.elementsEqual(profile[i..<(i + 4)])
     }
-    func near(_ i: Int, _ wanted: Int, _ by: Int) -> Bool {
-      abs(signed(i) - wanted) <= by
+    func near(_ i: Int, _ wanted: Int) -> Bool {
+      abs(signed(i) - wanted) <= close
     }
-    func colour(_ from: Int, _ wanted: [Int]) -> Bool {
-      guard from + 20 <= count, says(from, "XYZ ") else {
-        return false
-      }
-      return (0..<3).allSatisfy { near(from + 8 + $0 * 4, wanted[$0], Self.near) }
-    }
-    func curve(_ from: Int) -> Bool {
+    /// Whether a curve is sRGB's; nothing for one that can't be read.
+    func curve(_ from: Int) -> Bool? {
       guard from + 12 <= count else {
-        return false
+        return nil
       }
       if says(from, "para") {
         let kind = Int(profile[from + 8]) * 256 + Int(profile[from + 9])
-        guard kind == 3 || kind == 4, from + (kind == 3 ? 32 : 40) <= count else {
+        guard kind <= 4, from + 12 + formula[kind] * 4 <= count else {
+          return nil
+        }
+        guard kind >= 3 else {
           return false
         }
-        return (0..<5).allSatisfy { near(from + 12 + $0 * 4, srgbCurve[$0], close) }
-          && (kind == 3 || (near(from + 32, 0, close) && near(from + 36, 0, close)))
+        return (0..<5).allSatisfy { near(from + 12 + $0 * 4, srgbCurve[$0]) }
+          && (kind == 3 || (near(from + 32, 0) && near(from + 36, 0)))
       }
       guard says(from, "curv") else {
-        return false
+        return nil
       }
       let steps = number(from + 8) - 1
-      guard steps >= 1, from + 14 + steps * 2 <= count else {
+      guard from + 14 + steps * 2 <= count else {
+        return nil
+      }
+      guard steps >= 1 else {
         return false
       }
       func entry(_ n: Int) -> Int {
@@ -865,24 +880,56 @@ enum EditMath {
     }
 
     guard count >= 132, says(36, "acsp"), says(16, "RGB ") else {
-      return false
+      return nil
     }
     let names = ["rXYZ", "gXYZ", "bXYZ", "rTRC", "gTRC", "bTRC"]
+    var colours = [[Int]](repeating: [], count: 3)
+    var curved = true
     var found = 0
     for t in 0..<number(128) {
       let entry = 132 + t * 12
       guard entry + 12 <= count else {
-        return false
+        return nil
       }
       guard let which = names.firstIndex(where: { says(entry, $0) }) else {
         continue
       }
       let from = number(entry + 4)
-      guard which < 3 ? colour(from, p3Colours[which]) : curve(from) else {
-        return false
+      if which < 3 {
+        guard from + 20 <= count, says(from, "XYZ ") else {
+          return nil
+        }
+        colours[which] = [signed(from + 8), signed(from + 12), signed(from + 16)]
+      } else {
+        guard let srgbs = curve(from) else {
+          return nil
+        }
+        curved = curved && srgbs
       }
       found |= 1 << which
     }
-    return found == 63
+    return found == 63 ? Said(colours: colours, curved: curved) : nil
+  }
+
+  private static func alike(_ colours: [[Int]], _ wanted: [[Int]]) -> Bool {
+    (0..<3).allSatisfy { i in (0..<3).allSatisfy { abs(colours[i][$0] - wanted[i][$0]) <= near } }
+  }
+
+  /// Whether an ICC colour profile is Display P3's, by its three colours and its curve: a photo in
+  /// it is edited on its own numbers.
+  static func isDisplayP3(_ profile: [UInt8]) -> Bool {
+    guard let said = said(profile) else {
+      return false
+    }
+    return said.curved && alike(said.colours, p3Colours)
+  }
+
+  /// The colours a photo with this profile has its edit worked in: Display P3 for one whose red,
+  /// green and blue are not sRGB's, which is brought into it unless it is in it already.
+  static func space(of profile: [UInt8]?) -> Space {
+    guard let profile, let said = said(profile), !alike(said.colours, srgbColours) else {
+      return .srgb
+    }
+    return .displayP3
   }
 }

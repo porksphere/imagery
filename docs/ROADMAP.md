@@ -34,7 +34,8 @@ In no fixed order: these are what is left of the phases below.
   (the server reading the phone's adjustment data, the phone writing the server's edit into its
   photo library); and the iPhone drawing on its graphics chip again, with the same numbers, if
   the processor proves too slow on a phone. A photo in Display P3 keeps its colours through an
-  edit on both (built 2026-12-07; any other wide space is still brought to sRGB).
+  edit on both, and one in any other wide space is brought into Display P3 for its edit, not
+  into sRGB (built 2026-12-07).
 - **The web and the iPhone doing the same things:** nearly so. Neither sets a wrong date right,
   though the server can. The rows are at the end of [`spec/parity.yaml`](../spec/parity.yaml).
 - **Stacks:** shots that belong together shown as one tile with a count, the best on top and the

@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import sharp from 'sharp'
 import { api, type ApplyOpsResponse, type EditOpened, type PhotoEdit, type Session } from '@imagery/contracts'
-import { cropOf, finish, frameOf, NEUTRAL, radians, readKept, rendered, shrunkToFit, spaceOf, writeKept } from '@imagery/edit'
+import { cropOf, finish, frameOf, isDisplayP3, NEUTRAL, radians, readKept, rendered, shrunkToFit, spaceOf, writeKept } from '@imagery/edit'
 import { sha256File } from '../src/library/hash.ts'
 import { EDITS_TRASH } from '../src/library/library.ts'
 import { withProfile } from '../src/media/profile.ts'
@@ -48,6 +48,14 @@ describe('the editor', () => {
     const colour = (x: number, y: number) => [...data.subarray((y * info.width + x) * info.channels, (y * info.width + x) * info.channels + 3)]
     return { width: info.width, height: info.height, colour }
   }
+  /** A picture's numbers as they are in the file, and what its profile says they are: which colours, and whether Display P3's own. */
+  const read = async (from: Buffer) => {
+    const own = await sharp(from, { ignoreIcc: true }).raw().toBuffer({ resolveWithObject: true })
+    const at = (x: number, y: number) => [...own.data.subarray((y * own.info.width + x) * 3, (y * own.info.width + x) * 3 + 3)]
+    const { icc } = await sharp(from).metadata()
+    return { at, space: spaceOf(icc), displayP3: icc !== undefined && isDisplayP3(icc), profiled: icc !== undefined, size: [own.info.width, own.info.height] }
+  }
+  const source = async (id: string) => read(Buffer.from(await (await h.request('GET', api.editSource(id))).arrayBuffer()))
   const near = (actual: number[], wanted: number[], within = 12) => assert.ok(actual.every((v, i) => Math.abs(v - wanted[i]!) <= within), `${actual} is not ${wanted}`)
   const open = (id: string) => h.json<EditOpened>('GET', api.edit(id))
   const save = (id: string, wanted: PhotoEdit, base: string) => h.request('PUT', api.edit(id), { edit: wanted, base })
@@ -181,17 +189,10 @@ describe('the editor', () => {
     await h.server.processing.exiftool.write(abs, { ...JUNE, Software: 'IMG_0250.jpg' } as never, ['-overwrite_original'])
     const wide = await sent('IMG_0250.jpg', abs)
 
-    /** A picture's numbers as they are in the file, and the colours its profile says they are. */
-    const read = async (from: Buffer) => {
-      const own = await sharp(from, { ignoreIcc: true }).raw().toBuffer({ resolveWithObject: true })
-      const at = (x: number, y: number) => [...own.data.subarray((y * own.info.width + x) * 3, (y * own.info.width + x) * 3 + 3)]
-      return { at, space: spaceOf((await sharp(from).metadata()).icc), size: [own.info.width, own.info.height] }
-    }
-
     assert.equal((await open(wide)).space, 'display-p3')
-    const source = await read(Buffer.from(await (await h.request('GET', api.editSource(wide))).arrayBuffer()))
-    assert.equal(source.space, 'display-p3')
-    near(source.at(100, 100), vivid, 3)
+    const small = await source(wide)
+    assert.equal(small.space, 'display-p3')
+    near(small.at(100, 100), vivid, 3)
 
     // A quarter turn moves every pixel and changes none.
     await saved(wide, edit({ turns: 1 }))
@@ -211,6 +212,97 @@ describe('the editor', () => {
     const wanted = [...finish(rendered(Uint8Array.from(vivid), 1, 1, 3, duller)).pixels]
     assert.ok(Math.abs(wanted[0]! - vivid[0]!) + Math.abs(wanted[1]! - vivid[1]!) > 20, `${wanted}`)
     near(adjusted.at(100, 100), wanted, 3)
+  })
+
+  it('brings a photo in another wide space into Display P3 for its edit, and one whose colours are sRGB into sRGB', async () => {
+    // As a camera set to Adobe RGB takes it: beside a grey, a green Display P3 has a number for and sRGB has none.
+    const [vivid, grey] = [
+      [110, 215, 100],
+      [128, 128, 128],
+    ]
+    const ADOBE = [
+      [39960, 20389, 1276],
+      [13453, 41004, 3989],
+      [9777, 4143, 48796],
+    ]
+    const P3 = [
+      [33759, 15807, -69],
+      [19135, 45367, 2745],
+      [10296, 4363, 51385],
+    ]
+    const POWER = 144128
+    const pixels = Buffer.alloc(400 * 200 * 3)
+    for (let i = 0; i < 400 * 200; i++) pixels.set(i % 400 < 200 ? vivid : grey, i * 3)
+    const raw = { raw: { width: 400, height: 200, channels: 3 as const } }
+    const jpeg = await sharp(pixels, raw).jpeg({ quality: 95, chromaSubsampling: '4:4:4' }).toBuffer()
+
+    // Adobe RGB's profile: the library's own for Display P3, with Adobe RGB's three colours and its plain power written over.
+    const adobe = Buffer.from((await sharp(await sharp(pixels, raw).withIccProfile('p3').jpeg().toBuffer()).metadata()).icc!)
+    const tagged = (name: string) => {
+      for (let entry = 132; entry < 132 + adobe.readUInt32BE(128) * 12; entry += 12) if (adobe.toString('latin1', entry, entry + 4) === name) return adobe.readUInt32BE(entry + 4)
+      throw new Error(name)
+    }
+    ;['rXYZ', 'gXYZ', 'bXYZ'].forEach((name, i) => ADOBE[i]!.forEach((value, c) => adobe.writeInt32BE(value, tagged(name) + 8 + c * 4)))
+    adobe.writeUInt16BE(0, tagged('rTRC') + 8)
+    adobe.writeInt32BE(POWER, tagged('rTRC') + 12)
+    assert.deepEqual([spaceOf(adobe), isDisplayP3(adobe)], ['display-p3', false])
+
+    // The same by hand: off Adobe RGB's curve, through XYZ by its three colours, into Display P3's three and onto its curve.
+    const dot = (a: number[], b: number[]) => a.reduce((sum, v, i) => sum + v * b[i]!, 0)
+    const cross = (a: number[], b: number[]) => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!]
+    const inDisplayP3 = (numbers: number[]) => {
+      const light = numbers.map((v) => (v / 255) ** (POWER / 65536))
+      const xyz = [0, 1, 2].map((c) => dot(light, ADOBE.map((colour) => colour[c]!)))
+      const [r, g, b] = P3 as [number[], number[], number[]]
+      return [cross(g, b), cross(b, r), cross(r, g)].map((across) => {
+        const v = dot(xyz, across) / dot(r, cross(g, b))
+        return Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055))
+      })
+    }
+    assert.deepEqual([inDisplayP3(vivid), inDisplayP3(grey)], [[79, 213, 106], [129, 129, 129]])
+
+    const photo = async (name: string, bytes: Buffer) => {
+      const abs = outside(name)
+      mkdirSync(dirname(abs), { recursive: true })
+      writeFileSync(abs, bytes)
+      await h.server.processing.exiftool.write(abs, { ...JUNE, Software: name } as never, ['-overwrite_original'])
+      return sent(name, abs)
+    }
+
+    const wide = await photo('IMG_0260.jpg', withProfile(jpeg, adobe))
+    assert.equal((await open(wide)).space, 'display-p3')
+    const small = await source(wide)
+    assert.equal(small.displayP3, true)
+    near(small.at(100, 100), inDisplayP3(vivid), 3)
+    near(small.at(300, 100), inDisplayP3(grey), 3)
+
+    await saved(wide, edit({ turns: 1 }))
+    const turned = await read(readFileSync(at('IMG_0260 (edited).jpg')))
+    assert.deepEqual([turned.displayP3, turned.size], [true, [200, 400]])
+    near(turned.at(100, 100), inDisplayP3(vivid), 3)
+    near(turned.at(100, 300), inDisplayP3(grey), 3)
+    assert.equal((await h.server.processing.exiftool.read(at('IMG_0260 (edited).jpg'))).ColorSpace, 'Uncalibrated')
+
+    // A profile the rule reads and the library won't: the photo's numbers are taken for sRGB's, as they always were.
+    const unread = Buffer.from(adobe)
+    unread.write('abcd', 20, 'latin1')
+    assert.equal(spaceOf(unread), 'display-p3')
+    const odd = await photo('IMG_0261.jpg', withProfile(jpeg, unread))
+    assert.equal((await open(odd)).space, 'srgb')
+    await saved(odd, edit({ turns: 1 }))
+    const kept = await read(readFileSync(at('IMG_0261 (edited).jpg')))
+    assert.equal(kept.profiled, false)
+    near(kept.at(100, 100), vivid, 3)
+
+    // sRGB that says so stays sRGB, and its edit says nothing: sRGB is what a picture without a profile is.
+    const plain = await photo('IMG_0262.jpg', await sharp(pixels, raw).withIccProfile('srgb').jpeg({ quality: 95, chromaSubsampling: '4:4:4' }).toBuffer())
+    assert.equal((await open(plain)).space, 'srgb')
+    assert.equal((await source(plain)).profiled, false)
+    await saved(plain, edit({ turns: 1 }))
+    const same = await read(readFileSync(at('IMG_0262 (edited).jpg')))
+    assert.equal(same.profiled, false)
+    near(same.at(100, 100), vivid, 3)
+    assert.equal((await h.server.processing.exiftool.read(at('IMG_0262 (edited).jpg'))).ColorSpace, 'sRGB')
   })
 
   it('draws over an edit made somewhere else, and starts from the picture again after', async () => {

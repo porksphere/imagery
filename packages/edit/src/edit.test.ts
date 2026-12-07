@@ -338,11 +338,12 @@ describe('the detail', () => {
 })
 
 describe('the colours an edit is worked in', () => {
-  const said = Object.fromEntries(vectors().profiles.map((p) => [p.name, p.displayP3]))
+  const profiles = vectors().profiles
+  const named = (which: (p: (typeof profiles)[number]) => boolean) => profiles.filter(which).map((p) => p.name)
 
-  it('are Display P3 for a photo whose profile is, whoever wrote the profile', () => {
+  it("are a Display P3 photo's own, whoever wrote its profile", () => {
     assert.deepEqual(
-      Object.keys(said).filter((name) => said[name]),
+      named((p) => p.displayP3),
       [
         'Display P3 from a real file',
         "Display P3, Apple's numbers",
@@ -352,12 +353,59 @@ describe('the colours an edit is worked in', () => {
         'Display P3, its curve a short table',
       ],
     )
-    assert.equal(spaceOf(fromBase64(vectors().profiles[0]!.bytes)), 'display-p3')
+    assert.ok(profiles.every((p) => !p.displayP3 || p.space === 'display-p3'))
+    assert.equal(spaceOf(fromBase64(profiles[0]!.bytes)), 'display-p3')
   })
 
-  it("are sRGB for any other, for Display P3's colours on another curve, and for a profile that is cut short, broken or missing", () => {
-    assert.equal(Object.keys(said).length, 27)
-    assert.equal(said.sRGB, false)
+  it("are Display P3 for any other photo whose colours are not sRGB's, to be brought into it", () => {
+    assert.deepEqual(
+      named((p) => p.space === 'display-p3' && !p.displayP3),
+      [
+        'Display P3, its red too far off',
+        'sRGB, its red too far off',
+        "Adobe RGB's colours on sRGB's curve",
+        'Adobe RGB',
+        'ProPhoto',
+        'Rec. 2020',
+        "Display P3's colours on a plain power of 2.2",
+        "Display P3's colours on a table of that power",
+        "Display P3's colours on a formula of that power",
+        "Display P3's colours on a cinema's curve",
+        "Display P3's colours on a straight line",
+        "Display P3's colours on a longer formula that sRGB's is not",
+        "Display P3's colours on the format's second formula",
+        "Display P3's colours on the format's third formula",
+      ],
+    )
+  })
+
+  it("are sRGB for a photo with sRGB's colours on any curve, and for a profile that is cut short, broken or missing", () => {
+    assert.deepEqual(
+      named((p) => p.space === 'srgb'),
+      [
+        'sRGB',
+        'sRGB from a real file',
+        'sRGB, its curve a table',
+        'sRGB, its red a little off',
+        "sRGB's colours on a plain power of 2.2",
+        "sRGB's colours on a straight line",
+        "Display P3's colours on a formula the format does not have",
+        "Display P3's colours on a formula cut short",
+        "Display P3's colours on a plain power cut short",
+        "Display P3's colours and no curve",
+        'Display P3 without its blue',
+        "Display P3's colours in a profile for print",
+        'Display P3 cut short in a colour',
+        'Display P3 cut short in its curve',
+        'Display P3 with a colour kept past its end',
+        'Display P3 with a curve where a colour should be',
+        'Display P3 with a colour where a curve should be',
+        'Display P3 with a table that says it is longer than it is',
+        'Display P3 that says it holds more than it does',
+        'no profile at all',
+        'nothing',
+      ],
+    )
     assert.equal(spaceOf(null), 'srgb')
     assert.equal(spaceOf(new Uint8Array(0)), 'srgb')
   })

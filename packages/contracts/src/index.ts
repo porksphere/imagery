@@ -573,8 +573,8 @@ export const EditOpened = z.object({
   width: z.number().int(),
   height: z.number().int(),
   /**
-   * The colours the edit is worked in, and the picture to edit is in: a photo in Display P3 keeps
-   * its own, and any other is brought to sRGB.
+   * The colours the edit is worked in, and the picture to edit is in: sRGB for a photo whose
+   * colours are sRGB's, and Display P3 for any other, which keeps its own or is brought into it.
    */
   space: z.enum(['srgb', 'display-p3']),
 })

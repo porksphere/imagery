@@ -390,9 +390,10 @@ is what is shown, and the original stays beside it to go back to. Built on the s
   (`PUT /api/assets/:id/edit`), and the server draws that from the original at its full size, the
   way up it is seen, and files the JPEG as the photo's edit just as an uploaded edit is filed: a
   later one replaces the one before, which waits in the trash. The original's date, camera and
-  place are copied onto it. Its colours are the photo's own where those are Display P3, with the
-  colour profile that says so, and sRGB otherwise. One photo is drawn at a time, since a photo
-  is held whole in memory while it is.
+  place are copied onto it. Its colours are sRGB where the photo's are, and Display P3 otherwise,
+  with the colour profile that says so: the photo's own numbers where it is in Display P3, and
+  brought into it where it is in any other space. One photo is drawn at a time, since a photo is
+  held whole in memory while it is.
 - **What the controls were set to is kept in the adjustments file** (`IMG_1234.AAE`), in Apple's
   form under a name of Imagery's own (`com.porksphere.imagery.edit.server`). So the editor opens
   on an edit as it was left and draws from the original again, even after the database is

@@ -9,6 +9,7 @@ enum EditRenderer {
   /// Every picture is drawn on this one queue, a job at a time: each takes every core it can get.
   static let queue = DispatchQueue(label: "imagery.edit.render", qos: .userInitiated)
   static let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+  static let displayP3 = CGColorSpace(name: CGColorSpace.displayP3) ?? srgb
   private static let layout = CGImageAlphaInfo.noneSkipLast.rawValue
 
   /// A copy of the file's picture no longer than `side`, the way up it is seen.
@@ -36,16 +37,20 @@ enum EditRenderer {
     return lies ? (height, width) : (width, height)
   }
 
-  /// The colours a photo's edit is worked in, chosen here as on the server and in a browser
-  /// (`EditMath.isDisplayP3`): the photo's own where they are Display P3's, which is what the
-  /// camera takes, so the edit loses none of them; and sRGB for any other, which is brought into it.
+  /// The colours a photo's edit is worked in, chosen here as on the server and in a browser, by
+  /// the photo's colour profile (`EditMath.space(of:)`): sRGB for a photo whose colours are sRGB's,
+  /// and Display P3 for any other, so the edit keeps all of its colour that Display P3 holds. A
+  /// photo in Display P3 already, which is what the camera takes, is worked on its own numbers;
+  /// one in another wide space is brought into Display P3 as it is drawn, which is ColorSync's doing.
   static func space(of image: CGImage) -> CGColorSpace {
-    guard let own = image.colorSpace, own.model == .rgb, own.supportsOutput, let profile = own.copyICCData(),
-      EditMath.isDisplayP3([UInt8](profile as Data))
-    else {
+    guard let own = image.colorSpace, own.model == .rgb, let profile = own.copyICCData() else {
       return srgb
     }
-    return own
+    let said = [UInt8](profile as Data)
+    guard EditMath.space(of: said) == .displayP3 else {
+      return srgb
+    }
+    return EditMath.isDisplayP3(said) && own.supportsOutput ? own : displayP3
   }
 
   /// An image's pixels in the colours its edit is worked in, four bytes to a pixel, at the image's

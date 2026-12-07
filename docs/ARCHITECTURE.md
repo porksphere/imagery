@@ -487,14 +487,23 @@ keep them alike:
   fails either.
 
 Which colours the bytes are in is the photo's to say, and every renderer reads it alike
-(`profile.ts`, and `isDisplayP3` in the Swift, held by the same file). A photo whose colour profile
-is Display P3's, which is what a phone takes, is edited on its own numbers and its edit saved with
-its own profile: Display P3 has sRGB's curve and only more vivid reds, greens and blues, so the
-arithmetic does to its numbers what it does to sRGB's, and nothing of the photo's colour is lost.
-Any other photo is brought to sRGB first. A profile is Display P3's by its three colours and its
-curve, whoever wrote it. The server reads such a photo without applying its profile and writes
-the profile into the JPEG it saves; the browser asks for a Display P3 canvas, which hands the
-picture over in the photo's numbers; the iPhone draws into the photo's own colour space.
+(`profile.ts`, and `space(of:)` in the Swift, held by the same file): sRGB for a photo whose
+colour profile gives sRGB's red, green and blue, or that has no profile, and Display P3 for any
+other. Display P3 has sRGB's curve and only more vivid reds, greens and blues, so the arithmetic
+does to its numbers what it does to sRGB's. A photo whose profile is Display P3's, by its three
+colours and its curve, whoever wrote it, is what a phone takes: it is edited on its own numbers
+and its edit saved with its own profile, and nothing of its colour is lost. A photo in any other
+space (Adobe RGB, ProPhoto, a scanner's or a screen's own) is brought into Display P3 by the
+colour management each platform already has, which reads every form a profile takes, so no space
+is supported one at a time: LittleCMS inside libvips on the server, ColorSync on the iPhone. It
+is Display P3 they are brought into, and nothing wider, because that is the widest a browser's
+canvas works in. The server reads a Display P3 photo without applying its profile, and any other
+wide one through XYZ into Display P3 (sharp's own way to another profile is through sRGB, which
+would cut its colours down first), and writes the profile into the JPEG it saves; the browser
+asks for a Display P3 canvas, which hands the picture over in Display P3's numbers; the iPhone
+draws into the photo's own colour space, or into Display P3. A profile the rule reads and the
+platform's colour management won't leaves the photo taken for sRGB, as one with a broken
+profile always was.
 
 Nothing an edit draws is read off the picture, so an edit is all there is to keep of it. An Auto
 that set the photo's black, white and middle from its tones was built on this and taken out: it

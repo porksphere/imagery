@@ -51,9 +51,11 @@ that builds something on it, or takes something off.
   to it: a change to what is drawn is made in both, in the same order of sums, and the file made
   again (`bun run --filter @imagery/edit vectors`). Neither calls its language's own `pow`, `exp`,
   `log`, `sin`, `cos` or `round`, which differ in their last digit from one engine to the next
-  (`maths.ts`). Which colours the bytes are in is part of it: a photo in Display P3 is edited on
-  its own numbers and any other in sRGB, by one test of its colour profile (`profile.ts`). The
-  Swift is only compiled and run in CI (`swift.yml`), on a push that touches it.
+  (`maths.ts`). Which colours the bytes are in is part of it, read off the photo's colour profile
+  by one rule (`profile.ts`): sRGB for a photo whose colours are sRGB's, and Display P3 for any
+  other, on its own numbers where it is in Display P3 already, and brought into it by the
+  platform's colour management where it is not. The Swift is only compiled and run in CI
+  (`swift.yml`), on a push that touches it.
 
 # Comments
 

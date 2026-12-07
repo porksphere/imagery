@@ -90,9 +90,15 @@ for entry in maths {
 
 let profiles = (file["profiles"] as? [[String: Any]]) ?? []
 for entry in profiles {
+  let name = (entry["name"] as? String) ?? ""
+  let profile = bytes(entry["bytes"])
   let wanted = (entry["displayP3"] as? Bool) ?? false
-  if EditMath.isDisplayP3(bytes(entry["bytes"])) != wanted {
-    failed("\((entry["name"] as? String) ?? "") \(wanted ? "is" : "is not") Display P3")
+  if EditMath.isDisplayP3(profile) != wanted {
+    failed("\(name) \(wanted ? "is" : "is not") Display P3")
+  }
+  let space = (entry["space"] as? String) ?? ""
+  if EditMath.space(of: profile).rawValue != space {
+    failed("\(name) is edited in \(space)")
   }
 }
 
