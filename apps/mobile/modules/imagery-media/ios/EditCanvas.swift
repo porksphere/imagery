@@ -270,7 +270,7 @@ final class EditCanvas: UIView, UIGestureRecognizerDelegate {
     }
     rendering = true
     EditRenderer.queue.async { [weak self] in
-      let drawn = EditRenderer.drawn(sharp ? base.preview : base.quick, edit: job.edit, longSide: base.longSide)
+      let drawn = EditRenderer.drawn(sharp ? base.preview : base.quick, in: base.space, edit: job.edit, longSide: base.longSide)
       DispatchQueue.main.async {
         guard let self else {
           return

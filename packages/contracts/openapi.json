@@ -10886,6 +10886,13 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
+                    },
+                    "space": {
+                      "type": "string",
+                      "enum": [
+                        "srgb",
+                        "display-p3"
+                      ]
                     }
                   },
                   "required": [
@@ -10893,7 +10900,8 @@
                     "over",
                     "base",
                     "width",
-                    "height"
+                    "height",
+                    "space"
                   ],
                   "additionalProperties": false
                 }

@@ -3,14 +3,12 @@ import Foundation
 import ImageIO
 
 /// Between the photo library's pictures and `EditMath`, which draws every edit: a photo's pixels
-/// read out as the sRGB bytes an edit is defined on, and a drawn picture handed back as an image.
+/// read out as the bytes an edit is defined on, and a drawn picture handed back as an image.
 /// Nothing here changes a pixel; what an edit does to one is `EditMath`'s alone.
 enum EditRenderer {
   /// Every picture is drawn on this one queue, a job at a time: each takes every core it can get.
   static let queue = DispatchQueue(label: "imagery.edit.render", qos: .userInitiated)
-  /// An edit is worked on sRGB bytes, here as on the server and in a browser. A photo taken in a
-  /// wider space is brought into it first.
-  static let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+  static let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
   private static let layout = CGImageAlphaInfo.noneSkipLast.rawValue
 
   /// A copy of the file's picture no longer than `side`, the way up it is seen.
@@ -38,8 +36,21 @@ enum EditRenderer {
     return lies ? (height, width) : (width, height)
   }
 
-  /// An image's pixels as sRGB bytes, four to a pixel, at the image's own size or a smaller one.
-  static func pixels(_ image: CGImage, width: Int? = nil, height: Int? = nil) -> EditMath.Picture? {
+  /// The colours a photo's edit is worked in, chosen here as on the server and in a browser
+  /// (`EditMath.isDisplayP3`): the photo's own where they are Display P3's, which is what the
+  /// camera takes, so the edit loses none of them; and sRGB for any other, which is brought into it.
+  static func space(of image: CGImage) -> CGColorSpace {
+    guard let own = image.colorSpace, own.model == .rgb, own.supportsOutput, let profile = own.copyICCData(),
+      EditMath.isDisplayP3([UInt8](profile as Data))
+    else {
+      return srgb
+    }
+    return own
+  }
+
+  /// An image's pixels in the colours its edit is worked in, four bytes to a pixel, at the image's
+  /// own size or a smaller one.
+  static func pixels(_ image: CGImage, in space: CGColorSpace, width: Int? = nil, height: Int? = nil) -> EditMath.Picture? {
     let width = width ?? image.width
     let height = height ?? image.height
     guard width > 0, height > 0 else {
@@ -66,7 +77,7 @@ enum EditRenderer {
   }
 
   /// A picture as an image. The image keeps the picture's memory for as long as it is drawn from.
-  static func image(_ picture: EditMath.Picture) -> CGImage? {
+  static func image(_ picture: EditMath.Picture, in space: CGColorSpace) -> CGImage? {
     guard picture.channels == 4, picture.width > 0, picture.height > 0 else {
       return nil
     }
@@ -97,15 +108,16 @@ enum EditRenderer {
 
   /// A copy of the photo as an edit leaves it, at the copy's size: drawn as the whole photo will
   /// look when it is that small. `longSide` is the photo's own longer side. The copy is left as it was.
-  static func drawn(_ copy: EditMath.Picture, edit: PhotoEdit, longSide: Double) -> CGImage? {
+  static func drawn(_ copy: EditMath.Picture, in space: CGColorSpace, edit: PhotoEdit, longSide: Double) -> CGImage? {
     let perPixel = Double(max(copy.width, copy.height)) / longSide
-    return image(EditMath.rendered(copy.copy(), edit.math, perPixel: perPixel, longSide: longSide))
+    return image(EditMath.rendered(copy.copy(), edit.math, perPixel: perPixel, longSide: longSide), in: space)
   }
 
   /// Writes a picture as a JPEG that carries what the photo's own file says of when, where and
-  /// with what it was taken. Which way up it was held is in its pixels now.
-  static func write(_ picture: EditMath.Picture, to url: URL, like source: CGImageSource) -> Bool {
-    guard let image = Self.image(picture), let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil) else {
+  /// with what it was taken, and the profile of the colours it is in. Which way up it was held is
+  /// in its pixels now.
+  static func write(_ picture: EditMath.Picture, in space: CGColorSpace, to url: URL, like source: CGImageSource) -> Bool {
+    guard let image = Self.image(picture, in: space), let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil) else {
       return false
     }
     let from = (CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]) ?? [:]
@@ -121,7 +133,8 @@ enum EditRenderer {
     if var exif = from[kCGImagePropertyExifDictionary] as? [CFString: Any] {
       exif[kCGImagePropertyExifPixelXDimension] = picture.width
       exif[kCGImagePropertyExifPixelYDimension] = picture.height
-      exif[kCGImagePropertyExifColorSpace] = 1
+      // sRGB, or "uncalibrated", which is all the tag has to say of any other: the profile says which.
+      exif[kCGImagePropertyExifColorSpace] = space === srgb ? 1 : 65535
       properties[kCGImagePropertyExifDictionary] = exif
     }
     if var tiff = from[kCGImagePropertyTIFFDictionary] as? [CFString: Any] {

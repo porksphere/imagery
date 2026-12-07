@@ -88,6 +88,14 @@ for entry in maths {
   }
 }
 
+let profiles = (file["profiles"] as? [[String: Any]]) ?? []
+for entry in profiles {
+  let wanted = (entry["displayP3"] as? Bool) ?? false
+  if EditMath.isDisplayP3(bytes(entry["bytes"])) != wanted {
+    failed("\((entry["name"] as? String) ?? "") \(wanted ? "is" : "is not") Display P3")
+  }
+}
+
 let pictures = (file["pictures"] as? [String: [String: Any]]) ?? [:]
 func source(_ name: String, channels: Int) -> EditMath.Picture {
   let from = pictures[name] ?? [:]
@@ -155,7 +163,9 @@ for entry in cases {
   }
 }
 
-print("\(maths.count) of the functions, \(cases.count) edits, each with three and four bytes a pixel: \(failures == 0 ? "all the same" : "\(failures) differ")")
+print(
+  "\(maths.count) of the functions, \(profiles.count) colour profiles, \(cases.count) edits, each with three and four bytes a pixel: \(failures == 0 ? "all the same" : "\(failures) differ")"
+)
 
 if arguments.count > 2, arguments[2] == "time" {
   func timed(_ what: String, _ edit: EditMath.Edit, width: Int, height: Int) {

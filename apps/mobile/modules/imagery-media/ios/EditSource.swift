@@ -12,6 +12,8 @@ final class EditBase {
   let preview: EditMath.Picture
   /// Half that size, to draw while a control is moving.
   let quick: EditMath.Picture
+  /// The colours the copies' bytes are in, and the edit is worked in.
+  let space: CGColorSpace
   /// The photo's own longer side in its pixels: a copy is drawn as the photo will look at its size.
   let longSide: Double
   let edit: PhotoEdit?
@@ -24,10 +26,11 @@ final class EditBase {
     CGSize(width: preview.width, height: preview.height)
   }
 
-  init(input: PHContentEditingInput, preview: EditMath.Picture, quick: EditMath.Picture, longSide: Double, edit: PhotoEdit?, edited: Bool, over: Bool) {
+  init(input: PHContentEditingInput, preview: EditMath.Picture, quick: EditMath.Picture, space: CGColorSpace, longSide: Double, edit: PhotoEdit?, edited: Bool, over: Bool) {
     self.input = input
     self.preview = preview
     self.quick = quick
+    self.space = space
     self.longSide = longSide
     self.edit = edit
     self.edited = edited
@@ -105,9 +108,13 @@ enum EditSource {
     let input = try await request(asset)
     guard let url = input.fullSizeImageURL, let source = CGImageSourceCreateWithURL(url as CFURL, nil),
       let size = EditRenderer.size(source),
-      let copy = EditRenderer.copy(source, side: previewSide),
-      let preview = EditRenderer.pixels(copy),
-      let quick = EditRenderer.pixels(copy, width: max(1, (copy.width + 1) / 2), height: max(1, (copy.height + 1) / 2))
+      let copy = EditRenderer.copy(source, side: previewSide)
+    else {
+      throw EditFailure("The photo couldn't be read.")
+    }
+    let space = EditRenderer.space(of: copy)
+    guard let preview = EditRenderer.pixels(copy, in: space),
+      let quick = EditRenderer.pixels(copy, in: space, width: max(1, (copy.width + 1) / 2), height: max(1, (copy.height + 1) / 2))
     else {
       throw EditFailure("The photo couldn't be read.")
     }
@@ -116,6 +123,7 @@ enum EditSource {
       input: input,
       preview: preview,
       quick: quick,
+      space: space,
       longSide: Double(max(size.width, size.height)),
       edit: edit,
       edited: asset.hasAdjustments,
@@ -144,11 +152,15 @@ enum EditSource {
     let written = EditRenderer.queue.sync { () -> Bool in
       // The whole photo, upright. Its decoded copy is let go of before the edit is drawn: a large
       // photo is held several times over as it is.
-      let whole = EditRenderer.copy(source, side: max(size.width, size.height)).flatMap { EditRenderer.pixels($0) }
+      var space = EditRenderer.srgb
+      let whole = EditRenderer.copy(source, side: max(size.width, size.height)).flatMap { copy -> EditMath.Picture? in
+        space = EditRenderer.space(of: copy)
+        return EditRenderer.pixels(copy, in: space)
+      }
       guard let whole else {
         return false
       }
-      return EditRenderer.write(EditMath.rendered(whole, edit.math), to: output.renderedContentURL, like: source)
+      return EditRenderer.write(EditMath.rendered(whole, edit.math), in: space, to: output.renderedContentURL, like: source)
     }
     guard written else {
       throw EditFailure("The edit couldn't be drawn.")

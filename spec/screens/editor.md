@@ -79,6 +79,13 @@ adjustment, the crop, the tilt, the turns and the flip are one arithmetic, writt
 must make byte for byte (docs/ARCHITECTURE.md → Where the app is now). It is the same pixels in
 that are the same pixels out; where the two still part is the first group under *Limits, for now*.
 
+A photo in Display P3, which is what an iPhone takes, is edited in Display P3 and saved in it, on
+both: its reds and greens more vivid than sRGB holds come through the edit as they were taken.
+Display P3 has sRGB's curve, so the arithmetic is run on the photo's own numbers and the edit is
+saved with the photo's own colour profile. Any other photo's edit is worked in sRGB. Which it is
+is read off the photo's profile by one test, of its three colours and its curve, written twice as
+the arithmetic is and held by the same file.
+
 ## Limits, for now
 
 What the editors don't do, or do less well than Photos does. Each stays here until it is lifted.
@@ -94,7 +101,8 @@ Where the same edit is not yet the same photo:
   iPhone one half that while a control moves), as the photo will look at that size, so a tight
   crop looks softer than the photo saved from the full original will. On the web the crop and the
   tilt of that copy are cut by the browser's own drawing, and an edge can sit a pixel from where
-  the saved photo has it; the colours are the arithmetic's on both.
+  the saved photo has it; the colours are the arithmetic's on both. A browser whose canvas is
+  only ever sRGB shows a Display P3 photo duller while it is edited than the photo saved is.
 - **Each editor opens only its own edits with their controls.** An edit made on the iPhone opens
   on the web as a picture to edit over, and the other way: the iPhone keeps its edit in the photo
   library's adjustment data, which the server doesn't read, and the web's edit isn't written into
@@ -104,9 +112,6 @@ Where the same edit is not yet the same photo:
 
 What drawing alike cost the iPhone, where Core Image drew the first editor:
 
-- **Colours are narrowed to sRGB.** An iPhone's photos are Display P3, and the edit is worked
-  and saved in sRGB, as on the web: the most vivid reds and greens come out a little duller in
-  the edit. The original keeps them.
 - **The processor draws every pixel, not the graphics chip.** How far the photo trails a dial,
   and how long a save takes, are timed only on CI's Mac and never on a phone (*Still rough*).
 - **A photo is held several times over while it is saved:** some 700 MB for one of 48
@@ -122,6 +127,11 @@ What is not built:
 - **A Live Photo's video.** Edited on the iPhone, a Live Photo is saved as a still until it is
   reverted; on the web its video is left as it was taken.
 - **An HDR photo's extra range**, which is not kept in the edit.
+- **A wide colour space other than Display P3.** A photo in Adobe RGB or ProPhoto, or with
+  Display P3's colours on a curve that is not sRGB's, is brought to sRGB for its edit, and its
+  most vivid colours come out a little duller; the original keeps them. Display P3 itself was
+  tried on the server and in Chromium, with a photo made for it; on the iPhone it is compiled
+  and has not been on a phone.
 - **Videos**, on both. **A RAW**, on the web. **A photo only on the server**, from the iPhone.
   Someone else's photo, and one in the trash, are not the editor's to change.
 

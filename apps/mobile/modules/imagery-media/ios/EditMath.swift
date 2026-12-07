@@ -774,9 +774,9 @@ enum EditMath {
   }
 
   /// The photo as an edit leaves it (render.ts): `photo` is the photo the way up it is seen, its
-  /// colours sRGB, and is worked over. A smaller copy is drawn as the photo will look at that
-  /// size: `perPixel` is how many of its pixels one of the photo's is drawn on, and `longSide`
-  /// the photo's own longer side.
+  /// colours sRGB's or its own Display P3's, and is worked over. A smaller copy is drawn as the
+  /// photo will look at that size: `perPixel` is how many of its pixels one of the photo's is
+  /// drawn on, and `longSide` the photo's own longer side.
   static func rendered(_ photo: Picture, _ edit: Edit, perPixel: Double = 1, longSide: Double? = nil) -> Picture {
     let longSide = longSide ?? Double(max(photo.width, photo.height))
     let whole = turned(photo, turns: edit.turns, flip: edit.flip)
@@ -802,5 +802,87 @@ enum EditMath {
     }
     draw(picture, edit, perPixel: perPixel, longSide: longSide)
     return picture
+  }
+
+  // MARK: Which colours an edit is worked in (profile.ts)
+
+  private static let p3Colours = [[33759, 15807, -69], [19135, 45367, 2745], [10296, 4363, 51385]]
+  private static let near = 655
+  private static let srgbCurve = [157_286, 62119, 3417, 5072, 2651]
+  private static let srgbTable = [3334, 14027, 34243]
+  private static let close = 131
+
+  /// Whether an ICC colour profile is Display P3's, by its three colours and its curve. A photo in
+  /// Display P3 is edited on its own numbers, and any other is brought to sRGB first.
+  static func isDisplayP3(_ profile: [UInt8]) -> Bool {
+    let count = profile.count
+    func number(_ i: Int) -> Int {
+      Int(profile[i]) << 24 | Int(profile[i + 1]) << 16 | Int(profile[i + 2]) << 8 | Int(profile[i + 3])
+    }
+    func signed(_ i: Int) -> Int {
+      profile[i] >= 128 ? number(i) - 4_294_967_296 : number(i)
+    }
+    func says(_ i: Int, _ text: String) -> Bool {
+      i + 4 <= count && text.utf8.elementsEqual(profile[i..<(i + 4)])
+    }
+    func near(_ i: Int, _ wanted: Int, _ by: Int) -> Bool {
+      abs(signed(i) - wanted) <= by
+    }
+    func colour(_ from: Int, _ wanted: [Int]) -> Bool {
+      guard from + 20 <= count, says(from, "XYZ ") else {
+        return false
+      }
+      return (0..<3).allSatisfy { near(from + 8 + $0 * 4, wanted[$0], Self.near) }
+    }
+    func curve(_ from: Int) -> Bool {
+      guard from + 12 <= count else {
+        return false
+      }
+      if says(from, "para") {
+        let kind = Int(profile[from + 8]) * 256 + Int(profile[from + 9])
+        guard kind == 3 || kind == 4, from + (kind == 3 ? 32 : 40) <= count else {
+          return false
+        }
+        return (0..<5).allSatisfy { near(from + 12 + $0 * 4, srgbCurve[$0], close) }
+          && (kind == 3 || (near(from + 32, 0, close) && near(from + 36, 0, close)))
+      }
+      guard says(from, "curv") else {
+        return false
+      }
+      let steps = number(from + 8) - 1
+      guard steps >= 1, from + 14 + steps * 2 <= count else {
+        return false
+      }
+      func entry(_ n: Int) -> Int {
+        Int(profile[from + 12 + n * 2]) * 256 + Int(profile[from + 13 + n * 2])
+      }
+      return (0..<3).allSatisfy { n in
+        let quarters = (n + 1) * steps
+        let at = quarters / 4
+        let past = quarters % 4
+        return abs(entry(at) * (4 - past) + (past > 0 ? entry(at + 1) * past : 0) - srgbTable[n] * 4) <= close * 4
+      }
+    }
+
+    guard count >= 132, says(36, "acsp"), says(16, "RGB ") else {
+      return false
+    }
+    let names = ["rXYZ", "gXYZ", "bXYZ", "rTRC", "gTRC", "bTRC"]
+    var found = 0
+    for t in 0..<number(128) {
+      let entry = 132 + t * 12
+      guard entry + 12 <= count else {
+        return false
+      }
+      guard let which = names.firstIndex(where: { says(entry, $0) }) else {
+        continue
+      }
+      let from = number(entry + 4)
+      guard which < 3 ? colour(from, p3Colours[which]) : curve(from) else {
+        return false
+      }
+      found |= 1 << which
+    }
+    return found == 63
   }
 }

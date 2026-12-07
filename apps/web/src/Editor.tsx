@@ -7,6 +7,7 @@ import {
   cropIn,
   cropOf,
   draw,
+  type EditSpace,
   finish,
   flipped,
   frameOf,
@@ -54,6 +55,8 @@ interface Opened {
   photo: Size
   /** The photo small enough to draw as a slider moves. */
   picture: HTMLImageElement
+  /** The colours the picture's numbers are in, which the edit is worked in and the canvas shows. */
+  space: EditSpace
 }
 
 type Mode = 'adjust' | 'crop'
@@ -78,7 +81,8 @@ const HANDLES: [number, number][] = [
   [-1, 0],
 ]
 
-let scratch: HTMLCanvasElement | null = null
+/** A canvas keeps the colours it was first asked for, so there is one to work on for each. */
+const scratch: Partial<Record<EditSpace, HTMLCanvasElement>> = {}
 
 /**
  * Draws the photo as an edit leaves it, `perPixel` of the canvas's pixels to one of the whole
@@ -86,16 +90,17 @@ let scratch: HTMLCanvasElement | null = null
  * left half done for a newer one.
  */
 function* painting(canvas: HTMLCanvasElement, opened: Opened, edit: PhotoEdit, perPixel: number): Generator<void> {
-  const { photo, picture } = opened
+  const { photo, picture, space } = opened
   const bounds = turnedSize(photo, edit.turns)
   const crop = cropIn(edit, photo)
   const width = Math.max(1, Math.round(crop.width * perPixel))
   const height = Math.max(1, Math.round(crop.height * perPixel))
-  scratch ??= document.createElement('canvas')
-  scratch.width = width
-  scratch.height = height
-  const ctx = scratch.getContext('2d', { willReadFrequently: true })
-  const shown = canvas.getContext('2d')
+  const work = (scratch[space] ??= document.createElement('canvas'))
+  work.width = width
+  work.height = height
+  // A browser that has only sRGB to give hands the picture over in that, and the edit is seen narrowed until it is saved.
+  const ctx = work.getContext('2d', { willReadFrequently: true, colorSpace: space })
+  const shown = canvas.getContext('2d', { colorSpace: space })
   if (!ctx || !shown) return
   ctx.imageSmoothingQuality = 'high'
   ctx.translate(width / 2, height / 2)
@@ -166,7 +171,7 @@ export function Editor({ assetId, onClose, onSaved }: EditorProps) {
       const picture = new Image()
       picture.src = `${api.editSource(assetId)}?of=${encodeURIComponent(info.base)}`
       await picture.decode()
-      return { was: info.edit ? readEdit(info.edit) : NEUTRAL, over: info.over, base: info.base, photo: { width: info.width, height: info.height }, picture }
+      return { was: info.edit ? readEdit(info.edit) : NEUTRAL, over: info.over, base: info.base, photo: { width: info.width, height: info.height }, picture, space: info.space }
     }
     open().then(
       (now) => {
@@ -385,6 +390,7 @@ export function Editor({ assetId, onClose, onSaved }: EditorProps) {
       <div className="editor-body">
         <div className={`editor-stage${mode === 'crop' ? ' cropping' : ''}`} ref={stage}>
           <canvas
+            key={opened?.space}
             ref={canvas}
             style={picture}
             hidden={!opened}

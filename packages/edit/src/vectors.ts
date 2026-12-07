@@ -1,5 +1,6 @@
 import { finish } from './draw.ts'
 import { cos, exp, ln, pow, sin } from './maths.ts'
+import { isDisplayP3 } from './profile.ts'
 import { NEUTRAL, type PhotoEdit } from './recipe.ts'
 import { rendered } from './render.ts'
 
@@ -15,6 +16,8 @@ export interface Vectors {
    * double: not every reader of JSON makes the nearest double of a long decimal.
    */
   maths: { of: string; at: string[]; bits: string }[]
+  /** Colour profiles as base64, and whether each is Display P3's: a photo in that is edited on its own numbers. */
+  profiles: { name: string; bytes: string; displayP3: boolean }[]
   /** Each picture's pixels as base64, three bytes to a pixel. */
   pictures: Record<string, { width: number; height: number; pixels: string }>
   cases: {
@@ -130,6 +133,95 @@ function wide(): Uint8Array {
   })
 }
 
+/** Display P3 as libvips writes it (Compact ICC Profiles' sP3C, which is CC0): a profile from a real file. */
+const SP3C =
+  'AAAB4GxjbXMEIAAAbW50clJHQiBYWVogB+IAAwAUAAkADgAdYWNzcE1TRlQAAAAAc2F3c2N0cmwAAAAAAAAAAAAAAAAAAPbWAAEAAAAA0y1oYW5kguKocouKP/clPrmS7iTWrgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAK' +
+  'ZGVzYwAAAPwAAAAkY3BydAAAASAAAAAid3RwdAAAAUQAAAAUY2hhZAAAAVgAAAAsclhZWgAAAYQAAAAUZ1hZWgAAAZgAAAAUYlhZWgAAAawAAAAUclRSQwAAAcAAAAAgZ1RSQwAAAcAAAAAgYlRSQwAAAcAAAAAgbWx1YwAAAAAAAAABAAAA' +
+  'DGVuVVMAAAAIAAAAHABzAFAAMwBDbWx1YwAAAAAAAAABAAAADGVuVVMAAAAGAAAAHABDAEMAMAAAWFlaIAAAAAAAAPbWAAEAAAAA0y1zZjMyAAAAAAABDEIAAAXe///zJQAAB5MAAP2Q///7of///k4AAAOaAADAFFhZWiAAAAAAAACD3wAA' +
+  'Pb8AAAAAWFlaIAAAAAAAAEq/AACxNwAACrVYWVogAAAAAAAAKDgAABEKAADIeHBhcmEAAAAAAAMAAAACZmkAAPKnAAANWQAAE9AAAApb'
+
+type Colours = Record<string, [number, number, number]>
+const APPLE_P3: Colours = { rXYZ: [33759, 15807, -69], gXYZ: [19135, 45367, 2745], bXYZ: [10296, 4363, 51385] }
+const SRGB: Colours = { rXYZ: [28578, 14581, 912], gXYZ: [25241, 46981, 6362], bXYZ: [9376, 3972, 46799] }
+const ADOBE_RGB: Colours = { rXYZ: [39960, 20389, 1276], gXYZ: [13453, 41004, 3989], bXYZ: [9777, 4143, 48796] }
+
+const four = (text: string) => Array.from(text, (c) => c.charCodeAt(0))
+const number = (n: number) => [24, 16, 8, 0].map((by) => (n >>> by) & 255)
+
+/** A curve as a formula: which of the format's formulas, and its numbers in 65536ths. */
+const formula = (kind: number, numbers: number[]) => Uint8Array.from([...four('para'), 0, 0, 0, 0, 0, kind, 0, 0, ...numbers.flatMap(number)])
+/** A curve as a table of what it makes of each step from nothing to all, in 65535ths; or, of one entry, a plain power in 256ths. */
+const table = (entries: number[]) => Uint8Array.from([...four('curv'), 0, 0, 0, 0, ...number(entries.length), ...entries.flatMap((e) => [e >> 8, e & 255])])
+const tableOf = (steps: number, curve: (x: number) => number) => table(Array.from({ length: steps + 1 }, (_, i) => Math.floor(curve(i / steps) * 65535 + 0.5)))
+
+const SRGB_CURVE = [157286, 62119, 3417, 5072, 2651]
+const srgbCurve = (x: number) => (x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4))
+
+/** The least of a colour profile that says what its red, green and blue are, and the one curve all three are on. */
+function profile(space: string, colours: Colours, curve: Uint8Array | null = formula(3, SRGB_CURVE)): Uint8Array {
+  const names = [...Object.keys(colours), ...(curve ? ['rTRC', 'gTRC', 'bTRC'] : [])]
+  const held = 132 + names.length * 12
+  const curveAt = held + Object.keys(colours).length * 20
+  const bytes = new Uint8Array(curveAt + (curve?.length ?? 0))
+  bytes.set(number(bytes.length), 0)
+  bytes.set(four(space), 16)
+  bytes.set(four('acsp'), 36)
+  bytes.set(number(names.length), 128)
+  names.forEach((name, i) => {
+    const entry = 132 + i * 12
+    const colour = colours[name]
+    const from = colour ? held + i * 20 : curveAt
+    bytes.set([...four(name), ...number(from), ...number(colour ? 20 : curve!.length)], entry)
+    if (colour) bytes.set([...four('XYZ '), 0, 0, 0, 0, ...colour.flatMap(number)], from)
+  })
+  if (curve) bytes.set(curve, curveAt)
+  return bytes
+}
+
+function profiles(): [string, Uint8Array][] {
+  const p3 = (curve?: Uint8Array | null) => profile('RGB ', APPLE_P3, curve)
+  const { bXYZ: _, ...blueless } = APPLE_P3
+  const whereIs = (tag: number) => 132 + tag * 12 + 4
+  const astray = p3()
+  astray.set([0, 0, 255, 255], whereIs(1))
+  const curveForColour = p3()
+  curveForColour.set(curveForColour.slice(whereIs(3), whereIs(3) + 4), whereIs(0))
+  const colourForCurve = p3()
+  colourForCurve.set(colourForCurve.slice(whereIs(0), whereIs(0) + 4), whereIs(3))
+  const longer = table([0, 65535])
+  longer.fill(255, 8, 12)
+  const speckle = noise(3)
+  return [
+    ['Display P3 from a real file', fromBase64(SP3C)],
+    ["Display P3, Apple's numbers", p3()],
+    ['Display P3, its red a little off', profile('RGB ', { ...APPLE_P3, rXYZ: [33759 + 600, 15807, -69] })],
+    ['Display P3, its red too far off', profile('RGB ', { ...APPLE_P3, rXYZ: [33759 + 700, 15807, -69] })],
+    ['Display P3, its curve in the longer formula', p3(formula(4, [...SRGB_CURVE, 0, 0]))],
+    ['Display P3, its curve a table', p3(tableOf(1023, srgbCurve))],
+    ['Display P3, its curve a short table', p3(tableOf(25, srgbCurve))],
+    ['sRGB', profile('RGB ', SRGB)],
+    ['Adobe RGB', profile('RGB ', ADOBE_RGB)],
+    ["Display P3's colours on a plain power of 2.2", p3(table([563]))],
+    ["Display P3's colours on a table of that power", p3(tableOf(1023, (x) => pow(x, 2.2)))],
+    ["Display P3's colours on a formula of that power", p3(formula(3, [144179, ...SRGB_CURVE.slice(1)]))],
+    ["Display P3's colours on a cinema's curve", p3(formula(0, [170394]))],
+    ["Display P3's colours on a straight line", p3(table([]))],
+    ["Display P3's colours on a longer formula that sRGB's is not", p3(formula(4, [...SRGB_CURVE, 0, 700]))],
+    ["Display P3's colours and no curve", p3(null)],
+    ['Display P3 without its blue', profile('RGB ', blueless)],
+    ["Display P3's colours in a profile for print", profile('CMYK', APPLE_P3)],
+    ['Display P3 cut short in a colour', p3().slice(0, 132 + 72 + 30)],
+    ['Display P3 cut short in its curve', p3(formula(4, [...SRGB_CURVE, 0, 0])).slice(0, -6)],
+    ['Display P3 with a colour kept past its end', astray],
+    ['Display P3 with a curve where a colour should be', curveForColour],
+    ['Display P3 with a colour where a curve should be', colourForCurve],
+    ['Display P3 with a table that says it is longer than it is', p3(longer)],
+    ['Display P3 that says it holds more than it does', p3().fill(255, 128, 132)],
+    ['no profile at all', Uint8Array.from({ length: 300 }, speckle)],
+    ['nothing', new Uint8Array(0)],
+  ]
+}
+
 const edit = (over: Partial<PhotoEdit>): PhotoEdit => ({ ...NEUTRAL, ...over })
 
 export function vectors(): Vectors {
@@ -227,6 +319,7 @@ export function vectors(): Vectors {
   return {
     about: 'What an edit draws, for every renderer to reproduce byte for byte. Made by packages/edit (bun run --filter @imagery/edit vectors); not to be changed by hand.',
     maths,
+    profiles: profiles().map(([name, bytes]) => ({ name, bytes: base64(bytes), displayP3: isDisplayP3(bytes) })),
     pictures: Object.fromEntries(Object.entries(pictures).map(([name, p]) => [name, { width: p.width, height: p.height, pixels: base64(p.pixels) }])),
     cases,
   }

@@ -4,9 +4,10 @@ import { dirname, join } from 'node:path'
 import { after, before, describe, it } from 'node:test'
 import sharp from 'sharp'
 import { api, type ApplyOpsResponse, type EditOpened, type PhotoEdit, type Session } from '@imagery/contracts'
-import { cropOf, frameOf, NEUTRAL, radians, readKept, shrunkToFit, writeKept } from '@imagery/edit'
+import { cropOf, finish, frameOf, NEUTRAL, radians, readKept, rendered, shrunkToFit, spaceOf, writeKept } from '@imagery/edit'
 import { sha256File } from '../src/library/hash.ts'
 import { EDITS_TRASH } from '../src/library/library.ts'
+import { withProfile } from '../src/media/profile.ts'
 import { type Harness, harness, makePhoto, makeVideo, outside } from './helpers.ts'
 
 const JUNE = { DateTimeOriginal: '2026:06:01 10:00:00', Make: 'Imagery', Model: 'Test' }
@@ -75,7 +76,7 @@ describe('the editor', () => {
 
   it('opens a photo to start on, with a picture of it to work on', async () => {
     const opened = await open(id)
-    assert.deepEqual(opened, { edit: null, over: false, base: await sha256File(original), width: 400, height: 200 })
+    assert.deepEqual(opened, { edit: null, over: false, base: await sha256File(original), width: 400, height: 200, space: 'srgb' })
     const res = await h.request('GET', api.editSource(id))
     assert.deepEqual([res.status, res.headers.get('content-type')], [200, 'image/jpeg'])
     const source = await sharp(Buffer.from(await res.arrayBuffer())).metadata()
@@ -99,6 +100,7 @@ describe('the editor', () => {
     // When it was taken and with what go with the edit, for whoever is sent it.
     const tags = await h.server.processing.exiftool.read(at('IMG_0100 (edited).jpg'))
     assert.deepEqual([String(tags.DateTimeOriginal).slice(0, 19), tags.Make, tags.Orientation], ['2026-06-01T10:00:00', 'Imagery', undefined])
+    assert.deepEqual([tags.ColorSpace, (await sharp(at('IMG_0100 (edited).jpg')).metadata()).icc], ['sRGB', undefined])
     const res = await h.request('GET', `${api.original(id)}?unedited`)
     assert.deepEqual(new Uint8Array(await res.arrayBuffer()), new Uint8Array(readFileSync(original)))
   })
@@ -161,6 +163,54 @@ describe('the editor', () => {
     near(drawn.colour(50, 100), BLUE)
     near(drawn.colour(150, 100), RED)
     assert.deepEqual([(await asset(turned)).width, (await asset(turned)).height], [200, 200])
+  })
+
+  it('edits a photo in Display P3 on its own numbers, and saves the edit in Display P3', async () => {
+    // As a phone takes it: beside a grey, a red more vivid than sRGB has a number for.
+    const [vivid, grey] = [
+      [250, 30, 20],
+      [128, 128, 128],
+    ]
+    const pixels = Buffer.alloc(400 * 200 * 3)
+    for (let i = 0; i < 400 * 200; i++) pixels.set(i % 400 < 200 ? vivid : grey, i * 3)
+    const raw = { raw: { width: 400, height: 200, channels: 3 as const } }
+    const profile = (await sharp(await sharp(pixels, raw).withIccProfile('p3').jpeg().toBuffer()).metadata()).icc!
+    const abs = outside('IMG_0250.jpg')
+    mkdirSync(dirname(abs), { recursive: true })
+    writeFileSync(abs, withProfile(await sharp(pixels, raw).jpeg({ quality: 95, chromaSubsampling: '4:4:4' }).toBuffer(), profile))
+    await h.server.processing.exiftool.write(abs, { ...JUNE, Software: 'IMG_0250.jpg' } as never, ['-overwrite_original'])
+    const wide = await sent('IMG_0250.jpg', abs)
+
+    /** A picture's numbers as they are in the file, and the colours its profile says they are. */
+    const read = async (from: Buffer) => {
+      const own = await sharp(from, { ignoreIcc: true }).raw().toBuffer({ resolveWithObject: true })
+      const at = (x: number, y: number) => [...own.data.subarray((y * own.info.width + x) * 3, (y * own.info.width + x) * 3 + 3)]
+      return { at, space: spaceOf((await sharp(from).metadata()).icc), size: [own.info.width, own.info.height] }
+    }
+
+    assert.equal((await open(wide)).space, 'display-p3')
+    const source = await read(Buffer.from(await (await h.request('GET', api.editSource(wide))).arrayBuffer()))
+    assert.equal(source.space, 'display-p3')
+    near(source.at(100, 100), vivid, 3)
+
+    // A quarter turn moves every pixel and changes none.
+    await saved(wide, edit({ turns: 1 }))
+    const turned = await read(readFileSync(at('IMG_0250 (edited).jpg')))
+    assert.deepEqual([turned.space, turned.size], ['display-p3', [200, 400]])
+    near(turned.at(100, 100), vivid, 3)
+    near(turned.at(100, 300), grey, 3)
+    // Whatever shows it reads the numbers by the profile: in sRGB they would be a duller red.
+    near((await picture(at('IMG_0250 (edited).jpg'))).colour(100, 100), RED, 3)
+    assert.equal((await h.server.processing.exiftool.read(at('IMG_0250 (edited).jpg'))).ColorSpace, 'Uncalibrated')
+
+    // An adjustment is the package's arithmetic on those numbers, as it is on sRGB's.
+    const duller = edit({ adjust: { saturation: -50, exposure: 20 } })
+    await saved(wide, duller)
+    const adjusted = await read(readFileSync(at('IMG_0250 (edited).jpg')))
+    assert.equal(adjusted.space, 'display-p3')
+    const wanted = [...finish(rendered(Uint8Array.from(vivid), 1, 1, 3, duller)).pixels]
+    assert.ok(Math.abs(wanted[0]! - vivid[0]!) + Math.abs(wanted[1]! - vivid[1]!) > 20, `${wanted}`)
+    near(adjusted.at(100, 100), wanted, 3)
   })
 
   it('draws over an edit made somewhere else, and starts from the picture again after', async () => {

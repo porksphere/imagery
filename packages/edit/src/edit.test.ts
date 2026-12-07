@@ -26,6 +26,7 @@ import {
   resized,
   rotated,
   shrunkToFit,
+  spaceOf,
   writeKept,
 } from './index.ts'
 import { fromBase64, sumOf, type Vectors, vectors } from './vectors.ts'
@@ -333,6 +334,32 @@ describe('the detail', () => {
     const flat = new Uint8Array(32 * 32 * 3).fill(120)
     finish(draw(flat, 32, 32, 3, { sharpness: 100, definition: 100, noiseReduction: 100 }, 1, 6000))
     assert.ok(flat.every((v) => v === 120))
+  })
+})
+
+describe('the colours an edit is worked in', () => {
+  const said = Object.fromEntries(vectors().profiles.map((p) => [p.name, p.displayP3]))
+
+  it('are Display P3 for a photo whose profile is, whoever wrote the profile', () => {
+    assert.deepEqual(
+      Object.keys(said).filter((name) => said[name]),
+      [
+        'Display P3 from a real file',
+        "Display P3, Apple's numbers",
+        'Display P3, its red a little off',
+        'Display P3, its curve in the longer formula',
+        'Display P3, its curve a table',
+        'Display P3, its curve a short table',
+      ],
+    )
+    assert.equal(spaceOf(fromBase64(vectors().profiles[0]!.bytes)), 'display-p3')
+  })
+
+  it("are sRGB for any other, for Display P3's colours on another curve, and for a profile that is cut short, broken or missing", () => {
+    assert.equal(Object.keys(said).length, 27)
+    assert.equal(said.sRGB, false)
+    assert.equal(spaceOf(null), 'srgb')
+    assert.equal(spaceOf(new Uint8Array(0)), 'srgb')
   })
 })
 

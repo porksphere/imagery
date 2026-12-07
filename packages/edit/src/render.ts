@@ -33,8 +33,8 @@ export function turnedPhoto(photo: Pixels, width: number, height: number, channe
 /**
  * The photo as an edit leaves it, and the whole of what an edit means: the same edit of the same
  * pixels is the same picture wherever it is drawn (`vectors.json` holds each renderer to it, the
- * iPhone's among them). `photo` is the photo the way up it is seen, its colours sRGB, and is
- * worked over: the picture handed back may be made of it.
+ * iPhone's among them). `photo` is the photo the way up it is seen, its colours sRGB's or its
+ * own Display P3's (`profile.ts`), and is worked over: the picture handed back may be made of it.
  *
  * A smaller copy is drawn as the photo will look at that size: `perPixel` is how many of its
  * pixels one of the photo's is drawn on, and `longSide` the photo's own longer side.

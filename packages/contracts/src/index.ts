@@ -572,6 +572,11 @@ export const EditOpened = z.object({
   /** The size of the picture the edit is made from, the way up it is seen. */
   width: z.number().int(),
   height: z.number().int(),
+  /**
+   * The colours the edit is worked in, and the picture to edit is in: a photo in Display P3 keeps
+   * its own, and any other is brought to sRGB.
+   */
+  space: z.enum(['srgb', 'display-p3']),
 })
 export type EditOpened = z.infer<typeof EditOpened>
 

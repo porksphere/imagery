@@ -468,10 +468,10 @@ and never changed (`PhotoEdit.swift`). The Swift that knows nothing of Expo is t
 in a couple of minutes (`.github/workflows/swift.yml`), ahead of the app's build.
 
 What an edit draws is one arithmetic, on every platform: the same edit of the same pixels is the
-same picture, byte for byte. `packages/edit` is its definition, plain TypeScript over sRGB bytes,
-which the browser runs on a small copy as the sliders move and the server runs on the original
-when the edit is saved ([LIBRARY.md](LIBRARY.md) → Editing and deleting from Imagery). The
-iPhone's is the package again in Swift, line for line (`EditMath.swift`), and nothing of Apple's:
+same picture, byte for byte. `packages/edit` is its definition, plain TypeScript over a photo's
+bytes, which the browser runs on a small copy as the sliders move and the server runs on the
+original when the edit is saved ([LIBRARY.md](LIBRARY.md) → Editing and deleting from Imagery).
+The iPhone's is the package again in Swift, line for line (`EditMath.swift`), and nothing of Apple's:
 Core Image drew the first editor, and its filters are nobody else's to reproduce. Two things
 keep them alike:
 
@@ -486,6 +486,16 @@ keep them alike:
   every one (`modules/imagery-media/vectors`, `.github/workflows/swift.yml`). A byte apart
   fails either.
 
+Which colours the bytes are in is the photo's to say, and every renderer reads it alike
+(`profile.ts`, and `isDisplayP3` in the Swift, held by the same file). A photo whose colour profile
+is Display P3's, which is what a phone takes, is edited on its own numbers and its edit saved with
+its own profile: Display P3 has sRGB's curve and only more vivid reds, greens and blues, so the
+arithmetic does to its numbers what it does to sRGB's, and nothing of the photo's colour is lost.
+Any other photo is brought to sRGB first. A profile is Display P3's by its three colours and its
+curve, whoever wrote it. The server reads such a photo without applying its profile and writes
+the profile into the JPEG it saves; the browser asks for a Display P3 canvas, which hands the
+picture over in the photo's numbers; the iPhone draws into the photo's own colour space.
+
 Nothing an edit draws is read off the picture, so an edit is all there is to keep of it. An Auto
 that set the photo's black, white and middle from its tones was built on this and taken out: it
 was not worth having, and Apple's is only Apple's to draw. An edit that sets something a build
@@ -497,8 +507,7 @@ writing the JPEG are each platform's own (ImageIO on the iPhone, libvips on the 
 decoders can differ by a level in a pixel. And each editor still opens only its own edits with
 their controls: the iPhone's is kept in the photo library's adjustment data, which the server
 doesn't read yet. On the iPhone, drawing this way gave up the graphics chip, which Core Image
-drew on, and colours wider than sRGB. All of it is listed with the editor
-(`spec/screens/editor.md` → Limits, for now).
+drew on. All of it is listed with the editor (`spec/screens/editor.md` → Limits, for now).
 
 A server photo's grid id is `imagery://<asset id>?v=<version>`. Its ThumbHash, about 25 bytes,
 comes with the feed and is painted at once (`ThumbHash.swift`, the reference decoder ported and

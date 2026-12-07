@@ -1,9 +1,9 @@
 import { rmSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
-import sharp from 'sharp'
+import sharp, { type Sharp } from 'sharp'
 import type { EditOpened } from '@imagery/contracts'
 import { isEditedCopy } from '@imagery/contracts/files'
-import { drawsAll, isNeutral, type PhotoEdit, type Picture, readEdit, readKept, rendered, writeKept } from '@imagery/edit'
+import { drawsAll, type EditSpace, isNeutral, type PhotoEdit, type Picture, readEdit, readKept, rendered, spaceOf, writeKept } from '@imagery/edit'
 import { HttpError } from './auth.ts'
 import type { Db } from './db.ts'
 import { uuidv7 } from './ids.ts'
@@ -11,6 +11,7 @@ import { sha256File } from './library/hash.ts'
 import type { FileRow, Library } from './library/library.ts'
 import { classify, joinRel, toAbs } from './library/paths.ts'
 import type { Processing } from './media/processing.ts'
+import { withProfile } from './media/profile.ts'
 
 const SOURCE_LONG_SIDE = 2048
 const CHANGED = 'the photo was changed somewhere else while it was being edited'
@@ -28,6 +29,17 @@ interface Small {
   key: string
   /** The picture the editor works on, the way up it is seen. */
   picture: Buffer
+  width: number
+  height: number
+  space: EditSpace
+}
+
+/** A photo as an edit is drawn from it. */
+interface Source {
+  input: string | Buffer
+  space: EditSpace
+  /** The colour profile the photo's numbers are in, where the edit is worked in them as they are. */
+  profile: Buffer | null
   width: number
   height: number
 }
@@ -92,23 +104,27 @@ export class Edits {
   async #small(assetId: string, source: FileRow): Promise<Small> {
     const key = `${assetId}:${source.checksum ?? source.mtime_ms}`
     if (this.#held?.key === key) return this.#held
-    const input = await this.#processing.decodable(toAbs(this.#library.root, source.path), assetId)
-    const { autoOrient } = await sharp(input, { failOn: 'none' }).metadata()
-    const picture = await sharp(input, { failOn: 'none' })
-      .autoOrient()
+    const from = await this.#source(assetId, source)
+    const picture = await pixels(from)
       .resize({ width: SOURCE_LONG_SIDE, height: SOURCE_LONG_SIDE, fit: 'inside', withoutEnlargement: true })
-      .toColourspace('srgb')
       .jpeg({ quality: 90 })
       .toBuffer()
-    this.#held = { key, picture, width: autoOrient.width, height: autoOrient.height }
+    this.#held = { key, picture, width: from.width, height: from.height, space: from.space }
     return this.#held
+  }
+
+  async #source(assetId: string, source: FileRow): Promise<Source> {
+    const input = await this.#processing.decodable(toAbs(this.#library.root, source.path), assetId)
+    const { autoOrient, icc } = await sharp(input, { failOn: 'none' }).metadata()
+    const space = spaceOf(icc)
+    return { input, space, profile: space === 'srgb' || !icc ? null : icc, width: autoOrient.width, height: autoOrient.height }
   }
 
   open(assetId: string): Promise<EditOpened> {
     return this.#inTurn(async () => {
       const opened = await this.#opened(assetId)
       const small = await this.#small(assetId, opened.source)
-      return { edit: opened.edit, over: opened.over, base: opened.base, width: small.width, height: small.height }
+      return { edit: opened.edit, over: opened.over, base: opened.base, width: small.width, height: small.height, space: small.space }
     })
   }
 
@@ -130,17 +146,21 @@ export class Edits {
       if (opened.base !== base) throw new HttpError(409, CHANGED)
       const folder = this.#library.folderOf(assetId)
       if (folder === null) throw new HttpError(409, 'the photo is no longer in the library')
-      const drawn = await this.#draw(assetId, opened.source, edit)
+      const from = await this.#source(assetId, opened.source)
+      const drawn = await this.#draw(from, edit)
 
       const id = uuidv7()
       // Beside the photo under names the scanner ignores, then renamed into place.
       const picture = toAbs(this.#library.root, joinRel(folder, `.${id}.0.imagery-partial`))
       const recipe = toAbs(this.#library.root, joinRel(folder, `.${id}.1.imagery-partial`))
       try {
-        await sharp(drawn.pixels, { raw: { width: drawn.width, height: drawn.height, channels: 3 } }).jpeg({ quality: 92 }).toFile(picture)
-        // When and where it was taken, and with what, go with the edit; which way up it was held is in its pixels now.
+        const jpeg = await sharp(drawn.pixels, { raw: { width: drawn.width, height: drawn.height, channels: 3 } }).jpeg({ quality: 92 }).toBuffer()
+        await writeFile(picture, from.profile ? withProfile(jpeg, from.profile) : jpeg)
+        // When and where it was taken, and with what, go with the edit; which way up it was held is in its pixels
+        // now, and which colours its numbers are is the edit's to say, not the photo's it was made from.
+        const colours = from.profile ? 'Uncalibrated' : 'sRGB'
         await this.#processing.exiftool
-          .write(picture, {}, ['-TagsFromFile', toAbs(this.#library.root, opened.original.path), '-all:all', '-Orientation=', '-overwrite_original'])
+          .write(picture, {}, ['-TagsFromFile', toAbs(this.#library.root, opened.original.path), '-all:all', '-Orientation=', `-ColorSpace=${colours}`, '-overwrite_original'])
           .catch(() => {})
         await writeFile(recipe, writeKept({ edit, over: opened.over }, new Date()))
         const files = [
@@ -158,13 +178,22 @@ export class Edits {
     })
   }
 
-  /** The photo as the edit leaves it, its colours as sRGB bytes: all of it is the package's to draw, from the photo the way up it is seen. */
-  async #draw(assetId: string, source: FileRow, edit: PhotoEdit): Promise<Picture> {
-    const input = await this.#processing.decodable(toAbs(this.#library.root, source.path), assetId)
-    const photo = await sharp(input, { failOn: 'none' }).autoOrient().removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true })
+  /** The photo as the edit leaves it: all of it is the package's to draw, from the photo's bytes the way up it is seen. */
+  async #draw(from: Source, edit: PhotoEdit): Promise<Picture> {
+    const photo = await pixels(from).removeAlpha().raw().toBuffer({ resolveWithObject: true })
     if (photo.info.channels !== 3) throw new HttpError(415, "this kind of photo can't be edited here")
     return unhurried(rendered(photo.data, photo.info.width, photo.info.height, 3, edit))
   }
+}
+
+/**
+ * A photo's pixels in the colours its edit is worked in (packages/edit, profile.ts), a byte to
+ * each: sRGB's, or for a photo in Display P3 its own numbers, with the profile that says so on
+ * any picture made of them. Kept, the profile is also not applied: sharp converts by it otherwise.
+ */
+function pixels(from: Source): Sharp {
+  const image = sharp(from.input, { failOn: 'none' }).autoOrient().toColourspace('srgb')
+  return from.profile ? image.keepIccProfile() : image
 }
 
 /** Runs work that gives way between its steps, letting everything else the server does in between them. */

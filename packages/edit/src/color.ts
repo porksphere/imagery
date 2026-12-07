@@ -119,6 +119,8 @@ export function colorPlan(adjust: Record<string, number>): ColorPlan {
   let red = (1 + 0.22 * warmth) * (1 + 0.08 * tint)
   let green = (1 + 0.02 * warmth) * (1 - 0.16 * tint)
   let blue = (1 - 0.26 * warmth) * (1 + 0.08 * tint)
+  // How light a colour is, here and below, is weighed as sRGB's red, green and blue are. Display P3's weigh a few
+  // hundredths differently, and its numbers get the same sums: an edit is one arithmetic, whichever the colours.
   const grey = 0.2126 * red + 0.7152 * green + 0.0722 * blue
   red /= grey
   green /= grey
