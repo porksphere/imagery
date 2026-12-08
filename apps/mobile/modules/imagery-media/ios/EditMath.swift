@@ -193,8 +193,46 @@ enum EditMath {
     return root * root
   }
 
+  /// A photo's own curves, where they are not sRGB's (tones.ts): for red, green and blue, the
+  /// light each byte stands for, and the byte that stands for each of sRGB's tones.
+  struct Tones {
+    var light: [[Double]]
+    var byte: [[UInt8]]
+  }
+
+  private static let fine = 64
+
+  static func tones(from light: [[Double]]) -> Tones {
+    let count = 255 * fine + 1
+    var wanted = [Double](repeating: 0, count: count)
+    for j in 0..<count {
+      wanted[j] = decode(Double(j) / Double(count - 1))
+    }
+    var byte: [[UInt8]] = []
+    for (c, own) in light.enumerated() {
+      if let same = (0..<c).first(where: { light[$0] == own }) {
+        byte.append(byte[same])
+        continue
+      }
+      var out = [UInt8](repeating: 0, count: count)
+      var i = 0
+      for j in 0..<count {
+        let l = wanted[j]
+        while i < 255, own[i + 1] - l < l - own[i] {
+          i += 1
+        }
+        out[j] = UInt8(i)
+      }
+      byte.append(out)
+    }
+    return Tones(light: light, byte: byte)
+  }
+
   struct ColorPlan {
+    /// Red's 256 bytes as light, then green's, then blue's.
     var light: [Float]
+    /// The byte each tone is written as, a colour after another, where the photo's curves are not sRGB's.
+    var byte: [UInt8]?
     var lit: [Float]?
     var red: Double
     var green: Double
@@ -256,11 +294,13 @@ enum EditMath {
       .contains { (edit.adjust[$0] ?? 0) != 0 }
   }
 
-  static func colorPlan(_ edit: Edit) -> ColorPlan {
+  static func colorPlan(_ edit: Edit, _ tones: Tones? = nil) -> ColorPlan {
     let exposure = pow(2, edit.amount("exposure") * 1.5)
-    var light = [Float](repeating: 0, count: 256)
-    for i in 0..<256 {
-      light[i] = Float(decode(Double(i) / 255) * exposure)
+    var light = [Float](repeating: 0, count: 768)
+    for c in 0..<3 {
+      for i in 0..<256 {
+        light[c * 256 + i] = Float((tones?.light[c][i] ?? decode(Double(i) / 255)) * exposure)
+      }
     }
 
     let brilliance = edit.amount("brilliance")
@@ -312,6 +352,7 @@ enum EditMath {
 
     return ColorPlan(
       light: light,
+      byte: tones.map { $0.byte.flatMap { $0 } },
       lit: lit,
       red: red,
       green: green,
@@ -366,67 +407,80 @@ enum EditMath {
     let lighten = vignette < 0 ? -0.5 * vignette : 0
     let litTable = plan.lit ?? []
     let hasLit = plan.lit != nil
+    let byteTable = plan.byte ?? []
+    let hasByte = plan.byte != nil
+    let perColour = 255 * fine + 1
+    let lastByte = 255 * fine
+    let fineBy = Double(fine)
 
     plan.light.withUnsafeBufferPointer { light in
-      litTable.withUnsafeBufferPointer { lit in
-        plan.tone.withUnsafeBufferPointer { tone in
-          acrossTable.withUnsafeBufferPointer { across in
-            downTable.withUnsafeBufferPointer { down in
-              fallTable.withUnsafeBufferPointer { fall in
-                pieces(height, of: 64) { rows in
-                  for y in rows {
-                    let out = framed ? Double(down[y]) : 0
-                    var at = y * width * channels
-                    for x in 0..<width {
-                      var r = Double(light[Int(pixels[at])])
-                      var g = Double(light[Int(pixels[at + 1])])
-                      var b = Double(light[Int(pixels[at + 2])])
-                      if hasLit {
-                        let i = Int((0.2126 * r + 0.7152 * g + 0.0722 * b).squareRoot() * perLit + 0.5)
-                        let by = Double(lit[i > lastLit ? lastLit : i])
-                        r *= by
-                        g *= by
-                        b *= by
-                      }
-                      var i = Int((r * red).squareRoot() * perTone + 0.5)
-                      r = Double(tone[i > lastTone ? lastTone : i])
-                      i = Int((g * green).squareRoot() * perTone + 0.5)
-                      g = Double(tone[i > lastTone ? lastTone : i])
-                      i = Int((b * blue).squareRoot() * perTone + 0.5)
-                      b = Double(tone[i > lastTone ? lastTone : i])
-                      if chroma {
-                        let grey = 0.2126 * r + 0.7152 * g + 0.0722 * b
-                        var most = r > g ? r : g
-                        if b > most {
-                          most = b
-                        }
-                        var least = r < g ? r : g
-                        if b < least {
-                          least = b
-                        }
-                        let k = saturation * (1 + vibrance * (most > 0 ? 1 - (most - least) / most : 0))
-                        r = grey + (r - grey) * k
-                        g = grey + (g - grey) * k
-                        b = grey + (b - grey) * k
-                      }
-                      if framed {
-                        let t = Double(fall[Int((Double(across[x]) + out) * Double(edgeSize - 1) + 0.5)])
-                        if darken > 0 {
-                          let by = 1 - darken * t
+      byteTable.withUnsafeBufferPointer { byte in
+        litTable.withUnsafeBufferPointer { lit in
+          plan.tone.withUnsafeBufferPointer { tone in
+            acrossTable.withUnsafeBufferPointer { across in
+              downTable.withUnsafeBufferPointer { down in
+                fallTable.withUnsafeBufferPointer { fall in
+                  pieces(height, of: 64) { rows in
+                    for y in rows {
+                      let out = framed ? Double(down[y]) : 0
+                      var at = y * width * channels
+                      for x in 0..<width {
+                        var r = Double(light[Int(pixels[at])])
+                        var g = Double(light[256 + Int(pixels[at + 1])])
+                        var b = Double(light[512 + Int(pixels[at + 2])])
+                        if hasLit {
+                          let i = Int((0.2126 * r + 0.7152 * g + 0.0722 * b).squareRoot() * perLit + 0.5)
+                          let by = Double(lit[i > lastLit ? lastLit : i])
                           r *= by
                           g *= by
                           b *= by
-                        } else {
-                          let by = lighten * t
-                          r += (255 - r) * by
-                          g += (255 - g) * by
-                          b += (255 - b) * by
                         }
+                        var i = Int((r * red).squareRoot() * perTone + 0.5)
+                        r = Double(tone[i > lastTone ? lastTone : i])
+                        i = Int((g * green).squareRoot() * perTone + 0.5)
+                        g = Double(tone[i > lastTone ? lastTone : i])
+                        i = Int((b * blue).squareRoot() * perTone + 0.5)
+                        b = Double(tone[i > lastTone ? lastTone : i])
+                        if chroma {
+                          let grey = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                          var most = r > g ? r : g
+                          if b > most {
+                            most = b
+                          }
+                          var least = r < g ? r : g
+                          if b < least {
+                            least = b
+                          }
+                          let k = saturation * (1 + vibrance * (most > 0 ? 1 - (most - least) / most : 0))
+                          r = grey + (r - grey) * k
+                          g = grey + (g - grey) * k
+                          b = grey + (b - grey) * k
+                        }
+                        if framed {
+                          let t = Double(fall[Int((Double(across[x]) + out) * Double(edgeSize - 1) + 0.5)])
+                          if darken > 0 {
+                            let by = 1 - darken * t
+                            r *= by
+                            g *= by
+                            b *= by
+                          } else {
+                            let by = lighten * t
+                            r += (255 - r) * by
+                            g += (255 - g) * by
+                            b += (255 - b) * by
+                          }
+                        }
+                        if hasByte {
+                          pixels[at] = byte[r <= 0 ? 0 : r >= 255 ? lastByte : Int(r * fineBy + 0.5)]
+                          pixels[at + 1] = byte[perColour + (g <= 0 ? 0 : g >= 255 ? lastByte : Int(g * fineBy + 0.5))]
+                          pixels[at + 2] = byte[2 * perColour + (b <= 0 ? 0 : b >= 255 ? lastByte : Int(b * fineBy + 0.5))]
+                        } else {
+                          pixels[at] = r <= 0 ? 0 : r >= 255 ? 255 : UInt8(r + 0.5)
+                          pixels[at + 1] = g <= 0 ? 0 : g >= 255 ? 255 : UInt8(g + 0.5)
+                          pixels[at + 2] = b <= 0 ? 0 : b >= 255 ? 255 : UInt8(b + 0.5)
+                        }
+                        at += channels
                       }
-                      pixels[at] = r <= 0 ? 0 : r >= 255 ? 255 : UInt8(r + 0.5)
-                      pixels[at + 1] = g <= 0 ? 0 : g >= 255 ? 255 : UInt8(g + 0.5)
-                      pixels[at + 2] = b <= 0 ? 0 : b >= 255 ? 255 : UInt8(b + 0.5)
-                      at += channels
                     }
                   }
                 }
@@ -634,9 +688,9 @@ enum EditMath {
   }
 
   /// An edit's adjustments on a picture, in place (draw.ts).
-  static func draw(_ picture: Picture, _ edit: Edit, perPixel: Double, longSide: Double) {
+  static func draw(_ picture: Picture, _ edit: Edit, perPixel: Double, longSide: Double, tones: Tones? = nil) {
     if colors(edit) {
-      color(picture, colorPlan(edit))
+      color(picture, colorPlan(edit, tones))
     }
     refine(picture, edit, perPixel: perPixel, longSide: longSide)
   }
@@ -774,10 +828,10 @@ enum EditMath {
   }
 
   /// The photo as an edit leaves it (render.ts): `photo` is the photo the way up it is seen, its
-  /// colours sRGB's or its own Display P3's, and is worked over. A smaller copy is drawn as the
-  /// photo will look at that size: `perPixel` is how many of its pixels one of the photo's is
-  /// drawn on, and `longSide` the photo's own longer side.
-  static func rendered(_ photo: Picture, _ edit: Edit, perPixel: Double = 1, longSide: Double? = nil) -> Picture {
+  /// colours sRGB's or the photo's own, with `tones` its own curves where they are not sRGB's, and
+  /// is worked over. A smaller copy is drawn as the photo will look at that size: `perPixel` is how
+  /// many of its pixels one of the photo's is drawn on, and `longSide` the photo's own longer side.
+  static func rendered(_ photo: Picture, _ edit: Edit, perPixel: Double = 1, longSide: Double? = nil, tones: Tones? = nil) -> Picture {
     let longSide = longSide ?? Double(max(photo.width, photo.height))
     let whole = turned(photo, turns: edit.turns, flip: edit.flip)
     let width = Double(whole.width)
@@ -800,16 +854,11 @@ enum EditMath {
     } else {
       picture = cutTurned(whole, crop, angle, Int(max(1, round(crop.width))), Int(max(1, round(crop.height))))
     }
-    draw(picture, edit, perPixel: perPixel, longSide: longSide)
+    draw(picture, edit, perPixel: perPixel, longSide: longSide, tones: tones)
     return picture
   }
 
-  // MARK: Which colours an edit is worked in (profile.ts)
-
-  enum Space: String {
-    case srgb
-    case displayP3 = "display-p3"
-  }
+  // MARK: Whose colours an edit is worked in (profile.ts)
 
   private static let p3Colours = [[33759, 15807, -69], [19135, 45367, 2745], [10296, 4363, 51385]]
   private static let srgbColours = [[28578, 14581, 912], [25241, 46981, 6362], [9376, 3972, 46799]]
@@ -819,10 +868,11 @@ enum EditMath {
   private static let close = 131
   private static let formula = [1, 3, 4, 5, 7]
 
-  /// What a profile says of its colours: its red, green and blue, and whether all three are on
-  /// sRGB's curve.
+  /// What a profile says of its colours: its red, green and blue, where the curve of each is
+  /// kept, and whether all three are sRGB's curve.
   private struct Said {
     var colours: [[Int]]
+    var curves: [Int]
     var curved: Bool
   }
 
@@ -884,6 +934,7 @@ enum EditMath {
     }
     let names = ["rXYZ", "gXYZ", "bXYZ", "rTRC", "gTRC", "bTRC"]
     var colours = [[Int]](repeating: [], count: 3)
+    var curves = [0, 0, 0]
     var curved = true
     var found = 0
     for t in 0..<number(128) {
@@ -905,31 +956,84 @@ enum EditMath {
           return nil
         }
         curved = curved && srgbs
+        curves[which - 3] = from
       }
       found |= 1 << which
     }
-    return found == 63 ? Said(colours: colours, curved: curved) : nil
+    return found == 63 ? Said(colours: colours, curves: curves, curved: curved) : nil
   }
 
   private static func alike(_ colours: [[Int]], _ wanted: [[Int]]) -> Bool {
     (0..<3).allSatisfy { i in (0..<3).allSatisfy { abs(colours[i][$0] - wanted[i][$0]) <= near } }
   }
 
-  /// Whether an ICC colour profile is Display P3's, by its three colours and its curve: a photo in
-  /// it is edited on its own numbers.
-  static func isDisplayP3(_ profile: [UInt8]) -> Bool {
-    guard let said = said(profile) else {
-      return false
+  /// The light each of a colour's 256 bytes stands for, from 0 to 1, on the curve a profile keeps
+  /// at `from`, which `said` has found whole: a formula of the format's, a table read between its
+  /// entries, a table of one for a plain power, or of none for a straight line.
+  private static func light(on profile: [UInt8], at from: Int) -> [Double] {
+    func number(_ i: Int) -> Int {
+      Int(profile[i]) << 24 | Int(profile[i + 1]) << 16 | Int(profile[i + 2]) << 8 | Int(profile[i + 3])
     }
-    return said.curved && alike(said.colours, p3Colours)
+    func given(_ n: Int) -> Double {
+      let i = from + 12 + n * 4
+      return Double(profile[i] >= 128 ? number(i) - 4_294_967_296 : number(i)) / 65536
+    }
+    func entry(_ n: Int) -> Int {
+      Int(profile[from + 12 + n * 2]) * 256 + Int(profile[from + 13 + n * 2])
+    }
+    let formula = profile[from] == 0x70
+    let kind = Int(profile[from + 8]) * 256 + Int(profile[from + 9])
+    let entries = formula ? 0 : number(from + 8)
+    var light = [Double](repeating: 0, count: 256)
+    for i in 0..<256 {
+      let x = Double(i) / 255
+      var y: Double
+      if formula {
+        let power = given(0)
+        if kind == 0 {
+          y = pow(x, power)
+        } else {
+          let s = given(1) * x + given(2)
+          if kind == 1 {
+            y = s >= 0 ? pow(s, power) : 0
+          } else if kind == 2 {
+            y = (s >= 0 ? pow(s, power) : 0) + given(3)
+          } else if x >= given(4) {
+            y = kind == 4 ? pow(s, power) + given(5) : pow(s, power)
+          } else {
+            y = kind == 4 ? given(3) * x + given(6) : given(3) * x
+          }
+        }
+      } else if entries == 0 {
+        y = x
+      } else if entries == 1 {
+        y = pow(x, Double(entry(0)) / 256)
+      } else {
+        let at = Double(i * (entries - 1)) / 255
+        let before = min(entries - 2, Int(at))
+        y = (Double(entry(before)) + Double(entry(before + 1) - entry(before)) * (at - Double(before))) / 65535
+      }
+      light[i] = !(y > 0) ? 0 : y >= 1 ? 1 : y
+    }
+    return light
   }
 
-  /// The colours a photo with this profile has its edit worked in: Display P3 for one whose red,
-  /// green and blue are not sRGB's, which is brought into it unless it is in it already.
-  static func space(of profile: [UInt8]?) -> Space {
+  /// A photo's own colours, as an edit of it keeps them: whether they are Display P3's on sRGB's
+  /// curve, which is what the camera takes, and its curves where they are not sRGB's.
+  struct Colours {
+    var displayP3: Bool
+    var tones: Tones?
+  }
+
+  /// What a photo with this profile has its edit worked in: its own colours, or nothing for one
+  /// that is edited in sRGB, which is any whose colours are sRGB's or whose profile can't be read.
+  static func colours(of profile: [UInt8]?) -> Colours? {
     guard let profile, let said = said(profile), !alike(said.colours, srgbColours) else {
-      return .srgb
+      return nil
     }
-    return .displayP3
+    return Colours(
+      displayP3: said.curved && alike(said.colours, p3Colours),
+      tones: said.curved ? nil : tones(from: said.curves.map { light(on: profile, at: $0) })
+    )
   }
 }

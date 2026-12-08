@@ -4,6 +4,7 @@ import { cropRect, cutTurned, cutUpright } from './frame.ts'
 import { cropOf, movedInside, radians } from './geometry.ts'
 import { round } from './maths.ts'
 import type { PhotoEdit } from './recipe.ts'
+import type { Tones } from './tones.ts'
 
 export interface Picture {
   pixels: Pixels
@@ -33,8 +34,9 @@ export function turnedPhoto(photo: Pixels, width: number, height: number, channe
 /**
  * The photo as an edit leaves it, and the whole of what an edit means: the same edit of the same
  * pixels is the same picture wherever it is drawn (`vectors.json` holds each renderer to it, the
- * iPhone's among them). `photo` is the photo the way up it is seen, its colours sRGB's or
- * Display P3's (`profile.ts`), and is worked over: the picture handed back may be made of it.
+ * iPhone's among them). `photo` is the photo the way up it is seen, its colours sRGB's or the
+ * photo's own (`profile.ts`), with `tones` its own curves where they are not sRGB's. It is worked
+ * over: the picture handed back may be made of it.
  *
  * A smaller copy is drawn as the photo will look at that size: `perPixel` is how many of its
  * pixels one of the photo's is drawn on, and `longSide` the photo's own longer side.
@@ -49,6 +51,7 @@ export function* rendered(
   edit: PhotoEdit,
   perPixel = 1,
   longSide = Math.max(width, height),
+  tones: Tones | null = null,
 ): Generator<void, Picture> {
   const turned = turnedPhoto(photo, width, height, channels, edit.turns, edit.flip)
   const bounds = { width: turned.width, height: turned.height }
@@ -64,6 +67,6 @@ export function* rendered(
     picture = { pixels: new Uint8Array(w * h * channels), width: w, height: h }
     yield* cutTurned(turned.pixels, bounds.width, bounds.height, channels, crop, angle, picture.pixels, w, h)
   }
-  yield* draw(picture.pixels, picture.width, picture.height, channels, edit.adjust, perPixel, longSide)
+  yield* draw(picture.pixels, picture.width, picture.height, channels, edit.adjust, perPixel, longSide, tones)
   return picture
 }

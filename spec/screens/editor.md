@@ -79,16 +79,19 @@ adjustment, the crop, the tilt, the turns and the flip are one arithmetic, writt
 must make byte for byte (docs/ARCHITECTURE.md → Where the app is now). It is the same pixels in
 that are the same pixels out; where the two still part is the first group under *Limits, for now*.
 
-An edit is worked in sRGB where the photo's colours are sRGB's, and in Display P3 where they are
-anything else, on both. A photo in Display P3, which is what an iPhone takes, is edited on its own
-numbers and saved with its own colour profile: its reds and greens more vivid than sRGB holds come
-through the edit as they were taken. A photo in any other space (Adobe RGB from a camera, ProPhoto
-from a raw converter, a scanner's or a screen's own) is brought into Display P3 first and its edit
-saved in Display P3. No space is supported one at a time: a photo's profile describes its own
-colours, and the colour management each platform already has reads every kind there is (LittleCMS
-on the server, ColorSync on the iPhone). Display P3 has sRGB's curve, so the arithmetic is the same
-on either. Which of the three a photo is is read off its profile by one rule, of its three colours
-and its curve, written twice as the arithmetic is and held by the same file.
+A photo keeps its own colour space through an edit, on both. One whose colours are sRGB's is
+edited in sRGB. Any other (Display P3, which is what an iPhone takes; Adobe RGB from a camera;
+ProPhoto or Rec. 2020 from a raw converter; a screen's own) is edited on its own numbers and
+saved with the colour profile it came with: what was more vivid than sRGB or Display P3 holds
+comes through the edit as it was taken, and whatever shows the edit reads it by the same profile
+as the photo. No space is supported one at a time: the profile says what the photo's three colours
+are and what curve its numbers are on, and the arithmetic takes each number for the light that
+curve says and writes the result back on it. Which a photo is is read off its profile by one rule,
+written twice as the arithmetic is and held by the same file.
+
+Only the screen is given other colours. An iPhone shows the photo by its own profile, as it shows
+any picture. A browser's canvas works in Display P3 at the widest, so the web's editor brings the
+picture it shows, and only that, into Display P3 (or sRGB, in a browser that offers no more).
 
 ## Limits, for now
 
@@ -105,14 +108,26 @@ Where the same edit is not yet the same photo:
   iPhone one half that while a control moves), as the photo will look at that size, so a tight
   crop looks softer than the photo saved from the full original will. On the web the crop and the
   tilt of that copy are cut by the browser's own drawing, and an edge can sit a pixel from where
-  the saved photo has it; the colours are the arithmetic's on both. A browser whose canvas is
-  only ever sRGB shows a photo edited in Display P3 duller while it is edited than the photo
-  saved is.
-- **A photo brought into Display P3 is brought there by each platform's own colour management.**
-  For a photo in Adobe RGB, ProPhoto or any space but sRGB and Display P3, the numbers the
-  arithmetic starts from are LittleCMS's on the server and ColorSync's on the iPhone. The two can
-  differ by a level, and by more in a colour Display P3 has no room for, which each cuts down in
-  its own way.
+  the saved photo has it; the colours are the arithmetic's on both.
+- **The web's editor shows no more colour than its canvas has.** That is Display P3, or sRGB in
+  a browser that offers no more. A colour of the photo's past it (ProPhoto's and Rec. 2020's most
+  vivid, a few of Adobe RGB's greens) is shown as the nearest the canvas has, cut off and not
+  eased in, while it is edited; the photo saved has it whole.
+- **A slider is not the same step in every colour space.** The sums are the same on any three
+  colours, so in a wider space the same Saturation, Vibrance or Warmth moves a colour further.
+  Measured on Saturation at 50 against the same picture in sRGB, the difference is about a sixth
+  of the slider's whole effect in Display P3 or Adobe RGB, and a third in ProPhoto. The same edit
+  of the same file is still the same picture everywhere; the same edit of two exports of one
+  scene, in two spaces, is not.
+- **A photo whose profile is not three colours and a curve for each is still edited in sRGB**
+  (a scanner's or a printer's table of colours, a grey or a CMYK picture): each platform's own
+  colour management brings it there, LittleCMS on the server and ColorSync on the iPhone, which
+  can differ by a level and cut down what sRGB has no room for each in its own way. So is one
+  the iPhone can't draw into the colours of, which it brings into Display P3.
+- **An edit is eight bits a colour.** A photo with sixteen is worked at eight and saved as a
+  JPEG, and in a space as wide as ProPhoto eight bits are coarser steps than in sRGB: a smooth
+  sky can band where the original doesn't. On an unusual curve where several of the darkest
+  bytes stand for one light (a coarse table, a cinema curve), those come back as the lowest.
 - **Each editor opens only its own edits with their controls.** An edit made on the iPhone opens
   on the web as a picture to edit over, and the other way: the iPhone keeps its edit in the photo
   library's adjustment data, which the server doesn't read, and the web's edit isn't written into
@@ -137,14 +152,11 @@ What is not built:
 - **A Live Photo's video.** Edited on the iPhone, a Live Photo is saved as a still until it is
   reverted; on the web its video is left as it was taken.
 - **An HDR photo's extra range**, which is not kept in the edit.
-- **Colour past Display P3.** An edit is worked in Display P3 at the widest, which is the widest
-  a browser's canvas offers: the most vivid colours of a photo in ProPhoto or Rec. 2020, and a
-  few of Adobe RGB's greens, are cut down to the nearest Display P3 holds; the original keeps
-  them. Such a photo is also slower on the server, which brings its colours over at full
-  precision: some three seconds more to save one of 24 megapixels.
-- **Wide colour on a phone.** Editing in Display P3 was tried on the server and in Chromium, with
-  photos made in Display P3, Adobe RGB and ProPhoto, and the numbers checked against the sums
-  done by hand; on the iPhone it is compiled and has not been on a phone.
+- **Wide colour on a phone.** Keeping a photo's own colours was tried on the server and in
+  Chromium, with photos made in Display P3 and Adobe RGB and the numbers checked against the
+  sums done by hand, and the arithmetic's Swift makes the same bytes as the TypeScript for every
+  profile in the file of pictures; the iPhone's reading of a photo into its own colour space and
+  its saving with that profile are compiled and have not been on a phone.
 - **Videos**, on both. **A RAW**, on the web. **A photo only on the server**, from the iPhone.
   Someone else's photo, and one in the trash, are not the editor's to change.
 

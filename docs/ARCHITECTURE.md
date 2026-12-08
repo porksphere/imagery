@@ -487,23 +487,30 @@ keep them alike:
   fails either.
 
 Which colours the bytes are in is the photo's to say, and every renderer reads it alike
-(`profile.ts`, and `space(of:)` in the Swift, held by the same file): sRGB for a photo whose
-colour profile gives sRGB's red, green and blue, or that has no profile, and Display P3 for any
-other. Display P3 has sRGB's curve and only more vivid reds, greens and blues, so the arithmetic
-does to its numbers what it does to sRGB's. A photo whose profile is Display P3's, by its three
-colours and its curve, whoever wrote it, is what a phone takes: it is edited on its own numbers
-and its edit saved with its own profile, and nothing of its colour is lost. A photo in any other
-space (Adobe RGB, ProPhoto, a scanner's or a screen's own) is brought into Display P3 by the
-colour management each platform already has, which reads every form a profile takes, so no space
-is supported one at a time: LittleCMS inside libvips on the server, ColorSync on the iPhone. It
-is Display P3 they are brought into, and nothing wider, because that is the widest a browser's
-canvas works in. The server reads a Display P3 photo without applying its profile, and any other
-wide one through XYZ into Display P3 (sharp's own way to another profile is through sRGB, which
-would cut its colours down first), and writes the profile into the JPEG it saves; the browser
-asks for a Display P3 canvas, which hands the picture over in Display P3's numbers; the iPhone
-draws into the photo's own colour space, or into Display P3. A profile the rule reads and the
-platform's colour management won't leaves the photo taken for sRGB, as one with a broken
-profile always was.
+(`profile.ts`, and `colours(of:)` in the Swift, held by the same file): sRGB for a photo whose
+colour profile gives sRGB's red, green and blue, that has no profile, or whose profile is not
+three colours and a curve for each; and the photo's own for any other (Display P3, which is
+what a phone takes, Adobe RGB, ProPhoto, Rec. 2020, a screen's own). Such a photo is edited on
+its own numbers and its edit saved with the profile it came with, byte for byte on the server,
+so nothing of its colour is lost and no colour management stands between the photo and its
+edit. The arithmetic is sRGB's sums whatever the three colours are; what it must know is the
+curve, since its sums are of light. Where the profile's curve is sRGB's, as Display P3's is,
+nothing changes. Where it is not (Adobe RGB's plain power, ProPhoto's 1.8, Rec. 2020's, a table)
+the profile's curve is read into two tables (`tones.ts`): the light each of a colour's 256 bytes
+stands for, which the arithmetic starts from, and the byte nearest each of sRGB's tones in 64ths,
+which it ends on. They are part of the one arithmetic, made from sums in a set order on both
+sides, and the file of pictures holds each profile's tables and edits drawn through them.
+
+Only a screen is given other colours than the photo's. The iPhone labels what it draws with the
+photo's own colour space and ColorSync shows it. A browser's canvas works in sRGB or Display P3
+and nothing else, so for a photo in neither the server hands the editor the photo's own numbers
+as a picture with no profile, which a browser passes through untouched, and the profile beside
+it (`own` of `EditOpened`); the editor draws the edit on those numbers and then brings what it
+shows, and only that, into the canvas's colours (`screen.ts`: off the photo's curve, across by
+its three colours and the screen's, onto sRGB's curve, cut off where the screen has no such
+colour). A photo in Display P3 is drawn on a Display P3 canvas as it is. A photo edited in sRGB
+is brought there by the platform's colour management, as it always was: LittleCMS inside libvips
+on the server, ColorSync on the iPhone.
 
 Nothing an edit draws is read off the picture, so an edit is all there is to keep of it. An Auto
 that set the photo's black, white and middle from its tones was built on this and taken out: it

@@ -10893,6 +10893,9 @@
                         "srgb",
                         "display-p3"
                       ]
+                    },
+                    "own": {
+                      "type": "string"
                     }
                   },
                   "required": [

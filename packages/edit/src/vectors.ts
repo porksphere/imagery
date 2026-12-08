@@ -1,8 +1,9 @@
 import { finish } from './draw.ts'
 import { cos, exp, ln, pow, sin } from './maths.ts'
-import { type EditSpace, isDisplayP3, spaceOf } from './profile.ts'
+import { coloursOf } from './profile.ts'
 import { NEUTRAL, type PhotoEdit } from './recipe.ts'
 import { rendered } from './render.ts'
+import type { Tones } from './tones.ts'
 
 /**
  * What every renderer of an edit is held to (`vectors.json`): small pictures, edits of them, and
@@ -17,15 +18,18 @@ export interface Vectors {
    */
   maths: { of: string; at: string[]; bits: string }[]
   /**
-   * Colour profiles as base64, and for a photo in each, which colours its edit is worked in, and
-   * whether it is Display P3 already and edited on its own numbers.
+   * Colour profiles as base64, and for a photo in each: whether its edit is worked in its `own`
+   * colours and not in sRGB, whether those are Display P3's as a screen takes them, and where its
+   * curves are not sRGB's, the `sumOfTones` of what they were read as.
    */
-  profiles: { name: string; bytes: string; space: EditSpace; displayP3: boolean }[]
+  profiles: { name: string; bytes: string; own: boolean; displayP3: boolean; tones?: string }[]
   /** Each picture's pixels as base64, three bytes to a pixel. */
   pictures: Record<string, { width: number; height: number; pixels: string }>
   cases: {
     name: string
     picture: string
+    /** The profile, by its name above, whose curves the picture's bytes are on; sRGB's without one. */
+    profile?: string
     edit: PhotoEdit
     perPixel: number
     longSide: number
@@ -52,6 +56,20 @@ export function sumOf(pixels: ArrayLike<number>, channels: number): string {
   let sum = 0x811c9dc5
   for (let at = 0; at < pixels.length; at += channels) {
     for (let c = 0; c < 3; c++) sum = Math.imul(sum ^ pixels[at + c]!, 0x01000193) >>> 0
+  }
+  return sum.toString(16).padStart(8, '0')
+}
+
+/** A photo's curves summed up the same way: for each colour, the light of every byte as the eight bytes of a double, then the byte of every tone. */
+export function sumOfTones(tones: Tones): string {
+  let sum = 0x811c9dc5
+  const eight = new DataView(new ArrayBuffer(8))
+  for (let c = 0; c < 3; c++) {
+    for (const light of tones.light[c]!) {
+      eight.setFloat64(0, light)
+      for (let n = 0; n < 8; n++) sum = Math.imul(sum ^ eight.getUint8(n), 0x01000193) >>> 0
+    }
+    for (const byte of tones.byte[c]!) sum = Math.imul(sum ^ byte, 0x01000193) >>> 0
   }
   return sum.toString(16).padStart(8, '0')
 }
@@ -170,12 +188,14 @@ const SRGB_CURVE = [157286, 62119, 3417, 5072, 2651]
 const TV_CURVE = [145636, 59616, 5920, 14564, 5308]
 const srgbCurve = (x: number) => (x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4))
 
-/** The least of a colour profile that says what its red, green and blue are, and the one curve all three are on. */
-function profile(space: string, colours: Colours, curve: Uint8Array | null = formula(3, SRGB_CURVE)): Uint8Array {
-  const names = [...Object.keys(colours), ...(curve ? ['rTRC', 'gTRC', 'bTRC'] : [])]
+/** The least of a colour profile that says what its red, green and blue are, and the curve all three are on, or one for each. */
+function profile(space: string, colours: Colours, curve: Uint8Array | Uint8Array[] | null = formula(3, SRGB_CURVE)): Uint8Array {
+  const curves = curve === null ? [] : Array.isArray(curve) ? curve : [curve]
+  const names = [...Object.keys(colours), ...(curves.length ? ['rTRC', 'gTRC', 'bTRC'] : [])]
   const held = 132 + names.length * 12
   const curveAt = held + Object.keys(colours).length * 20
-  const bytes = new Uint8Array(curveAt + (curve?.length ?? 0))
+  const starts = curves.map((_, n) => curveAt + curves.slice(0, n).reduce((sum, before) => sum + before.length, 0))
+  const bytes = new Uint8Array(curveAt + curves.reduce((sum, each) => sum + each.length, 0))
   bytes.set(number(bytes.length), 0)
   bytes.set(four(space), 16)
   bytes.set(four('acsp'), 36)
@@ -183,11 +203,12 @@ function profile(space: string, colours: Colours, curve: Uint8Array | null = for
   names.forEach((name, i) => {
     const entry = 132 + i * 12
     const colour = colours[name]
-    const from = colour ? held + i * 20 : curveAt
-    bytes.set([...four(name), ...number(from), ...number(colour ? 20 : curve!.length)], entry)
+    const which = Math.min(curves.length - 1, i - Object.keys(colours).length)
+    const from = colour ? held + i * 20 : starts[which]!
+    bytes.set([...four(name), ...number(from), ...number(colour ? 20 : curves[which]!.length)], entry)
     if (colour) bytes.set([...four('XYZ '), 0, 0, 0, 0, ...colour.flatMap(number)], from)
   })
-  if (curve) bytes.set(curve, curveAt)
+  curves.forEach((each, n) => bytes.set(each, starts[n]!))
   return bytes
 }
 
@@ -223,6 +244,8 @@ function profiles(): [string, Uint8Array][] {
     ['Adobe RGB', profile('RGB ', ADOBE_RGB, table([563]))],
     ['ProPhoto', profile('RGB ', PROPHOTO, table([461]))],
     ['Rec. 2020', profile('RGB ', REC_2020, formula(3, TV_CURVE))],
+    ["Adobe RGB's colours, each on a curve of its own", profile('RGB ', ADOBE_RGB, [table([461]), formula(4, [...TV_CURVE, 300, 200]), tableOf(32, (x) => pow(x, 2.2))])],
+    ["Adobe RGB's colours on a curve that starts late", profile('RGB ', ADOBE_RGB, formula(1, [144179, 72000, -6464]))],
     ["Display P3's colours on a plain power of 2.2", p3(table([563]))],
     ["Display P3's colours on a table of that power", p3(tableOf(1023, (x) => pow(x, 2.2)))],
     ["Display P3's colours on a formula of that power", p3(formula(3, [144179, ...SRGB_CURVE.slice(1)]))],
@@ -260,13 +283,15 @@ export function vectors(): Vectors {
   }
 
   const cases: Vectors['cases'] = []
-  const add = (name: string, of: keyof typeof pictures, what: Partial<PhotoEdit>, more: { perPixel?: number; longSide?: number } = {}) => {
+  const held = profiles()
+  const add = (name: string, of: keyof typeof pictures, what: Partial<PhotoEdit>, more: { perPixel?: number; longSide?: number; profile?: string } = {}) => {
     const from = pictures[of]
     const perPixel = more.perPixel ?? 1
     const longSide = more.longSide ?? Math.max(from.width, from.height)
-    const made = finish(rendered(from.pixels.slice(), from.width, from.height, 3, edit(what), perPixel, longSide))
+    const tones = more.profile ? coloursOf(held.find(([named]) => named === more.profile)![1])!.tones : null
+    const made = finish(rendered(from.pixels.slice(), from.width, from.height, 3, edit(what), perPixel, longSide, tones))
     const kept = of === 'wide' ? { sum: sumOf(made.pixels, 3) } : { pixels: base64(Uint8Array.from(made.pixels)) }
-    cases.push({ name, picture: of, edit: edit(what), perPixel, longSide, width: made.width, height: made.height, ...kept })
+    cases.push({ name, picture: of, ...(more.profile ? { profile: more.profile } : {}), edit: edit(what), perPixel, longSide, width: made.width, height: made.height, ...kept })
   }
 
   add('nothing set', 'tones', {})
@@ -333,6 +358,21 @@ export function vectors(): Vectors {
   add('a wide picture, flipped, turned over and cropped', 'wide', { adjust: { ...everything, ...detail }, flip: true, turns: 2, crop: { x: 0.45, y: 0.55, width: 0.95, height: 0.9 } }, { perPixel: 2 })
   add('a wide picture, turned the other way', 'wide', { adjust: detail, turns: 3, straighten: -3.5 }, { longSide: 1200 })
 
+  // The same arithmetic on bytes that are on other curves than sRGB's: the photo's own, read from its profile.
+  const lighter = { exposure: 40, shadows: 50, highlights: -30, brightness: 20, contrast: 25 }
+  for (const on of ['Adobe RGB', 'ProPhoto', 'Rec. 2020', "Display P3's colours on a straight line", "Display P3's colours on a table of that power"]) {
+    add(`${on}: lighter`, 'tones', { adjust: lighter }, { profile: on })
+    add(`${on}: coloured`, 'tones', { adjust: everything }, { profile: on })
+  }
+  add('Adobe RGB: saturation down', 'tones', { adjust: { saturation: -100 } }, { profile: 'Adobe RGB' })
+  add('Adobe RGB: one small change', 'tones', { adjust: { vibrance: 1 } }, { profile: 'Adobe RGB' })
+  add('ProPhoto: everything at once', 'scene', { adjust: { ...everything, ...detail }, flip: true, turns: 1, straighten: 4.5, crop: { x: 0.5, y: 0.5, width: 0.75, height: 0.7 } }, { longSide: 4032, profile: 'ProPhoto' })
+  add('ProPhoto: only the detail, which leaves its bytes where they are', 'grain', { adjust: detail }, { profile: 'ProPhoto' })
+  add('a curve for each colour: coloured', 'tones', { adjust: everything }, { profile: "Adobe RGB's colours, each on a curve of its own" })
+  add('a curve for each colour: a wide picture', 'wide', { adjust: { ...everything, ...detail } }, { longSide: 3000, profile: "Adobe RGB's colours, each on a curve of its own" })
+  add('a curve that starts late: lighter', 'tones', { adjust: lighter }, { profile: "Adobe RGB's colours on a curve that starts late" })
+  add('a curve that starts late: darker', 'tones', { adjust: { exposure: -60, blackPoint: 40 } }, { profile: "Adobe RGB's colours on a curve that starts late" })
+
   const maths: Vectors['maths'] = []
   const said = (of: string, fn: (...at: number[]) => number, ...at: number[]) => maths.push({ of, at: at.map(bits), bits: bits(fn(...at)) })
   for (const x of [1e-6, 0.0031308, 0.04045, 0.18, 0.5, 0.7071067811865476, 1, 1.4142135623730951, 2, 3.999, 255]) said('ln', ln, x)
@@ -346,7 +386,10 @@ export function vectors(): Vectors {
   return {
     about: 'What an edit draws, for every renderer to reproduce byte for byte. Made by packages/edit (bun run --filter @imagery/edit vectors); not to be changed by hand.',
     maths,
-    profiles: profiles().map(([name, bytes]) => ({ name, bytes: base64(bytes), space: spaceOf(bytes), displayP3: isDisplayP3(bytes) })),
+    profiles: held.map(([name, bytes]) => {
+      const colours = coloursOf(bytes)
+      return { name, bytes: base64(bytes), own: colours !== null, displayP3: colours?.displayP3 ?? false, ...(colours?.tones ? { tones: sumOfTones(colours.tones) } : {}) }
+    }),
     pictures: Object.fromEntries(Object.entries(pictures).map(([name, p]) => [name, { width: p.width, height: p.height, pixels: base64(p.pixels) }])),
     cases,
   }

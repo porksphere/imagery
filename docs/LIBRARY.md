@@ -390,10 +390,9 @@ is what is shown, and the original stays beside it to go back to. Built on the s
   (`PUT /api/assets/:id/edit`), and the server draws that from the original at its full size, the
   way up it is seen, and files the JPEG as the photo's edit just as an uploaded edit is filed: a
   later one replaces the one before, which waits in the trash. The original's date, camera and
-  place are copied onto it. Its colours are sRGB where the photo's are, and Display P3 otherwise,
-  with the colour profile that says so: the photo's own numbers where it is in Display P3, and
-  brought into it where it is in any other space. One photo is drawn at a time, since a photo is
-  held whole in memory while it is.
+  place are copied onto it. Its colours are the photo's: sRGB where the photo's are, and
+  otherwise the photo's own numbers under the colour profile the photo came with, whichever
+  space that is. One photo is drawn at a time, since a photo is held whole in memory while it is.
 - **What the controls were set to is kept in the adjustments file** (`IMG_1234.AAE`), in Apple's
   form under a name of Imagery's own (`com.porksphere.imagery.edit.server`). So the editor opens
   on an edit as it was left and draws from the original again, even after the database is
@@ -414,6 +413,9 @@ is what is shown, and the original stays beside it to go back to. Built on the s
   saves with (`packages/edit`), on a copy 2048 pixels long that the server hands it
   (`GET /api/assets/:id/edit/source`). The crop and the tilt are cut by the browser's drawing
   there and by the package's on the server, so an edge can differ by a pixel; the colours don't.
+  For a photo in a colour space a browser's canvas doesn't work in, that copy is the photo's own
+  numbers with no profile and the profile comes beside it, so the browser edits the numbers the
+  server will and converts only what it shows.
 - **Not edited here yet:** a video, a RAW (its own data is not what is shown of it), and someone
   else's photo, which is theirs to edit. A phone that holds the photo keeps showing its own copy:
   the web's edit isn't written into its photo library, as a revert on the web isn't, and the phone

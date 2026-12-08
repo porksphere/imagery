@@ -2,6 +2,7 @@ import { api } from '@imagery/contracts'
 import {
   ADJUSTMENTS,
   carried,
+  coloursOf,
   conformed,
   type Crop,
   cropIn,
@@ -17,18 +18,22 @@ import {
   isNeutral,
   movedInside,
   NEUTRAL,
+  type PhotoColours,
   type PhotoEdit,
   radians,
   readEdit,
   resized,
   rotated,
   sameEdit,
+  type Screen,
+  screenFor,
   type Shape,
   shapeAspect,
   type ShapeName,
   SHAPES,
   shapeStands,
   shapeTitle,
+  show,
   shrunkToFit,
   signed,
   type Size,
@@ -55,8 +60,10 @@ interface Opened {
   photo: Size
   /** The photo small enough to draw as a slider moves. */
   picture: HTMLImageElement
-  /** The colours the picture's numbers are in, which the edit is worked in and the canvas shows. */
+  /** The colours the canvas shows the edit in. */
   space: EditSpace
+  /** The photo's own colours, where the picture's numbers are in those and not in `space`: the edit is worked on them as they are. */
+  colours: PhotoColours | null
 }
 
 type Mode = 'adjust' | 'crop'
@@ -83,6 +90,13 @@ const HANDLES: [number, number][] = [
 
 /** A canvas keeps the colours it was first asked for, so there is one to work on for each. */
 const scratch: Partial<Record<EditSpace, HTMLCanvasElement>> = {}
+const screens = new WeakMap<PhotoColours, Partial<Record<EditSpace, Screen>>>()
+
+function screenOf(colours: PhotoColours, space: EditSpace): Screen {
+  const made = screens.get(colours) ?? {}
+  screens.set(colours, made)
+  return (made[space] ??= screenFor(colours, space))
+}
 
 /**
  * Draws the photo as an edit leaves it, `perPixel` of the canvas's pixels to one of the whole
@@ -90,16 +104,18 @@ const scratch: Partial<Record<EditSpace, HTMLCanvasElement>> = {}
  * left half done for a newer one.
  */
 function* painting(canvas: HTMLCanvasElement, opened: Opened, edit: PhotoEdit, perPixel: number): Generator<void> {
-  const { photo, picture, space } = opened
+  const { photo, picture, space, colours } = opened
   const bounds = turnedSize(photo, edit.turns)
   const crop = cropIn(edit, photo)
   const width = Math.max(1, Math.round(crop.width * perPixel))
   const height = Math.max(1, Math.round(crop.height * perPixel))
-  const work = (scratch[space] ??= document.createElement('canvas'))
+  // A picture in the photo's own colours carries no profile, and a canvas in sRGB hands such numbers over as they are.
+  const worked = colours ? 'srgb' : space
+  const work = (scratch[worked] ??= document.createElement('canvas'))
   work.width = width
   work.height = height
   // A browser that has only sRGB to give hands the picture over in that, and the edit is seen narrowed until it is saved.
-  const ctx = work.getContext('2d', { willReadFrequently: true, colorSpace: space })
+  const ctx = work.getContext('2d', { willReadFrequently: true, colorSpace: worked })
   const shown = canvas.getContext('2d', { colorSpace: space })
   if (!ctx || !shown) return
   ctx.imageSmoothingQuality = 'high'
@@ -111,10 +127,17 @@ function* painting(canvas: HTMLCanvasElement, opened: Opened, edit: PhotoEdit, p
   if (edit.flip) ctx.scale(-1, 1)
   ctx.drawImage(picture, -photo.width / 2, -photo.height / 2, photo.width, photo.height)
   const data = ctx.getImageData(0, 0, width, height)
-  yield* draw(data.data, width, height, 4, edit.adjust, perPixel, Math.max(photo.width, photo.height))
+  yield* draw(data.data, width, height, 4, edit.adjust, perPixel, Math.max(photo.width, photo.height), colours?.tones ?? null)
+  let seen = data
+  if (colours) {
+    // What is saved is in the photo's own colours; the eye is given it in the canvas's, whichever the browser gave.
+    const given = shown.getContextAttributes?.().colorSpace === 'display-p3' ? 'display-p3' : 'srgb'
+    show(data.data, 4, screenOf(colours, given))
+    seen = new ImageData(data.data, width, height, { colorSpace: given })
+  }
   if (canvas.width !== width) canvas.width = width
   if (canvas.height !== height) canvas.height = height
-  shown.putImageData(data, 0, 0)
+  shown.putImageData(seen, 0, 0)
 }
 
 /** Runs a drawing a few milliseconds at a time, once the sliders have rested. Returns what stops it. */
@@ -171,7 +194,8 @@ export function Editor({ assetId, onClose, onSaved }: EditorProps) {
       const picture = new Image()
       picture.src = `${api.editSource(assetId)}?of=${encodeURIComponent(info.base)}`
       await picture.decode()
-      return { was: info.edit ? readEdit(info.edit) : NEUTRAL, over: info.over, base: info.base, photo: { width: info.width, height: info.height }, picture, space: info.space }
+      const colours = info.own ? coloursOf(Uint8Array.from(atob(info.own), (c) => c.charCodeAt(0))) : null
+      return { was: info.edit ? readEdit(info.edit) : NEUTRAL, over: info.over, base: info.base, photo: { width: info.width, height: info.height }, picture, space: info.space, colours }
     }
     open().then(
       (now) => {

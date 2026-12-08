@@ -573,10 +573,17 @@ export const EditOpened = z.object({
   width: z.number().int(),
   height: z.number().int(),
   /**
-   * The colours the edit is worked in, and the picture to edit is in: sRGB for a photo whose
-   * colours are sRGB's, and Display P3 for any other, which keeps its own or is brought into it.
+   * The colours the editor shows the edit in: sRGB for a photo whose colours are sRGB's, and
+   * Display P3 for any other, which is edited in its own colours.
    */
   space: z.enum(['srgb', 'display-p3']),
+  /**
+   * The photo's colour profile, as base64, where the picture to edit is in the photo's own colours
+   * and those are not `space`'s: the picture then carries no profile, so a browser hands its
+   * numbers over as they are, and the editor draws on them by the profile's curves and brings
+   * what it shows into `space` (packages/edit). Without it the picture is in `space`.
+   */
+  own: z.string().optional(),
 })
 export type EditOpened = z.infer<typeof EditOpened>
 

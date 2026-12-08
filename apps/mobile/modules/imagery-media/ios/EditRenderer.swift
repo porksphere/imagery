@@ -37,20 +37,25 @@ enum EditRenderer {
     return lies ? (height, width) : (width, height)
   }
 
-  /// The colours a photo's edit is worked in, chosen here as on the server and in a browser, by
-  /// the photo's colour profile (`EditMath.space(of:)`): sRGB for a photo whose colours are sRGB's,
-  /// and Display P3 for any other, so the edit keeps all of its colour that Display P3 holds. A
-  /// photo in Display P3 already, which is what the camera takes, is worked on its own numbers;
-  /// one in another wide space is brought into Display P3 as it is drawn, which is ColorSync's doing.
-  static func space(of image: CGImage) -> CGColorSpace {
-    guard let own = image.colorSpace, own.model == .rgb, let profile = own.copyICCData() else {
-      return srgb
+  /// The colours a photo's edit is worked in: the space its bytes are in, and the curve those
+  /// bytes are on where it is not sRGB's.
+  struct Colours {
+    let space: CGColorSpace
+    let tones: EditMath.Tones?
+  }
+
+  /// Chosen here as on the server and in a browser, by the photo's colour profile
+  /// (`EditMath.colours(of:)`): sRGB for a photo whose colours are sRGB's, and the photo's own for
+  /// any other, on its own numbers and its own curve, so the edit is saved with the profile the
+  /// photo came with. The screen is shown them by that profile, which is ColorSync's doing.
+  static func colours(of image: CGImage) -> Colours {
+    guard let own = image.colorSpace, own.model == .rgb, let profile = own.copyICCData(),
+      let kept = EditMath.colours(of: [UInt8](profile as Data))
+    else {
+      return Colours(space: srgb, tones: nil)
     }
-    let said = [UInt8](profile as Data)
-    guard EditMath.space(of: said) == .displayP3 else {
-      return srgb
-    }
-    return EditMath.isDisplayP3(said) && own.supportsOutput ? own : displayP3
+    // A space that nothing can be drawn into has no bytes of its own to hand over.
+    return own.supportsOutput ? Colours(space: own, tones: kept.tones) : Colours(space: displayP3, tones: nil)
   }
 
   /// An image's pixels in the colours its edit is worked in, four bytes to a pixel, at the image's
@@ -113,9 +118,9 @@ enum EditRenderer {
 
   /// A copy of the photo as an edit leaves it, at the copy's size: drawn as the whole photo will
   /// look when it is that small. `longSide` is the photo's own longer side. The copy is left as it was.
-  static func drawn(_ copy: EditMath.Picture, in space: CGColorSpace, edit: PhotoEdit, longSide: Double) -> CGImage? {
+  static func drawn(_ copy: EditMath.Picture, in colours: Colours, edit: PhotoEdit, longSide: Double) -> CGImage? {
     let perPixel = Double(max(copy.width, copy.height)) / longSide
-    return image(EditMath.rendered(copy.copy(), edit.math, perPixel: perPixel, longSide: longSide), in: space)
+    return image(EditMath.rendered(copy.copy(), edit.math, perPixel: perPixel, longSide: longSide, tones: colours.tones), in: colours.space)
   }
 
   /// Writes a picture as a JPEG that carries what the photo's own file says of when, where and

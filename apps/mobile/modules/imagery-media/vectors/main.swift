@@ -88,18 +88,43 @@ for entry in maths {
   }
 }
 
+/// A photo's curves summed up as vectors.ts sums them: for each colour, the light of every byte as
+/// the eight bytes of a double, then the byte of every tone.
+func sum(of tones: EditMath.Tones) -> String {
+  var got: UInt32 = 0x811c_9dc5
+  for c in 0..<3 {
+    for light in tones.light[c] {
+      for n in 0..<8 {
+        got = (got ^ UInt32((light.bitPattern >> UInt64(56 - n * 8)) & 255)) &* 0x0100_0193
+      }
+    }
+    for byte in tones.byte[c] {
+      got = (got ^ UInt32(byte)) &* 0x0100_0193
+    }
+  }
+  let digits = String(got, radix: 16)
+  return String(repeating: "0", count: 8 - digits.count) + digits
+}
+
 let profiles = (file["profiles"] as? [[String: Any]]) ?? []
+var curves: [String: EditMath.Tones] = [:]
 for entry in profiles {
   let name = (entry["name"] as? String) ?? ""
-  let profile = bytes(entry["bytes"])
+  let colours = EditMath.colours(of: bytes(entry["bytes"]))
+  let own = (entry["own"] as? Bool) ?? false
+  if (colours != nil) != own {
+    failed("\(name) \(own ? "is" : "is not") edited in its own colours")
+  }
   let wanted = (entry["displayP3"] as? Bool) ?? false
-  if EditMath.isDisplayP3(profile) != wanted {
+  if (colours?.displayP3 ?? false) != wanted {
     failed("\(name) \(wanted ? "is" : "is not") Display P3")
   }
-  let space = (entry["space"] as? String) ?? ""
-  if EditMath.space(of: profile).rawValue != space {
-    failed("\(name) is edited in \(space)")
+  let summed = entry["tones"] as? String
+  let got = colours?.tones.map { sum(of: $0) }
+  if got != summed {
+    failed("\(name) has curves that sum to \(got ?? "nothing"), not \(summed ?? "nothing")")
   }
+  curves[name] = colours?.tones
 }
 
 let pictures = (file["pictures"] as? [String: [String: Any]]) ?? [:]
@@ -121,7 +146,8 @@ for entry in cases {
       source((entry["picture"] as? String) ?? "", channels: channels),
       edit(entry["edit"]),
       perPixel: number(entry["perPixel"]),
-      longSide: number(entry["longSide"])
+      longSide: number(entry["longSide"]),
+      tones: (entry["profile"] as? String).flatMap { curves[$0] }
     )
     guard drawn.width == width, drawn.height == height else {
       failed("\(name) (\(channels) bytes a pixel) is \(drawn.width)x\(drawn.height), not \(width)x\(height)")

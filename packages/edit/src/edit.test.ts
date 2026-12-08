@@ -5,6 +5,7 @@ import {
   carried,
   colorPlan,
   colorRows,
+  coloursOf,
   cropIn,
   cropOf,
   cropRect,
@@ -25,8 +26,9 @@ import {
   rendered,
   resized,
   rotated,
+  screenFor,
+  show,
   shrunkToFit,
-  spaceOf,
   writeKept,
 } from './index.ts'
 import { fromBase64, sumOf, type Vectors, vectors } from './vectors.ts'
@@ -340,8 +342,9 @@ describe('the detail', () => {
 describe('the colours an edit is worked in', () => {
   const profiles = vectors().profiles
   const named = (which: (p: (typeof profiles)[number]) => boolean) => profiles.filter(which).map((p) => p.name)
+  const colours = (name: string) => coloursOf(fromBase64(profiles.find((p) => p.name === name)!.bytes))!
 
-  it("are a Display P3 photo's own, whoever wrote its profile", () => {
+  it("are a Display P3 photo's own as they are, whoever wrote its profile", () => {
     assert.deepEqual(
       named((p) => p.displayP3),
       [
@@ -353,20 +356,25 @@ describe('the colours an edit is worked in', () => {
         'Display P3, its curve a short table',
       ],
     )
-    assert.ok(profiles.every((p) => !p.displayP3 || p.space === 'display-p3'))
-    assert.equal(spaceOf(fromBase64(profiles[0]!.bytes)), 'display-p3')
+    assert.ok(profiles.every((p) => !p.displayP3 || (p.own && p.tones === undefined)))
   })
 
-  it("are Display P3 for any other photo whose colours are not sRGB's, to be brought into it", () => {
+  it("are the photo's own on sRGB's curve, where its colours are another space's on that curve", () => {
     assert.deepEqual(
-      named((p) => p.space === 'display-p3' && !p.displayP3),
+      named((p) => p.own && !p.displayP3 && p.tones === undefined),
+      ['Display P3, its red too far off', 'sRGB, its red too far off', "Adobe RGB's colours on sRGB's curve"],
+    )
+  })
+
+  it("are the photo's own on its own curves, where those are not sRGB's", () => {
+    assert.deepEqual(
+      named((p) => p.tones !== undefined),
       [
-        'Display P3, its red too far off',
-        'sRGB, its red too far off',
-        "Adobe RGB's colours on sRGB's curve",
         'Adobe RGB',
         'ProPhoto',
         'Rec. 2020',
+        "Adobe RGB's colours, each on a curve of its own",
+        "Adobe RGB's colours on a curve that starts late",
         "Display P3's colours on a plain power of 2.2",
         "Display P3's colours on a table of that power",
         "Display P3's colours on a formula of that power",
@@ -377,11 +385,12 @@ describe('the colours an edit is worked in', () => {
         "Display P3's colours on the format's third formula",
       ],
     )
+    assert.ok(profiles.every((p) => p.tones === undefined || (p.own && !p.displayP3)))
   })
 
   it("are sRGB for a photo with sRGB's colours on any curve, and for a profile that is cut short, broken or missing", () => {
     assert.deepEqual(
-      named((p) => p.space === 'srgb'),
+      named((p) => !p.own),
       [
         'sRGB',
         'sRGB from a real file',
@@ -406,8 +415,85 @@ describe('the colours an edit is worked in', () => {
         'nothing',
       ],
     )
-    assert.equal(spaceOf(null), 'srgb')
-    assert.equal(spaceOf(new Uint8Array(0)), 'srgb')
+    assert.equal(coloursOf(null), null)
+    assert.equal(coloursOf(new Uint8Array(0)), null)
+  })
+
+  it('reads a curve as the light each byte stands for', () => {
+    const close = (light: Float64Array, wanted: (x: number) => number) => {
+      for (let i = 0; i < 256; i++) assert.ok(Math.abs(light[i]! - wanted(i / 255)) < 1e-9, `byte ${i}: ${light[i]}, not ${wanted(i / 255)}`)
+    }
+    close(colours('Adobe RGB').tones!.light[0]!, (x) => x ** (563 / 256))
+    close(colours('ProPhoto').tones!.light[2]!, (x) => x ** (461 / 256))
+    close(colours('Rec. 2020').tones!.light[1]!, (x) => (x >= 5308 / 65536 ? ((59616 * x + 5920) / 65536) ** (145636 / 65536) : (14564 / 65536) * x))
+    close(colours("Display P3's colours on a straight line").tones!.light[0]!, (x) => x)
+    // A table is read between its entries, so one of a power is that power to within the table's steps.
+    const table = colours("Display P3's colours on a table of that power").tones!.light[0]!
+    for (let i = 0; i < 256; i++) assert.ok(Math.abs(table[i]! - (i / 255) ** 2.2) < 2e-5)
+    const each = colours("Adobe RGB's colours, each on a curve of its own").tones!
+    close(each.light[0]!, (x) => x ** (461 / 256))
+    assert.notDeepEqual(each.light[1], each.light[0])
+    assert.notDeepEqual(each.light[2], each.light[1])
+    // Nothing until the formula starts, and never past all the light there is.
+    const late = colours("Adobe RGB's colours on a curve that starts late").tones!.light[0]!
+    assert.ok(late[0] === 0 && late[20] === 0 && late[30]! > 0 && late[255]! <= 1)
+  })
+
+  it("leaves every byte as it was with nothing set, on a photo's own curves", () => {
+    const before = tones()
+    for (const name of ['Adobe RGB', 'ProPhoto', 'Rec. 2020', "Display P3's colours on a plain power of 2.2", "Adobe RGB's colours, each on a curve of its own"]) {
+      const after = before.slice()
+      colorRows(after, 256, 4, 3, colorPlan({}, colours(name).tones))
+      assert.deepEqual(after, before, name)
+    }
+    // Bytes that stand for the same light come back as the lowest of them: a curve that starts late has many for none.
+    const late = Uint8Array.from([0, 0, 0, 12, 12, 12, 23, 23, 23, 40, 40, 40, 200, 200, 200])
+    colorRows(late, 5, 1, 3, colorPlan({}, colours("Adobe RGB's colours on a curve that starts late").tones))
+    assert.deepEqual([...late], [0, 0, 0, 0, 0, 0, 0, 0, 0, 40, 40, 40, 200, 200, 200])
+  })
+
+  it("does to a photo's light on its own curve what it does to the same light on sRGB's", () => {
+    const adjust = { exposure: 30, shadows: 40, contrast: 20, saturation: 25, warmth: 15 }
+    const srgbLight = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+    for (const name of ['Adobe RGB', 'ProPhoto', 'Rec. 2020']) {
+      const own = colours(name).tones!
+      const pixels = new Uint8Array(64 * 3 * 3)
+      // The same light twice: as bytes on sRGB's curve, and as the nearest bytes on the photo's own.
+      const onOwn = pixels.slice()
+      for (let i = 0; i < 64 * 3; i++) {
+        for (let c = 0; c < 3; c++) {
+          const byte = 20 + ((i * (c + 3) * 7) % 216)
+          pixels[i * 3 + c] = byte
+          let nearest = 0
+          for (let b = 1; b < 256; b++) if (Math.abs(own.light[c]![b]! - srgbLight(byte / 255)) < Math.abs(own.light[c]![nearest]! - srgbLight(byte / 255))) nearest = b
+          onOwn[i * 3 + c] = nearest
+        }
+      }
+      colorRows(pixels, 64, 3, 3, colorPlan(adjust))
+      colorRows(onOwn, 64, 3, 3, colorPlan(adjust, own))
+      // A byte on either curve is a step of light; the two pictures differ by no more than a few of them.
+      const tone = (l: number) => (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055) * 255
+      for (let i = 0; i < pixels.length; i++) {
+        assert.ok(Math.abs(tone(own.light[i % 3]![onOwn[i]!]!) - pixels[i]!) <= 4, `${name}, byte ${i}: ${tone(own.light[i % 3]![onOwn[i]!]!)}, not ${pixels[i]}`)
+      }
+    }
+  })
+
+  it("shows a photo's own colours as a screen's", () => {
+    const adobe = colours('Adobe RGB')
+    assert.equal(adobe.displayP3, false)
+    // Adobe RGB's green is more vivid than either screen's: Display P3 holds nearly all of it, sRGB cuts its red off at nothing.
+    const pixels = Uint8Array.from([110, 215, 100, 255, 128, 128, 128, 255, 0, 0, 0, 255, 255, 255, 255, 255])
+    const p3 = pixels.slice()
+    show(p3, 4, screenFor(adobe, 'display-p3'))
+    assert.deepEqual([...p3], [79, 213, 106, 255, 129, 129, 129, 255, 0, 0, 0, 255, 255, 255, 255, 255])
+    const srgb = pixels.slice()
+    show(srgb, 4, screenFor(adobe, 'srgb'))
+    assert.deepEqual([...srgb.subarray(0, 8)], [0, 216, 91, 255, 129, 129, 129, 255])
+    // The same colours on sRGB's curve are only moved, not bent: a grey is the grey it was.
+    const flat = Uint8Array.from([128, 128, 128])
+    show(flat, 3, screenFor(colours("Adobe RGB's colours on sRGB's curve"), 'display-p3'))
+    assert.deepEqual([...flat], [128, 128, 128])
   })
 })
 
@@ -424,7 +510,8 @@ describe('the vectors', () => {
       const rgb = fromBase64(from.pixels)
       const rgba = new Uint8Array(from.width * from.height * 4).fill(255)
       for (let i = 0; i < from.width * from.height; i++) rgba.set(rgb.subarray(i * 3, i * 3 + 3), i * 4)
-      const drawn = finish(rendered(rgba, from.width, from.height, 4, made.edit, made.perPixel, made.longSide))
+      const on = made.profile ? coloursOf(fromBase64(kept.profiles.find((p) => p.name === made.profile)!.bytes))!.tones : null
+      const drawn = finish(rendered(rgba, from.width, from.height, 4, made.edit, made.perPixel, made.longSide, on))
       assert.deepEqual([drawn.width, drawn.height], [made.width, made.height], made.name)
       if (made.pixels === undefined) {
         assert.equal(sumOf(drawn.pixels.subarray(0, made.width * made.height * 4), 4), made.sum, made.name)

@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import sharp, { type Sharp } from 'sharp'
 import type { EditOpened } from '@imagery/contracts'
 import { isEditedCopy } from '@imagery/contracts/files'
-import { drawsAll, type EditSpace, isDisplayP3, isNeutral, type PhotoEdit, type Picture, readEdit, readKept, rendered, spaceOf, writeKept } from '@imagery/edit'
+import { coloursOf, drawsAll, type EditSpace, isNeutral, type PhotoEdit, type Picture, readEdit, readKept, rendered, type Tones, writeKept } from '@imagery/edit'
 import { HttpError } from './auth.ts'
 import type { Db } from './db.ts'
 import { uuidv7 } from './ids.ts'
@@ -14,6 +14,8 @@ import type { Processing } from './media/processing.ts'
 import { withProfile } from './media/profile.ts'
 
 const SOURCE_LONG_SIDE = 2048
+/** What sharp calls a picture made of red, green and blue. */
+const RGB = ['srgb', 'rgb', 'rgb16']
 const CHANGED = 'the photo was changed somewhere else while it was being edited'
 
 interface Opened {
@@ -32,16 +34,19 @@ interface Small {
   width: number
   height: number
   space: EditSpace
+  /** The photo's own profile, where the picture is in the photo's own colours and carries none. */
+  own?: string
 }
 
 /** A photo as an edit is drawn from it. */
 interface Source {
   input: string | Buffer
-  space: EditSpace
-  /** The colour profile an edit in Display P3 is in: the photo's own, or the one a photo in another wide space is brought into. */
+  /** The photo's own colour profile, where its edit is worked on its own numbers and keeps it; nothing where it is worked in sRGB. */
   profile: Buffer | null
-  /** Whether the photo's numbers are Display P3's as they are. */
-  own: boolean
+  /** Its own colours are Display P3's as a screen takes them. */
+  displayP3: boolean
+  /** Its own curves, where they are not sRGB's. */
+  tones: Tones | null
   width: number
   height: number
 }
@@ -107,27 +112,29 @@ export class Edits {
     const key = `${assetId}:${source.checksum ?? source.mtime_ms}`
     if (this.#held?.key === key) return this.#held
     const from = await this.#source(assetId, source)
-    const picture = await pixels(from)
-      .resize({ width: SOURCE_LONG_SIDE, height: SOURCE_LONG_SIDE, fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: 90 })
-      .toBuffer()
-    this.#held = { key, picture, width: from.width, height: from.height, space: from.space }
+    const sized = pixels(from).resize({ width: SOURCE_LONG_SIDE, height: SOURCE_LONG_SIDE, fit: 'inside', withoutEnlargement: true })
+    // A browser brings a picture with a profile into its canvas's colours, and a canvas holds no more than Display P3:
+    // numbers in any other space go without their profile, and the editor is told what they are.
+    const bare = from.profile !== null && !from.displayP3
+    const picture = bare ? await withoutProfile(sized) : await sized.jpeg({ quality: 90 }).toBuffer()
+    const space = from.profile ? 'display-p3' : 'srgb'
+    this.#held = { key, picture, width: from.width, height: from.height, space, ...(bare ? { own: from.profile!.toString('base64') } : {}) }
     return this.#held
   }
 
   async #source(assetId: string, source: FileRow): Promise<Source> {
     const input = await this.#processing.decodable(toAbs(this.#library.root, source.path), assetId)
-    const { autoOrient, icc } = await sharp(input, { failOn: 'none' }).metadata()
-    const own = icc !== undefined && isDisplayP3(icc)
-    const profile = spaceOf(icc) === 'srgb' ? null : own ? icc : await brought(input)
-    return { input, space: profile ? 'display-p3' : 'srgb', profile, own, width: autoOrient.width, height: autoOrient.height }
+    const { autoOrient, icc, space } = await sharp(input, { failOn: 'none' }).metadata()
+    // A profile for red, green and blue says nothing of a picture that is not made of them.
+    const colours = icc && RGB.includes(space) ? coloursOf(icc) : null
+    return { input, profile: colours ? icc! : null, displayP3: colours?.displayP3 ?? false, tones: colours?.tones ?? null, width: autoOrient.width, height: autoOrient.height }
   }
 
   open(assetId: string): Promise<EditOpened> {
     return this.#inTurn(async () => {
       const opened = await this.#opened(assetId)
       const small = await this.#small(assetId, opened.source)
-      return { edit: opened.edit, over: opened.over, base: opened.base, width: small.width, height: small.height, space: small.space }
+      return { edit: opened.edit, over: opened.over, base: opened.base, width: small.width, height: small.height, space: small.space, ...(small.own ? { own: small.own } : {}) }
     })
   }
 
@@ -185,42 +192,25 @@ export class Edits {
   async #draw(from: Source, edit: PhotoEdit): Promise<Picture> {
     const photo = await pixels(from).removeAlpha().raw().toBuffer({ resolveWithObject: true })
     if (photo.info.channels !== 3) throw new HttpError(415, "this kind of photo can't be edited here")
-    return unhurried(rendered(photo.data, photo.info.width, photo.info.height, 3, edit))
+    return unhurried(rendered(photo.data, photo.info.width, photo.info.height, 3, edit, 1, Math.max(photo.info.width, photo.info.height), from.tones))
   }
 }
 
 /**
- * A photo's pixels in the colours its edit is worked in (packages/edit, profile.ts), a byte to
- * each, with Display P3's profile on any picture made of them where they are Display P3's. sRGB's
- * are sharp's own doing, by the photo's profile. A Display P3 photo's are its own numbers: kept,
- * its profile is not applied. Any other wide photo is brought into Display P3 by its profile.
+ * A photo's pixels as its edit is worked on them (packages/edit, profile.ts), a byte to each. A
+ * photo edited in its own colours gives its own numbers: its profile is kept with them and never
+ * applied, so nothing here has a hand in what they are. Any other is brought into sRGB by its
+ * profile, which is sharp's own doing.
  */
 function pixels(from: Source): Sharp {
-  const image = sharp(from.input, { failOn: 'none' }).autoOrient()
-  if (!from.profile) return image.toColourspace('srgb')
-  return from.own ? image.toColourspace('srgb').keepIccProfile() : wide(image)
+  const image = sharp(from.input, { failOn: 'none' }).autoOrient().toColourspace('srgb')
+  return from.profile ? image.keepIccProfile() : image
 }
 
-/**
- * From whatever the photo's profile says into Display P3, through XYZ, which holds every colour:
- * sharp's own way there is through sRGB, and what sRGB lacks would be gone before Display P3 was
- * asked for.
- */
-const wide = (image: Sharp) => image.pipelineColourspace('xyz').withIccProfile('p3').toColourspace('srgb')
-
-/**
- * Display P3's profile as the library writes it on a photo it brings into Display P3, or nothing
- * where it can't: a profile it won't read leaves the photo's numbers as they were and says nothing
- * of it, and such a photo is taken for sRGB, as it always was. Tried on one pixel of the photo.
- */
-async function brought(input: string | Buffer): Promise<Buffer | null> {
-  try {
-    const pixel = await wide(sharp(input, { failOn: 'none' }).extract({ left: 0, top: 0, width: 1, height: 1 })).jpeg().toBuffer()
-    const { icc } = await sharp(pixel).metadata()
-    return icc && isDisplayP3(icc) ? icc : null
-  } catch {
-    return null
-  }
+/** A picture as a JPEG that says nothing of its colours: sharp leaves a profile's numbers alone only where it keeps the profile on them. */
+async function withoutProfile(image: Sharp): Promise<Buffer> {
+  const { data, info } = await image.removeAlpha().raw().toBuffer({ resolveWithObject: true })
+  return sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } }).jpeg({ quality: 90 }).toBuffer()
 }
 
 /** Runs work that gives way between its steps, letting everything else the server does in between them. */

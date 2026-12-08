@@ -1,4 +1,5 @@
 import { pow } from './maths.ts'
+import { decode, encode, FINE, type Tones } from './tones.ts'
 
 /** A picture's pixels, a byte for each of `channels` colours of each pixel, a row after another. */
 export type Pixels = Uint8Array | Uint8ClampedArray
@@ -9,8 +10,6 @@ const LIT = 1024
 const TONE = 4096
 const EDGE = 1024
 
-const decode = (v: number) => (v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4))
-const encode = (l: number) => (l <= 0.0031308 ? l * 12.92 : 1.055 * pow(l, 1 / 2.4) - 0.055)
 /** Where table `i` of `size` is on the scale of light: its root is what is evenly spaced. */
 const lightAt = (i: number, size: number) => {
   const root = (i / (size - 1)) * TOP
@@ -19,8 +18,8 @@ const lightAt = (i: number, size: number) => {
 
 /** Everything the adjustments do to a pixel's colour, worked out once for a picture. */
 export interface ColorPlan {
-  /** A stored byte as light, with the exposure in it. */
-  light: Float32Array
+  /** A stored byte of red, of green and of blue as light, with the exposure in it. */
+  light: Float32Array[]
   /** How much lighter or darker a pixel as light as this gets, for the shadows and highlights; null for none. */
   lit: Float32Array | null
   gains: [number, number, number]
@@ -29,6 +28,8 @@ export interface ColorPlan {
   saturation: number
   vibrance: number
   vignette: number
+  /** The byte each colour's tone is written as, where the photo's curves are not sRGB's. */
+  byte: Uint8Array[] | null
   /** The vignette's fall towards the edges of the picture last coloured, kept between its rows. */
   frame?: { width: number; height: number; across: Float32Array; down: Float32Array; fall: Float32Array }
 }
@@ -82,12 +83,18 @@ export function colors(adjust: Record<string, number>): boolean {
  * The adjustments as tables. Each is on the scale Photos' dial of the name has, in the order
  * Photos applies them: exposure on the light as it was recorded, shadows and highlights by
  * how light a pixel is, the white balance, then brightness, black point, contrast and saturation on
- * the tones as the eye sees them.
+ * the tones as the eye sees them. `tones` are the photo's own curves where they are not sRGB's:
+ * all of it is done to the light a byte stands for, whichever curve says how much that is.
  */
-export function colorPlan(adjust: Record<string, number>): ColorPlan {
+export function colorPlan(adjust: Record<string, number>, tones: Tones | null = null): ColorPlan {
   const exposure = pow(2, amount(adjust, 'exposure') * 1.5)
-  const light = new Float32Array(256)
-  for (let i = 0; i < 256; i++) light[i] = decode(i / 255) * exposure
+  const lightOf = (own: (i: number) => number) => {
+    const light = new Float32Array(256)
+    for (let i = 0; i < 256; i++) light[i] = own(i) * exposure
+    return light
+  }
+  const srgb = tones ? null : lightOf((i) => decode(i / 255))
+  const light = tones ? tones.light.map((own) => lightOf((i) => own[i]!)) : [srgb!, srgb!, srgb!]
 
   // Brilliance opens the shadows and holds the highlights back, with a little contrast.
   const brilliance = amount(adjust, 'brilliance')
@@ -150,6 +157,7 @@ export function colorPlan(adjust: Record<string, number>): ColorPlan {
     saturation: 1 + amount(adjust, 'saturation'),
     vibrance: amount(adjust, 'vibrance'),
     vignette: amount(adjust, 'vignette'),
+    byte: tones ? tones.byte : null,
   }
 }
 
@@ -178,7 +186,10 @@ function vignetteBy(): Float32Array {
  * so the picture is the photo as it is cropped.
  */
 export function colorRows(pixels: Pixels, width: number, height: number, channels: number, plan: ColorPlan, from = 0, to = height): void {
-  const { light, lit, tone } = plan
+  const { lit, tone } = plan
+  const [lightRed, lightGreen, lightBlue] = plan.light as [Float32Array, Float32Array, Float32Array]
+  const [byteRed, byteGreen, byteBlue] = plan.byte ?? []
+  const lastByte = 255 * FINE
   const [red, green, blue] = plan.gains
   const perLit = (LIT - 1) / TOP
   const perTone = (TONE - 1) / TOP
@@ -199,9 +210,9 @@ export function colorRows(pixels: Pixels, width: number, height: number, channel
     const out = down ? down[y]! : 0
     let at = y * width * channels
     for (let x = 0; x < width; x++, at += channels) {
-      let r = light[pixels[at]!]!
-      let g = light[pixels[at + 1]!]!
-      let b = light[pixels[at + 2]!]!
+      let r = lightRed[pixels[at]!]!
+      let g = lightGreen[pixels[at + 1]!]!
+      let b = lightBlue[pixels[at + 2]!]!
       if (lit) {
         const i = (Math.sqrt(0.2126 * r + 0.7152 * g + 0.0722 * b) * perLit + 0.5) | 0
         const by = lit[i > lastLit ? lastLit : i]!
@@ -241,9 +252,15 @@ export function colorRows(pixels: Pixels, width: number, height: number, channel
           b += (255 - b) * by
         }
       }
-      pixels[at] = r <= 0 ? 0 : r >= 255 ? 255 : (r + 0.5) | 0
-      pixels[at + 1] = g <= 0 ? 0 : g >= 255 ? 255 : (g + 0.5) | 0
-      pixels[at + 2] = b <= 0 ? 0 : b >= 255 ? 255 : (b + 0.5) | 0
+      if (byteRed) {
+        pixels[at] = byteRed[r <= 0 ? 0 : r >= 255 ? lastByte : (r * FINE + 0.5) | 0]!
+        pixels[at + 1] = byteGreen![g <= 0 ? 0 : g >= 255 ? lastByte : (g * FINE + 0.5) | 0]!
+        pixels[at + 2] = byteBlue![b <= 0 ? 0 : b >= 255 ? lastByte : (b * FINE + 0.5) | 0]!
+      } else {
+        pixels[at] = r <= 0 ? 0 : r >= 255 ? 255 : (r + 0.5) | 0
+        pixels[at + 1] = g <= 0 ? 0 : g >= 255 ? 255 : (g + 0.5) | 0
+        pixels[at + 2] = b <= 0 ? 0 : b >= 255 ? 255 : (b + 0.5) | 0
+      }
     }
   }
 }
